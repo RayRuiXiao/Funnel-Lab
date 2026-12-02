@@ -126,3 +126,30 @@ export const labs = {
     return json as BoostLead;
   },
 };
+
+// ---------- Root-cause diagnosis (/v2/labs) ----------
+export interface ChangeTest { from: number; to: number; diff: number; pValue: number; significant: boolean }
+export interface Hypothesis { id: string; title: string; confidence: "high" | "medium" | "low"; score: number; evidence: string[]; caveats: string[]; confirm_with: string[] }
+export interface Diagnosis {
+  question: string; brand_id: BrandId; metric: Metric;
+  periods: { current_label: string; previous_label: string };
+  filters: string[]; filters_label: string;
+  headline: ChangeTest & { mde: number; indicator: Indicator; verdict: string };
+  funnel_stage: { awareness: ChangeTest; conversion: { previous: number; current: number }; locus: string };
+  segments: { dimension: string; segment: string; share: number; previous: number; current: number; contribution: number; test: ChangeTest; indicator: Indicator }[];
+  concentration: { label: string; filters: string[]; previous: number; current: number; test: ChangeTest; size: number; indicator: Indicator } | null;
+  statement_drivers: { statement: string; previous: number; current: number; test: ChangeTest; lift: number; score: number }[];
+  competitors: { brand_id: BrandId; brand_name: string; test: ChangeTest; segment_test: ChangeTest | null }[];
+  ai_signal: { sentiment_before: number; sentiment_after: number; new_associations: string[]; first_move: string | null; sample_answer: string | null };
+  events: { period: string; brand_name: string; kind: string; label: string }[];
+  ruled_out: string[];
+  hypotheses: Hypothesis[];
+  narrative: { text: string; source: "claude" | "template" };
+}
+export interface AiPerceptionItem { brand_id: BrandId; period: string; mention_rate: number; sentiment: number; associations: string[]; sample_answer: string | null }
+
+export const diagnosisApi = {
+  diagnose: (id: string, p: { metric: Metric; brand_id: string; end_period: string; filters: string[]; narrate: boolean }) =>
+    getJson<Diagnosis>(`/labs/category-views/${id}/diagnosis`, { ...p, filters: arr(p.filters), narrate: String(p.narrate) }),
+  aiPerception: (id: string, brand_ids: string[]) => getAll<AiPerceptionItem>(`/labs/category-views/${id}/ai-perception`, { brand_ids: arr(brand_ids) }),
+};

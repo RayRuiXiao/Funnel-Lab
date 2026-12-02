@@ -15,9 +15,10 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { ACCOUNT_BRAND, BRANDS, CATEGORY_VIEW, LATEST_WAVE, METRICS, SYNTHETIC_NOTICE, type BrandId, type Indicator, type Metric } from "../lib/domain.ts";
 import { ApiError } from "./errors.ts";
+import { diagnose } from "./diagnose.ts";
 import { createBoostLead, listBoostLeads, reliabilityReport } from "./reliability.ts";
 import {
-  categoryViewMetadata, categoryViewSummary, conversion, funnelSeries, parseFilters, parseSmoothing, profile, statements, waveIndex, windowEnding,
+  aiPerception, categoryViewMetadata, categoryViewSummary, events, conversion, funnelSeries, parseFilters, parseSmoothing, profile, statements, waveIndex, windowEnding,
 } from "./metrics.ts";
 
 // ---------- cursor pagination (opaque, signed tokens) ----------
@@ -185,6 +186,36 @@ app.post("/v2/labs/category-views/:id/boost-leads", async (c) => {
 app.get("/v2/labs/category-views/:id/boost-leads", (c) => {
   requireView(c);
   return paginate(c, listBoostLeads());
+});
+
+// Root-cause diagnosis: the statistics decide what's true; Claude (optional) only writes it up.
+const brandEnum = z.enum(BRANDS.map((b) => b.id) as [BrandId, ...BrandId[]]);
+app.get("/v2/labs/category-views/:id/diagnosis", async (c) => {
+  requireView(c);
+  const q = validate(
+    z.object({ metric: metricEnum.default("CONSIDERATION"), brand_id: brandEnum.default(ACCOUNT_BRAND), narrate: z.enum(["true", "false"]).default("true") }),
+    c.req.query(),
+  );
+  const end = waveIndex(c.req.query("end_period"), LATEST_WAVE, "end_period");
+  const report = await diagnose(
+    { brand_id: q.brand_id, metric: q.metric, end, filters: parseFilters(c.req.query("filters")) },
+    { narrate: q.narrate === "true" },
+  );
+  return c.json({ ...report, notice: SYNTHETIC_NOTICE });
+});
+
+// Alternative data: how AI assistants describe each brand, by month (synthetic).
+app.get("/v2/labs/category-views/:id/ai-perception", (c) => {
+  requireView(c);
+  const q = validate(z.object({ brand_ids: brandIds }), c.req.query());
+  const brands = (q.brand_ids?.length ? q.brand_ids : [ACCOUNT_BRAND]) as BrandId[];
+  return paginate(c, brands.flatMap((b) => aiPerception(b).map(({ wave: _w, ...r }) => ({ brand_id: b, ...r }))));
+});
+
+// Logged market events (fictional) used to line up timing.
+app.get("/v2/labs/category-views/:id/events", (c) => {
+  requireView(c);
+  return paginate(c, events().map(({ wave: _w, ...e }) => e));
 });
 
 app.notFound((c) => c.json(new ApiError(404, "not_found", `No route for ${c.req.method} ${c.req.path}`).toBody(), 404));

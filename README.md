@@ -14,6 +14,7 @@
 | `server/app.ts` | An HTTP API shaped like **Tracksuit's public API v2**: category views, `start_period`/`end_period`, `filters=["Age:18 to 24 years"]`, `smoothing`, `minimum_indicator`, signed cursor pagination and the `{code, message, error_code}` error envelope. Contract-tested. |
 | `client/` | React + Tailwind dashboard (Quicksand, lucide icons): Funnel, Timeline, Conversion, Statements, Category profile. |
 | `server/reliability.ts` | **Reliability fixer** (extension, `/v2/labs/...`): stacked filters with a plain-language reliability meter, honest ranges, and the free fixes (extend period, widen/drop a filter) or a boost request that would make a thin cut solid. |
+| `server/diagnose.ts` | **Root-cause diagnosis** (extension, `/v2/labs/.../diagnosis`): is the move real → where in the funnel → who moved → which belief moved with it → who gained → what AI assistants and logged events show → ranked, falsifiable explanations, with decoys ruled out. Statistics pick the explanations; Claude (optional, `ANTHROPIC_API_KEY`) only writes the summary, from that evidence. |
 
 Every number is computed from respondent-level rows at request time, so any filter combination gets an honest base, interval and significance test.
 
@@ -27,6 +28,9 @@ npm run seed      # writes data/funnel-lab.db
 npm run dev       # API on :8787, dashboard on http://localhost:5173
 npm run check     # typecheck + tests
 ```
+
+Ports busy? `API_PORT=8788 WEB_PORT=5180 npm run dev` moves both (the dashboard's proxy follows `API_PORT`).
+For Claude-written diagnosis summaries, set `ANTHROPIC_API_KEY`; without it you get a template summary from the same evidence.
 
 Try the API directly:
 
