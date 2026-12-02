@@ -53,7 +53,7 @@ Every error uses the same envelope:
 | 404 | `category_view_not_found` | Unknown category view id. |
 | 404 | `not_found` | No such route. |
 | 422 | `validation_failed` | A missing or invalid parameter (the message says which). |
-| 502 | `llm_unavailable` | The model provider returned an error. |
+| 502 | `llm_unavailable` | The model provider returned an error, is unreachable, or is out of credits. |
 | 503 | `llm_not_configured` / `llm_disabled` | No model credentials, or the assistant was turned off. |
 | 500 | `null` | A bug. The server logs the stack trace. |
 
@@ -181,7 +181,7 @@ Returns `201` with the estimate: `extra_completes_low`/`extra_completes_high`, `
 
 Why a metric moved. Parameters: `metric` (default `CONSIDERATION`), `brand_id`, `end_period`, `filters` and `narrate` (default `true`).
 
-With `narrate=false` you get only the computed evidence, quickly and without calling a model. With `narrate=true` a summary written from that evidence is added (or a template summary when no model is configured).
+With `narrate=false` you get only the computed evidence, quickly and without calling a model. With `narrate=true` a summary written from that evidence is added. `narrative.source` is `llm` (with the `model` that wrote it) or `template` when no model is configured or the call fails.
 
 | Response field | What it holds |
 |---|---|
@@ -230,11 +230,16 @@ The tools are the same ones the MCP server exposes ([`server/tools.ts`](../serve
 
 ## Environment variables
 
+Put these in `.env` (copy [`.env.example`](../.env.example)). It's gitignored, and the API loads it on start.
+
 | Variable | Default | Effect |
 |---|---|---|
 | `API_PORT` | `8787` | API port. The dashboard's proxy follows it. |
 | `WEB_PORT` | `5173` | Dashboard port. |
-| `ANTHROPIC_API_KEY` | none | Turns on the chat and the written diagnosis summaries. |
+| `OPENROUTER_API_KEY` | none | Turns on the chat and the written diagnosis summaries, via OpenRouter. |
+| `OPENROUTER_MODEL` | `deepseek/deepseek-v4.1-flash` | Any OpenRouter model id that supports tool calling. |
+| `ANTHROPIC_API_KEY` | none | The same features via Anthropic directly (`claude-opus-5-5`). |
+| `LLM_PROVIDER` | automatic | `openrouter` or `anthropic`. Automatic picks OpenRouter when its key is set. |
 | `FUNNEL_LAB_DISABLE_LLM` | unset | `1` turns the assistant off (chat returns `503 llm_disabled`). |
 | `FUNNEL_LAB_API_KEY` | unset | Requires a bearer token on every `/v2/*` request. |
 | `FUNNEL_LAB_TOKEN_SECRET` | dev value | Signs `next_token`. Set your own anywhere that isn't your machine. |

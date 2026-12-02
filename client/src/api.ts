@@ -144,7 +144,7 @@ export interface Diagnosis {
   events: { period: string; brand_name: string; kind: string; label: string }[];
   ruled_out: string[];
   hypotheses: Hypothesis[];
-  narrative: { text: string; source: "claude" | "template" };
+  narrative: { text: string; source: "llm" | "template"; model?: string };
 }
 export interface AiPerceptionItem { brand_id: BrandId; period: string; mention_rate: number; sentiment: number; associations: string[]; sample_answer: string | null }
 

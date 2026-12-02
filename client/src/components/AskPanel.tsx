@@ -1,4 +1,4 @@
-// "Ask AI" sidebar — in-app chat with Claude over the same tools as the MCP server.
+// "Ask AI" sidebar — in-app chat with a model (OpenRouter or Claude) over the same tools as the MCP server.
 // Shows its working (which tools ran) and never files a boost without the user's click.
 import { Check, Loader2, PanelRight, PictureInPicture2, Send, Sparkles, SquarePen, Wrench, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";

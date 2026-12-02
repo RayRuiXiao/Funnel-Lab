@@ -17,7 +17,7 @@ flowchart LR
     STATS["Query + stats layer<br/>metrics.ts · lib/stats.ts"]
   end
   DB[("SQLite<br/>respondent-level rows")]
-  CLAUDE["Claude API<br/>claude-opus-5-5"]
+  LLM["Model provider<br/>OpenRouter (DeepSeek default) · Anthropic"]
   MCPC["Claude Desktop / Code"]
   MCP["MCP server (stdio)<br/>server/mcp.ts"]
 
@@ -25,7 +25,7 @@ flowchart LR
   ASK --> LABS
   LABS --> TOOLS
   V2 & TOOLS --> STATS --> DB
-  LABS -- "chat · summaries" --> CLAUDE
+  LABS -- "chat · summaries" --> LLM
   MCPC --> MCP --> TOOLS
 ```
 
@@ -53,7 +53,7 @@ flowchart LR
 7. **What do outside signals show?** AI-assistant perception and logged events, used to line up timing.
 8. **Ranked, falsifiable hypotheses,** each with a way to confirm it. Decoy events are named and ruled out.
 
-Only after that does Claude write a summary, and only from that evidence. If the change isn't significant, step 1 returns "most likely noise" and nothing else.
+Only after that does a model write a summary, and only from that evidence. If the change isn't significant, step 1 returns "most likely noise" and nothing else.
 
 ### Decisions and trade-offs
 
@@ -66,6 +66,7 @@ Only after that does Claude write a summary, and only from that evidence. If the
 | **One tool registry for MCP and chat** | Same behaviour everywhere; fixes land once. | Tools have to fit both surfaces' constraints (for example, the boost needs a human gate in chat). |
 | **Human in the loop for anything commercial** | In chat, a boost is only proposed and the user clicks to send it. Over MCP, the client asks for approval on every call. | One extra click. |
 | **Node, not Deno** | Fastest path here. The layout mirrors a Deno workspace (`server/ client/ lib/`). | Not Tracksuit's runtime; porting means changing imports and SQLite bindings. |
+| **Provider-neutral model layer** (`server/llm.ts`) | OpenRouter gives one key for many models, so a cheap default (DeepSeek) keeps a hosted demo affordable, and Anthropic stays one setting away. | Two tool loops to maintain: the Anthropic SDK runner and a small OpenAI-style loop for OpenRouter. Both are tested against scripted APIs. |
 | **SQLite** | No setup, real SQL, deterministic tests. | Single node, not an analytical warehouse. |
 
 ### Testing

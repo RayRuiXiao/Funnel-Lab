@@ -1,17 +1,22 @@
-// In-app "Ask" chat: Claude answers marketers' questions using the same tools as the MCP
-// server (server/tools.ts). The SDK's tool runner drives the loop; we record each tool call so
-// the UI can show its working, and collect any boost the model proposes for the user to confirm.
+// In-app "Ask AI" chat: a model answers marketers' questions using the same tools as the MCP
+// server (server/tools.ts). The provider is OpenRouter (default model: DeepSeek, cheap) or
+// Anthropic, chosen in server/llm.ts. Either way we record each tool call so the UI can show its
+// working, and collect any boost the model proposes for the user to confirm.
 
 import Anthropic from "@anthropic-ai/sdk";
 import { betaTool } from "@anthropic-ai/sdk/helpers/beta/json-schema";
 import { z } from "zod";
 import { ApiError } from "./errors.ts";
-import { INSTRUCTIONS, TOOLS, runTool, type PendingBoost, type ToolContext } from "./tools.ts";
+import { ANTHROPIC_MODEL, llmProvider, openRouterToolLoop, type OrTool } from "./llm.ts";
+import { INSTRUCTIONS, TOOLS, runTool, type PendingBoost, type ToolContext, type ToolDef } from "./tools.ts";
 
-export const MODEL = "claude-opus-5-5";
+export const MODEL = ANTHROPIC_MODEL;
 export interface ChatTurn { role: "user" | "assistant"; content: string }
 export interface ToolCallLog { name: string; title: string; input: unknown; ok: boolean }
 export interface ChatReply { reply: string; tool_calls: ToolCallLog[]; pending_boost: PendingBoost | null; model: string }
+
+const REFUSAL = "I can't help with that one. Try asking about the funnel, a change, or whether a group is big enough to act on.";
+const EMPTY = "I couldn't put together an answer. Try rephrasing the question.";
 
 /** Injectable for tests; defaults to a real client (reads ANTHROPIC_API_KEY). */
 export type ClientFactory = () => Anthropic;
@@ -24,37 +29,53 @@ export function inputSchema(shape: z.ZodRawShape) {
   return { ...schema, type: "object" as const };
 }
 
+/** Runs one tool for either provider and records it for the UI. Never throws for bad input. */
+async function execute(def: ToolDef, input: unknown, ctx: ToolContext, log: ToolCallLog[]) {
+  // runTool validates with the same zod shape and returns readable errors the model can fix.
+  const result = await runTool(def, input, ctx);
+  log.push({ name: def.name, title: def.title, input, ok: !(typeof result === "object" && result !== null && "error" in result) });
+  return JSON.stringify(result);
+}
+
 export function buildTools(ctx: ToolContext, log: ToolCallLog[]) {
   return TOOLS.map((def) =>
-    betaTool({
-      name: def.name,
-      description: def.description,
-      inputSchema: inputSchema(def.input),
-      // runTool validates with the same zod shape and returns readable errors the model can fix.
-      run: async (input: unknown) => {
-        const result = await runTool(def, input, ctx);
-        log.push({ name: def.name, title: def.title, input, ok: !(typeof result === "object" && result !== null && "error" in result) });
-        return JSON.stringify(result);
-      },
-    }),
+    betaTool({ name: def.name, description: def.description, inputSchema: inputSchema(def.input), run: (input: unknown) => execute(def, input, ctx, log) }),
   );
 }
 
 export async function chat(history: ChatTurn[]): Promise<ChatReply> {
   if (process.env.FUNNEL_LAB_DISABLE_LLM === "1") throw new ApiError(503, "llm_disabled", "The assistant is turned off (FUNNEL_LAB_DISABLE_LLM=1).");
+  const ctx: ToolContext = { surface: "chat", pending: [] };
+  const log: ToolCallLog[] = [];
+  const { reply, model } = llmProvider() === "openrouter" ? await viaOpenRouter(history, ctx, log) : await viaAnthropic(history, ctx, log);
+  return { reply, tool_calls: log, pending_boost: ctx.pending.at(-1) ?? null, model };
+}
+
+async function viaOpenRouter(history: ChatTurn[], ctx: ToolContext, log: ToolCallLog[]) {
+  const tools: OrTool[] = TOOLS.map((def) => ({ type: "function", function: { name: def.name, description: def.description, parameters: inputSchema(def.input) } }));
+  const out = await openRouterToolLoop({
+    system: INSTRUCTIONS,
+    messages: history.map((t) => ({ role: t.role, content: t.content })),
+    tools,
+    run: async (name, input) => {
+      const def = TOOLS.find((d) => d.name === name);
+      return def ? execute(def, input, ctx, log) : JSON.stringify({ error: "unknown_tool", message: `No tool named ${name}.` });
+    },
+  });
+  return { reply: out.refused ? REFUSAL : out.text || EMPTY, model: out.model };
+}
+
+async function viaAnthropic(history: ChatTurn[], ctx: ToolContext, log: ToolCallLog[]) {
   let client: Anthropic;
   try {
     client = makeClient();
   } catch {
-    throw new ApiError(503, "llm_not_configured", "Set ANTHROPIC_API_KEY (or run `ant auth login`) to use the assistant.");
+    throw new ApiError(503, "llm_not_configured", "Set OPENROUTER_API_KEY or ANTHROPIC_API_KEY to use the assistant.");
   }
-
-  const ctx: ToolContext = { surface: "chat", pending: [] };
-  const log: ToolCallLog[] = [];
   let final;
   try {
     final = await client.beta.messages.toolRunner({
-      model: MODEL,
+      model: ANTHROPIC_MODEL,
       max_tokens: 8000,
       max_iterations: 8,
       betas: ["server-side-fallback-2026-07-01"],
@@ -68,17 +89,12 @@ export async function chat(history: ChatTurn[]): Promise<ChatReply> {
   } catch (e) {
     // No credentials surfaces as a plain Error when the first request is built.
     if (e instanceof Error && /authentication method/i.test(e.message)) {
-      throw new ApiError(503, "llm_not_configured", "The assistant needs Claude credentials: set ANTHROPIC_API_KEY and restart the API.");
+      throw new ApiError(503, "llm_not_configured", "The assistant needs a model key: set OPENROUTER_API_KEY (or ANTHROPIC_API_KEY) in .env and restart the API.");
     }
     if (e instanceof Anthropic.AuthenticationError) throw new ApiError(503, "llm_not_configured", "The Anthropic API key was rejected. Check ANTHROPIC_API_KEY.");
     if (e instanceof Anthropic.APIError) throw new ApiError(502, "llm_unavailable", `The assistant couldn't reach Claude (${e.status ?? "network"}). Try again.`);
     throw e;
   }
-
   const text = final.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n").trim();
-  const reply =
-    final.stop_reason === "refusal"
-      ? "I can't help with that one. Try asking about the funnel, a change, or whether a group is big enough to act on."
-      : text || "I couldn't put together an answer. Try rephrasing the question.";
-  return { reply, tool_calls: log, pending_boost: ctx.pending.at(-1) ?? null, model: final.model };
+  return { reply: final.stop_reason === "refusal" ? REFUSAL : text || EMPTY, model: final.model };
 }
