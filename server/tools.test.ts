@@ -13,7 +13,7 @@ const call = (n: string, input: unknown = {}, ctx = chatCtx()) => runTool(byName
 describe("tool registry", () => {
   it("every number carries its reliability", async () => {
     const f = await call("get_funnel", { filters: ["Gender:Female", "Age:18 to 24 years", "Region:Auckland"] });
-    expect(f.rows.length).toBe(7 * 4);
+    expect(f.rows.length).toBe(7 * 5);
     for (const r of f.rows) {
       expect(["RELIABLE", "DIRECTIONAL", "INSUFFICIENT"]).toContain(r.indicator);
       expect(r.range[0]).toBeLessThanOrEqual(r.percent);

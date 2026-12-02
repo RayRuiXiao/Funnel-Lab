@@ -32,16 +32,19 @@ export const ACCOUNT_BRAND: BrandId = "la-roche-posay";
 export const brandName = (id: string) => BRANDS.find((b) => b.id === id)?.name ?? id;
 
 /** Funnel metrics (API v2 enum names). Every value is a share of category buyers, 0–1. */
-export const METRICS = ["PROMPTED_AWARENESS", "CONSIDERATION", "USAGE", "PREFERENCE"] as const;
+export const METRICS = ["PROMPTED_AWARENESS", "CONSIDERATION", "INVESTIGATION", "USAGE", "PREFERENCE"] as const;
 export type Metric = (typeof METRICS)[number];
 export const METRIC_LABEL: Record<Metric, string> = {
   PROMPTED_AWARENESS: "Awareness",
   CONSIDERATION: "Consideration",
+  INVESTIGATION: "Investigation",
   USAGE: "Usage",
   PREFERENCE: "Preference",
 };
 /** Consecutive conversion pairs, named like the v2 `conversion_metrics` field. */
-export const CONVERSION_METRICS = ["PROMPTED_AWARENESS-CONSIDERATION", "CONSIDERATION-USAGE", "USAGE-PREFERENCE"] as const;
+export const CONVERSION_METRICS = [
+  "PROMPTED_AWARENESS-CONSIDERATION", "CONSIDERATION-INVESTIGATION", "INVESTIGATION-USAGE", "USAGE-PREFERENCE",
+] as const;
 export type ConversionMetric = (typeof CONVERSION_METRICS)[number];
 
 /** Demographic dimensions, named as in v2 metadata `dimensions` ({ name, value }). */
