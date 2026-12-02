@@ -16,7 +16,7 @@
 | `server/diagnose.ts` | **Root-cause diagnosis** (extension, `/v2/labs/.../diagnosis`): is the move real → where in the funnel → who moved → which belief moved with it → who gained → what AI assistants and logged events show → ranked, falsifiable explanations, with decoys ruled out. Statistics pick the explanations; Claude (optional, `ANTHROPIC_API_KEY`) only writes the summary, from that evidence. |
 | `server/tools.ts` | **One tool registry, two surfaces.** Nine tools (funnel, trend, statements, reliability, diagnosis, AI perception, events, boost request), each returning its sample indicator, base and range with every number. |
 | `server/mcp.ts` | **MCP server** (`npm run mcp`, stdio) so Claude Desktop / Claude Code can answer from the data. |
-| `server/chat.ts` + `client/src/components/AskPanel.tsx` | **"Ask ✦" in-app chat**: Claude with the same tools, showing which tools it used. It can propose a sample boost, but only the user's click sends it. |
+| `server/chat.ts` + `client/src/components/AskPanel.tsx` | **Ask AI**: a floating chat (bottom right) that docks as a sidebar. Claude uses the same tools and shows which ones it ran. It can propose a sample boost, but only the user's click sends it. |
 
 Every number is computed from respondent-level rows at request time, so any filter combination gets an honest base, interval and significance test.
 
@@ -32,7 +32,7 @@ npm run check     # typecheck + tests
 ```
 
 Ports busy? `API_PORT=8788 WEB_PORT=5180 npm run dev` moves both (the dashboard's proxy follows `API_PORT`).
-The "Ask ✦" chat and Claude-written diagnosis summaries need `ANTHROPIC_API_KEY`. Without it, the chat explains how to turn it on, and diagnosis falls back to a template summary built from the same evidence.
+The Ask AI chat and Claude-written diagnosis summaries need `ANTHROPIC_API_KEY`. Without it, the chat explains how to turn it on, and diagnosis falls back to a template summary built from the same evidence.
 
 Try the API directly:
 
@@ -61,3 +61,5 @@ Then ask things like *"Why did La Roche-Posay's consideration drop?"* or *"Can I
 - `main` holds the foundation. Each feature lands through its own pull request with a description, test plan and screenshots.
 - AI-assisted (Claude Code) and human-reviewed: statistics decide, models narrate, and every PR is checked by CI.
 - Research and sources: [`docs/RESEARCH.md`](docs/RESEARCH.md).
+- Architecture, trade-offs and how it would scale: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+- Five-minute walkthrough: [`docs/DEMO.md`](docs/DEMO.md).
