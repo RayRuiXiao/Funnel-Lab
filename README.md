@@ -6,17 +6,17 @@
 
 ## What's here
 
-| Layer | What it does |
-|---|---|
-| `server/seed.ts` | Generates ~7,800 respondent-level survey answers over 12 monthly waves, raked to the category's demographic profile. A hidden story is planted for the diagnosis work to find. |
-| `lib/stats.ts` | Survey statistics: Kish effective sample size, Wilson intervals, two-proportion tests, minimum detectable change, Tracksuit's sample indicator thresholds. Unit-tested. |
-| `server/app.ts` | An HTTP API shaped like **Tracksuit's public API v2**: category views, `start_period`/`end_period`, `filters=["Age:18 to 24 years"]`, `smoothing`, `minimum_indicator`, signed cursor pagination and the `{code, message, error_code}` error envelope. Contract-tested. |
-| `client/` | React + Tailwind dashboard (Quicksand, lucide icons): Funnel, Timeline, Conversion, Statements, Category profile. |
-| `server/reliability.ts` | **Reliability fixer** (extension, `/v2/labs/...`): stacked filters with a plain-language reliability meter, honest ranges, and the free fixes (extend period, widen/drop a filter) or a boost request that would make a thin cut solid. |
-| `server/diagnose.ts` | **Root-cause diagnosis** (extension, `/v2/labs/.../diagnosis`): is the move real → where in the funnel → who moved → which belief moved with it → who gained → what AI assistants and logged events show → ranked, falsifiable explanations, with decoys ruled out. Statistics pick the explanations; a model (optional) only writes the summary, from that evidence. |
-| `server/tools.ts` | **One tool registry, two surfaces.** Nine tools (funnel, trend, statements, reliability, diagnosis, AI perception, events, boost request), each returning its sample indicator, base and range with every number. |
-| `server/mcp.ts` | **MCP server** (`npm run mcp`, stdio) so Claude Desktop / Claude Code can answer from the data. |
-| `server/chat.ts` + `client/src/components/AskPanel.tsx` | **Ask AI**: a floating chat (bottom right) that docks as a sidebar. The model uses the same tools and shows which ones it ran. It can propose a sample boost, but only the user's click sends it. |
+| Layer                                                   | What it does                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `server/seed.ts`                                        | Generates ~7,800 respondent-level survey answers over 12 monthly waves, raked to the category's demographic profile. A hidden story is planted for the diagnosis work to find.                                                                                                                                                                                        |
+| `lib/stats.ts`                                          | Survey statistics: Kish effective sample size, Wilson intervals, two-proportion tests, minimum detectable change, Tracksuit's sample indicator thresholds. Unit-tested.                                                                                                                                                                                               |
+| `server/app.ts`                                         | An HTTP API shaped like **Tracksuit's public API v2**: category views, `start_period`/`end_period`, `filters=["Age:18 to 24 years"]`, `smoothing`, `minimum_indicator`, signed cursor pagination and the `{code, message, error_code}` error envelope. Contract-tested.                                                                                               |
+| `client/`                                               | React + Tailwind dashboard (Quicksand, lucide icons): Funnel, Timeline, Conversion, Statements, Category profile.                                                                                                                                                                                                                                                     |
+| `server/reliability.ts`                                 | **Reliability fixer** (extension, `/v2/labs/...`): stacked filters with a plain-language reliability meter, honest ranges, and the free fixes (extend period, widen/drop a filter) or a boost request that would make a thin cut solid.                                                                                                                               |
+| `server/diagnose.ts`                                    | **Root-cause diagnosis** (extension, `/v2/labs/.../diagnosis`): is the move real → where in the funnel → who moved → which belief moved with it → who gained → what AI assistants and logged events show → ranked, falsifiable explanations, with decoys ruled out. Statistics pick the explanations; a model (optional) only writes the summary, from that evidence. |
+| `server/tools.ts`                                       | **One tool registry, two surfaces.** Nine tools (funnel, trend, statements, reliability, diagnosis, AI perception, events, boost request), each returning its sample indicator, base and range with every number.                                                                                                                                                     |
+| `server/mcp.ts`                                         | **MCP server** (`npm run mcp`, stdio) so Claude Desktop / Claude Code can answer from the data.                                                                                                                                                                                                                                                                       |
+| `server/chat.ts` + `client/src/components/AskPanel.tsx` | **Ask AI**: a floating chat (bottom right) that docks as a sidebar. The model uses the same tools and shows which ones it ran. It can propose a sample boost, but only the user's click sends it.                                                                                                                                                                     |
 
 Every number is computed from respondent-level rows at request time, so any filter combination gets an honest base, interval and significance test.
 
@@ -40,10 +40,10 @@ The Ask AI chat and the written diagnosis summaries need a model key. Keys go in
 cp .env.example .env   # then fill in OPENROUTER_API_KEY (or ANTHROPIC_API_KEY) and restart npm run dev
 ```
 
-| Provider | Key | Model |
-|---|---|---|
+| Provider                                  | Key                  | Model                                                                                                                                                                            |
+| ----------------------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **OpenRouter** (used when its key is set) | `OPENROUTER_API_KEY` | `deepseek/deepseek-v4.1-flash` by default, which is cheap and supports tool calling. Set `OPENROUTER_MODEL` to any id from [openrouter.ai/models](https://openrouter.ai/models). |
-| Anthropic | `ANTHROPIC_API_KEY` | `claude-opus-5-5`. |
+| Anthropic                                 | `ANTHROPIC_API_KEY`  | `claude-opus-5-5`.                                                                                                                                                               |
 
 `LLM_PROVIDER=openrouter|anthropic` forces one when both keys are set. Without any key, the chat says what's missing and the diagnosis uses a template summary built from the same evidence.
 
