@@ -1,8 +1,8 @@
-import { FlaskConical } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "./api.ts";
 import { AskPanel, type AskMode } from "./components/AskPanel.tsx";
 import { FilterBar } from "./components/FilterBar.tsx";
+import { Navbar } from "./components/Navbar.tsx";
 import { ReliabilityMeter } from "./components/ReliabilityMeter.tsx";
 import { Conversion } from "./pages/Conversion.tsx";
 import { Diagnose } from "./pages/Diagnose.tsx";
@@ -23,7 +23,6 @@ const ROUTES: Route[] = [
   // Funnel Lab twist: root-cause diagnosis (not in Tracksuit's dashboard).
   { path: "diagnose", section: "Why? ✦", tab: "Diagnose", render: () => <Diagnose />, brandsFilter: false },
 ];
-const SECTIONS = [...new Set(ROUTES.map((r) => r.section))];
 
 function useHashRoute() {
   const read = () => window.location.hash.replace(/^#\/?/, "") || ROUTES[0].path;
@@ -87,47 +86,7 @@ export function App() {
 
   const dashboard = (
     <div className="min-w-0 flex-1">
-      {/* Full-width navbar (logo at the left edge, brand at the right, like Tracksuit). It sizes to
-          this column, not the window, so docking Ask AI reflows it: one row when there's room;
-          otherwise logo + brand stay on top and the sections get their own scrollable row. */}
-      <header className="@container bg-header text-white">
-        <div className="flex flex-wrap items-center gap-x-6 px-5 pt-3 @3xl:px-8">
-          <a href="#/funnel/overview" className="order-1 flex shrink-0 items-center gap-2 whitespace-nowrap pb-2 text-xl font-semibold tracking-tight">
-            <FlaskConical className="size-5" aria-hidden /> Funnel Lab
-          </a>
-          {view && (
-            <div className="order-2 ml-auto min-w-0 pb-2 text-right text-xs leading-tight @5xl:order-3 @5xl:ml-0 @5xl:shrink-0">
-              <div className="truncate font-semibold">{view.brand.name}</div>
-              <div className="opacity-80 @5xl:whitespace-nowrap">Tracking: {view.category.name} · {view.geography.name} market</div>
-            </div>
-          )}
-          <nav
-            className="order-3 -mx-1 flex w-full gap-5 overflow-x-auto px-1 pt-1 text-sm [scrollbar-width:none] @5xl:order-2 @5xl:mx-0 @5xl:w-auto @5xl:flex-1 @5xl:justify-center @5xl:pt-0"
-            aria-label="Sections"
-          >
-            {SECTIONS.map((s) => (
-              <a
-                key={s}
-                href={`#/${ROUTES.find((r) => r.section === s)!.path}`}
-                className={`shrink-0 whitespace-nowrap border-b-2 pb-2 ${route.section === s ? "border-white font-semibold" : "border-transparent opacity-80 hover:opacity-100"}`}
-              >
-                {s}
-              </a>
-            ))}
-          </nav>
-        </div>
-        <div className="flex gap-1 px-5 @3xl:px-8">
-          {ROUTES.filter((r) => r.section === route.section).map((r) => (
-            <a
-              key={r.path}
-              href={`#/${r.path}`}
-              className={`whitespace-nowrap rounded-t-lg px-3 py-1.5 text-xs ${r.path === route.path ? "bg-cream text-ink font-semibold" : "text-white/85 hover:text-white"}`}
-            >
-              {r.tab}
-            </a>
-          ))}
-        </div>
-      </header>
+      <Navbar view={view} routes={ROUTES} current={route} />
 
       <main className="mx-auto max-w-6xl space-y-4 px-4 py-5">
         {apiError && (
