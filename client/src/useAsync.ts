@@ -1,19 +1,41 @@
 import { useEffect, useState } from "react";
 
-/** Minimal data hook: re-runs when deps change, ignores stale responses. */
+// Failed requests are reported app-wide (App shows one banner with Retry) instead of each page
+// silently rendering empty charts. Retry re-runs every hook on the page.
+export const API_ERROR = "funnel-lab:api-error";
+export const API_OK = "funnel-lab:api-ok";
+export const RETRY = "funnel-lab:retry";
+
+/** Minimal data hook: re-runs when deps change or on Retry, ignores stale responses. */
 export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
   const [state, setState] = useState<{ data?: T; error?: Error; loading: boolean }>({ loading: true });
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const retry = () => setAttempt((a) => a + 1);
+    window.addEventListener(RETRY, retry);
+    return () => window.removeEventListener(RETRY, retry);
+  }, []);
+
   useEffect(() => {
     let live = true;
     setState((s) => ({ ...s, loading: true }));
     fn().then(
-      (data) => live && setState({ data, loading: false }),
-      (error: Error) => live && setState({ error, loading: false }),
+      (data) => {
+        if (!live) return;
+        setState({ data, loading: false });
+        window.dispatchEvent(new Event(API_OK));
+      },
+      (error: Error) => {
+        if (!live) return;
+        setState((s) => ({ data: s.data, error, loading: false }));
+        window.dispatchEvent(new CustomEvent(API_ERROR, { detail: error.message }));
+      },
     );
     return () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps);
+  }, [...deps, attempt]);
   return state;
 }
