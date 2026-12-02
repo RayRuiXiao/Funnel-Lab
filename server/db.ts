@@ -1,0 +1,95 @@
+import type { DatabaseSync as DatabaseSyncT } from "node:sqlite";
+import { createRequire } from "node:module";
+// Loaded via require so Vite/Vitest don't strip the "node:" prefix (a known Vite module-resolution quirk).
+const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as typeof import("node:sqlite");
+type DatabaseSync = DatabaseSyncT;
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+export const DB_PATH = process.env.FUNNEL_LAB_DB ?? path.join(here, "..", "data", "funnel-lab.db");
+
+export const SCHEMA = `
+-- One row per qualified category respondent per monthly wave.
+CREATE TABLE IF NOT EXISTS respondents (
+  id INTEGER PRIMARY KEY,
+  wave INTEGER NOT NULL,
+  gender TEXT NOT NULL,
+  age TEXT NOT NULL,
+  region TEXT NOT NULL,
+  income TEXT NOT NULL,
+  weight REAL NOT NULL           -- raked to census margins within each wave
+);
+CREATE INDEX IF NOT EXISTS idx_resp_month ON respondents(wave);
+
+-- Funnel answers for every brand shown to the respondent.
+CREATE TABLE IF NOT EXISTS brand_responses (
+  respondent_id INTEGER NOT NULL REFERENCES respondents(id),
+  brand_id TEXT NOT NULL,
+  aware INTEGER NOT NULL,
+  consider INTEGER NOT NULL,
+  usage INTEGER NOT NULL,
+  prefer INTEGER NOT NULL,
+  PRIMARY KEY (respondent_id, brand_id)
+);
+CREATE INDEX IF NOT EXISTS idx_br_brand ON brand_responses(brand_id);
+
+-- Brand statements (asked of people aware of the brand). Row exists = agreed.
+CREATE TABLE IF NOT EXISTS statement_responses (
+  respondent_id INTEGER NOT NULL REFERENCES respondents(id),
+  brand_id TEXT NOT NULL,
+  statement TEXT NOT NULL,
+  PRIMARY KEY (respondent_id, brand_id, statement)
+);
+
+-- "Alternative data": how LLM assistants describe brands, probed monthly.
+CREATE TABLE IF NOT EXISTS ai_perception (
+  wave INTEGER NOT NULL,
+  brand_id TEXT NOT NULL,
+  model TEXT NOT NULL,
+  mention_rate REAL NOT NULL,    -- share of category prompts whose answer names the brand
+  sentiment REAL NOT NULL,       -- -1..1
+  associations TEXT NOT NULL,    -- JSON array of top associations
+  sample_answer TEXT,
+  source TEXT NOT NULL DEFAULT 'synthetic',
+  PRIMARY KEY (wave, brand_id, model)
+);
+
+-- Market context the customer (or our team) logs: campaigns, launches, news.
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY,
+  wave INTEGER NOT NULL,
+  brand_id TEXT NOT NULL,
+  kind TEXT NOT NULL,            -- seasonality | campaign | product | pricing | promotion
+  label TEXT NOT NULL
+);
+
+-- Sample boost leads: a costed feasibility estimate handed to the account team
+-- (Brand Champion), not a self-serve checkout.
+CREATE TABLE IF NOT EXISTS boost_leads (
+  id INTEGER PRIMARY KEY,
+  created_at TEXT NOT NULL,
+  filters TEXT NOT NULL,           -- JSON array of "Dimension:Value" strings
+  target_indicator TEXT NOT NULL,
+  extra_completes_low INTEGER NOT NULL,
+  extra_completes_high INTEGER NOT NULL,
+  months INTEGER NOT NULL,
+  incidence REAL NOT NULL,
+  status TEXT NOT NULL DEFAULT 'new',  -- new | contacted | quoted | live | declined
+  requested_via TEXT NOT NULL,         -- dashboard | chat | mcp
+  note TEXT
+);
+`;
+
+let db: DatabaseSync | undefined;
+
+export function getDb(): DatabaseSync {
+  if (!db) {
+    mkdirSync(path.dirname(DB_PATH), { recursive: true });
+    db = new DatabaseSync(DB_PATH);
+    db.exec("PRAGMA journal_mode = WAL;");
+    db.exec(SCHEMA);
+  }
+  return db;
+}

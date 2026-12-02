@@ -1,0 +1,110 @@
+// Contract tests for the v2-shaped API, run against a freshly seeded test DB (see vitest.setup.ts).
+import { describe, expect, it } from "vitest";
+import { app } from "./app.ts";
+
+const VIEW = "/v2/category-views/cv_dermo_skincare_nz";
+const get = async (path: string) => {
+  const res = await app.request(path);
+  return { status: res.status, body: (await res.json()) as any };
+};
+const q = (params: Record<string, string>) => "?" + new URLSearchParams(params).toString();
+
+describe("category views", () => {
+  it("lists views with a null next_token on the last page", async () => {
+    const { status, body } = await get("/v2/category-views");
+    expect(status).toBe(200);
+    expect(body.items[0]).toMatchObject({ id: "cv_dermo_skincare_nz", brand: { name: "La Roche-Posay" } });
+    expect(body.next_token).toBeNull();
+  });
+  it("returns metadata with name/value dimensions", async () => {
+    const { body } = await get(VIEW);
+    expect(body.dimensions).toContainEqual({ name: "Age", value: "18 to 24 years" });
+    expect(body.metrics).toContain("PROMPTED_AWARENESS");
+  });
+  it("404s with the v2 error envelope for an unknown view", async () => {
+    const { status, body } = await get("/v2/category-views/nope");
+    expect(status).toBe(404);
+    expect(body).toEqual({ code: "404", message: expect.any(String), error_code: "category_view_not_found" });
+  });
+});
+
+describe("funnel", () => {
+  const base = { start_period: "2026-11-01", end_period: "2026-11-01" };
+
+  it("returns percent as a 0–1 decimal with a sample indicator", async () => {
+    const { body } = await get(`${VIEW}/funnel${q(base)}`);
+    const pt = body.items.find((i: any) => i.brand_id === "la-roche-posay" && i.metric === "CONSIDERATION");
+    expect(pt.value.percent).toBeGreaterThan(0);
+    expect(pt.value.percent).toBeLessThan(1);
+    expect(pt.sample.indicator).toBe("RELIABLE");
+    expect(pt.is_account_brand).toBe(true);
+  });
+
+  it("detects the planted La Roche-Posay consideration drop as significant", async () => {
+    const { body } = await get(`${VIEW}/funnel${q({ ...base, brand_ids: '["la-roche-posay"]', metrics: '["CONSIDERATION"]' })}`);
+    expect(body.items).toHaveLength(1);
+    expect(body.items[0].change.diff).toBeLessThan(-0.03);
+    expect(body.items[0].change.is_significant).toBe(true);
+  });
+
+  it("intersects across dimension types and drops thin points by default (minimum_indicator=DIRECTIONAL)", async () => {
+    const filters = JSON.stringify(["Gender:Male", "Age:65+ years", "Region:Otago"]);
+    const thin = await get(`${VIEW}/funnel${q({ ...base, filters })}`);
+    expect(thin.body.items).toHaveLength(0);
+    const all = await get(`${VIEW}/funnel${q({ ...base, filters, minimum_indicator: "INSUFFICIENT" })}`);
+    expect(all.body.items[0].sample.indicator).toBe("INSUFFICIENT");
+  });
+
+  it("rejects filters without a colon (invalid_filter_string)", async () => {
+    const { status, body } = await get(`${VIEW}/funnel${q({ ...base, filters: '["Age 18-24"]' })}`);
+    expect(status).toBe(400);
+    expect(body.error_code).toBe("invalid_filter_string");
+  });
+
+  it("rejects bad smoothing and non-first-of-month periods", async () => {
+    expect((await get(`${VIEW}/funnel${q({ ...base, smoothing: "13mo" })}`)).body.error_code).toBe("invalid_smoothing_value");
+    expect((await get(`${VIEW}/funnel${q({ start_period: "2026-11-15", end_period: "2026-11-01" })}`)).status).toBe(400);
+    expect((await get(`${VIEW}/funnel${q({ end_period: "2026-11-01" })}`)).status).toBe(422);
+  });
+
+  it("paginates with an opaque next_token until it is null", async () => {
+    const params = { start_period: "2026-09-01", end_period: "2026-11-01", page_size: "10" };
+    let token: string | null = null;
+    let total = 0;
+    let pages = 0;
+    do {
+      const { body } = await get(`${VIEW}/funnel${q(token ? { ...params, next_token: token } : params)}`);
+      total += body.items.length;
+      token = body.next_token;
+      pages++;
+    } while (token && pages < 50);
+    expect(token).toBeNull();
+    expect(total).toBe(3 * 7 * 4); // periods × brands × metrics
+  });
+
+  it("rejects a tampered next_token", async () => {
+    const { status, body } = await get(`${VIEW}/funnel${q({ ...base, next_token: "abc.def" })}`);
+    expect(status).toBe(400);
+    expect(body.error_code).toBe("invalid_next_token");
+  });
+});
+
+describe("conversion, statements, profile", () => {
+  const base = { start_period: "2026-09-01", end_period: "2026-11-01" };
+  it("conversion_rate = to_weight / from_weight", async () => {
+    const { body } = await get(`${VIEW}/conversion${q(base)}`);
+    const c = body.items[0];
+    expect(c.value.conversion_rate).toBeCloseTo(c.value.to_weight / c.value.from_weight, 10);
+  });
+  it("statements are gated by PROMPTED_AWARENESS by default", async () => {
+    const { body } = await get(`${VIEW}/statements${q(base)}`);
+    expect(body.items[0].metric).toBe("PROMPTED_AWARENESS");
+  });
+  it("profile requires metric and rejects filters", async () => {
+    expect((await get(`${VIEW}/profile${q(base)}`)).status).toBe(422);
+    expect((await get(`${VIEW}/profile${q({ ...base, metric: "CONSIDERATION", filters: '["Gender:Female"]' })}`)).status).toBe(400);
+    const { body } = await get(`${VIEW}/profile${q({ ...base, metric: "CONSIDERATION" })}`);
+    expect(body.items[0].demographic).toEqual({ name: "Gender", value: "Female" });
+    expect(body.items[0].category.value.percent).toBeGreaterThan(0);
+  });
+});

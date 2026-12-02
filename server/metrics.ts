@@ -1,0 +1,357 @@
+// Query layer. Every number is computed from respondent-level rows at request
+// time, so any filter combination gets an honest base, weighted estimate,
+// confidence interval and significance test. (At Tracksuit scale the common
+// cuts would be pre-aggregated by a monthly batch job; see docs/ARCHITECTURE.md.)
+//
+// Output shapes follow Tracksuit API v2 naming (docs/RESEARCH.md S5–S10).
+
+import type { SQLInputValue } from "node:sqlite";
+import {
+  BRANDS, CATEGORY_VIEW, CONVERSION_METRICS, DIMENSIONS, DIMENSION_COLUMN, DIMENSION_NAMES, LATEST_WAVE, METRICS, STATEMENTS, WAVES,
+  brandName, waveLabel,
+  type BrandId, type ConversionMetric, type Dimension, type Filters, type Indicator, type Metric, type MetricPoint, type Sample,
+} from "../lib/domain.ts";
+import { indicatorFor, kishNeff, marginOfError, twoProportionTest, wilson, type ChangeTest } from "../lib/stats.ts";
+import { getDb } from "./db.ts";
+import { ApiError } from "./errors.ts";
+
+export { LATEST_WAVE };
+const METRIC_COL: Record<Metric, "aware" | "consider" | "usage" | "prefer"> = {
+  PROMPTED_AWARENESS: "aware", CONSIDERATION: "consider", USAGE: "usage", PREFERENCE: "prefer",
+};
+
+// ---------- periods & smoothing ----------
+export interface Window { start: number; end: number }
+export const windowEnding = (end: number, size = 3): Window => ({ start: Math.max(0, end - size + 1), end });
+/** The previous non-overlapping window of the same size (needed for an independent-samples test). */
+export const previousWindow = (w: Window): Window => {
+  const size = w.end - w.start + 1;
+  return { start: Math.max(0, w.start - size), end: Math.max(0, w.start - 1) };
+};
+export const windowSize = (w: Window) => w.end - w.start + 1;
+
+export function parseSmoothing(s: string | undefined): number {
+  if (!s) return 3;
+  const m = /^(\d{1,2})mo$/.exec(s);
+  const n = s === "1y" ? 12 : m ? Number(m[1]) : NaN;
+  if (!Number.isInteger(n) || n < 1 || n > 12) throw new ApiError(400, "invalid_smoothing_value", `smoothing must be 1mo–12mo or 1y, got "${s}"`);
+  return n;
+}
+
+export function waveIndex(period: string | undefined, fallback: number, field: string): number {
+  if (!period) return fallback;
+  if (!/^\d{4}-\d{2}-01$/.test(period)) throw new ApiError(400, "bad_request", `${field} must be the first day of a month (YYYY-MM-01)`);
+  const i = WAVES.indexOf(period);
+  if (i < 0) throw new ApiError(422, "validation_failed", `${field} ${period} is outside the available waves (${WAVES[0]} – ${WAVES[LATEST_WAVE]})`);
+  return i;
+}
+
+export function describeWindow(w: Window): string {
+  return w.start === w.end ? waveLabel(w.end) : `${waveLabel(w.start)} – ${waveLabel(w.end)}`;
+}
+
+// ---------- filters ----------
+/** Parse v2-style filters: ["Age:18 to 24 years","Gender:Female"] or [{name,value}]. Same name = OR, different names = AND. */
+export function parseFilters(raw: unknown): Filters {
+  if (raw === undefined || raw === null || raw === "") return {};
+  let arr: unknown = raw;
+  if (typeof raw === "string") {
+    try { arr = JSON.parse(raw); } catch { throw new ApiError(400, "invalid_filter_string", "filters must be a JSON array, e.g. [\"Age:18 to 24 years\"]"); }
+  }
+  if (!Array.isArray(arr)) throw new ApiError(400, "invalid_filter_string", "filters must be a JSON array");
+  const out: Filters = {};
+  for (const item of arr) {
+    let name: string, value: string;
+    if (typeof item === "string") {
+      const i = item.indexOf(":");
+      if (i < 0) throw new ApiError(400, "invalid_filter_string", `"${item}" has no ":" separator`);
+      name = item.slice(0, i).trim();
+      value = item.slice(i + 1).trim();
+    } else if (item && typeof item === "object" && "name" in item && "value" in item) {
+      name = String((item as { name: unknown }).name);
+      value = String((item as { value: unknown }).value);
+    } else throw new ApiError(400, "invalid_filter_string", "each filter must be \"Name:Value\" or {name, value}");
+    const dim = DIMENSION_NAMES.find((d) => d.toLowerCase() === name.toLowerCase());
+    const val = dim && (DIMENSIONS[dim] as readonly string[]).find((v) => v.toLowerCase() === value.toLowerCase());
+    if (!dim || !val) throw new ApiError(400, "invalid_filter_string", `"${name}:${value}" is not a dimension in this category view (see GET /v2/category-views/{id})`);
+    (out[dim] ??= []).includes(val) || out[dim]!.push(val);
+  }
+  for (const d of DIMENSION_NAMES) if (out[d]?.length === DIMENSIONS[d].length) delete out[d]; // all values = no filter
+  return out;
+}
+
+export const toFilterStrings = (f: Filters): string[] => DIMENSION_NAMES.flatMap((d) => (f[d] ?? []).map((v) => `${d}:${v}`));
+export function describeFilters(f: Filters): string {
+  const parts = DIMENSION_NAMES.filter((d) => f[d]?.length).map((d) => f[d]!.join(" or "));
+  return parts.length ? parts.join(" · ") : "All category buyers";
+}
+
+function whereFor(w: Window, filters: Filters): { sql: string; params: SQLInputValue[] } {
+  const clauses = ["r.wave BETWEEN ? AND ?"];
+  const params: SQLInputValue[] = [w.start, w.end];
+  for (const d of DIMENSION_NAMES) {
+    const vals = filters[d];
+    if (!vals?.length) continue;
+    clauses.push(`r.${DIMENSION_COLUMN[d]} IN (${vals.map(() => "?").join(",")})`); // column from whitelist; values bound
+    params.push(...vals);
+  }
+  return { sql: clauses.join(" AND "), params };
+}
+
+// ---------- core aggregation ----------
+interface Agg { n: number; w: number; w2: number; aware: number; consider: number; usage: number; prefer: number }
+
+export function sampleOf(agg: Pick<Agg, "n" | "w" | "w2">): Sample & { n_eff: number } {
+  return { indicator: indicatorFor(agg.n), size: agg.n, n_eff: kishNeff(agg.w, agg.w2) };
+}
+
+export function pointFrom(weight: number, agg: Pick<Agg, "n" | "w" | "w2">): MetricPoint {
+  const s = sampleOf(agg);
+  const p = agg.w > 0 ? weight / agg.w : 0;
+  return {
+    value: { percent: p, weight, base_weight: agg.w },
+    sample: { indicator: s.indicator, size: s.size },
+    precision: { n_eff: s.n_eff, ci: wilson(p, s.n_eff), moe: marginOfError(s.n_eff, p) },
+  };
+}
+
+/** Category base for a window + filters (every qualified respondent answers every brand). */
+export function sampleFor(w: Window, filters: Filters) {
+  const { sql, params } = whereFor(w, filters);
+  const row = getDb()
+    .prepare(`SELECT COUNT(*) n, COALESCE(SUM(weight),0) w, COALESCE(SUM(weight*weight),0) w2 FROM respondents r WHERE ${sql}`)
+    .get(...params) as unknown as Agg;
+  return { ...sampleOf(row), base_weight: row.w };
+}
+
+function brandAggs(w: Window, filters: Filters, groupBy?: Dimension) {
+  const { sql, params } = whereFor(w, filters);
+  const grp = groupBy ? `, r.${DIMENSION_COLUMN[groupBy]} AS grp` : "";
+  const grpBy = groupBy ? `, r.${DIMENSION_COLUMN[groupBy]}` : "";
+  return getDb()
+    .prepare(
+      `SELECT b.brand_id${grp}, COUNT(*) n, SUM(r.weight) w, SUM(r.weight*r.weight) w2,
+              SUM(r.weight*b.aware) aware, SUM(r.weight*b.consider) consider,
+              SUM(r.weight*b.usage) usage, SUM(r.weight*b.prefer) prefer
+       FROM brand_responses b JOIN respondents r ON r.id = b.respondent_id
+       WHERE ${sql} GROUP BY b.brand_id${grpBy}`,
+    )
+    .all(...params) as unknown as (Agg & { brand_id: BrandId; grp?: string })[];
+}
+
+export function funnelAt(w: Window, filters: Filters): { brand_id: BrandId; metrics: Record<Metric, MetricPoint> }[] {
+  return brandAggs(w, filters).map((a) => ({
+    brand_id: a.brand_id,
+    metrics: Object.fromEntries(METRICS.map((m) => [m, pointFrom(a[METRIC_COL[m]], a)])) as Record<Metric, MetricPoint>,
+  }));
+}
+
+export function metricPoint(brand: BrandId, metric: Metric, w: Window, filters: Filters): MetricPoint {
+  return funnelAt(w, filters).find((r) => r.brand_id === brand)?.metrics[metric] ?? pointFrom(0, { n: 0, w: 0, w2: 0 });
+}
+
+export function compare(brand: BrandId, metric: Metric, current: Window, previous: Window, filters: Filters) {
+  const a = metricPoint(brand, metric, previous, filters);
+  const b = metricPoint(brand, metric, current, filters);
+  return { previous: a, current: b, test: twoProportionTest(a.value.percent, a.precision.n_eff, b.value.percent, b.precision.n_eff) };
+}
+
+// ---------- v2-shaped resources ----------
+export function categoryViewSummary() {
+  return {
+    id: CATEGORY_VIEW.id,
+    brand: { id: CATEGORY_VIEW.account_brand_id, name: brandName(CATEGORY_VIEW.account_brand_id) },
+    category: CATEGORY_VIEW.category,
+    geography: CATEGORY_VIEW.geography,
+  };
+}
+
+export function categoryViewMetadata() {
+  return {
+    ...categoryViewSummary(),
+    brands: BRANDS.map((b) => ({ id: b.id, name: b.name, is_account_brand: "is_account_brand" in b })),
+    metrics: METRICS,
+    conversion_metrics: CONVERSION_METRICS,
+    statement_metrics: STATEMENTS,
+    statement_funnel_metrics: ["WHOLE_CATEGORY", "PROMPTED_AWARENESS", "CONSIDERATION", "USAGE", "PREFERENCE"],
+    dimensions: DIMENSION_NAMES.flatMap((name) => DIMENSIONS[name].map((value) => ({ name, value }))),
+    wave_dates: WAVES,
+  };
+}
+
+const INDICATOR_RANK: Record<Indicator, number> = { INSUFFICIENT: 0, DIRECTIONAL: 1, RELIABLE: 2 };
+
+export interface FunnelQuery {
+  start: number; end: number; smoothing: number; filters: Filters;
+  brand_ids?: BrandId[]; metrics?: Metric[]; minimum_indicator?: Indicator;
+}
+
+/** GET /category-views/{id}/funnel — one item per period × brand × metric. */
+export function funnelSeries(q: FunnelQuery) {
+  const items = [];
+  const brands = new Set(q.brand_ids?.length ? q.brand_ids : BRANDS.map((b) => b.id));
+  const metrics = q.metrics?.length ? q.metrics : [...METRICS];
+  for (let end = q.start; end <= q.end; end++) {
+    const w = windowEnding(end, q.smoothing);
+    const prev = previousWindow(w);
+    const hasPrev = w.start - windowSize(w) >= 0;
+    const prevRows = hasPrev ? funnelAt(prev, q.filters) : [];
+    for (const row of funnelAt(w, q.filters)) {
+      if (!brands.has(row.brand_id)) continue;
+      for (const m of metrics) {
+        const pt = row.metrics[m];
+        if (q.minimum_indicator && INDICATOR_RANK[pt.sample.indicator] < INDICATOR_RANK[q.minimum_indicator]) continue;
+        const before = prevRows.find((r) => r.brand_id === row.brand_id)?.metrics[m];
+        const test = before ? twoProportionTest(before.value.percent, before.precision.n_eff, pt.value.percent, pt.precision.n_eff) : null;
+        items.push({
+          period: WAVES[end],
+          brand_id: row.brand_id,
+          brand_name: brandName(row.brand_id),
+          is_account_brand: row.brand_id === CATEGORY_VIEW.account_brand_id,
+          metric: m,
+          ...pt,
+          change: test && { vs_period: WAVES[prev.end], diff: test.diff, p_value: test.pValue, is_significant: test.significant },
+        });
+      }
+    }
+  }
+  return items;
+}
+
+/** GET /category-views/{id}/conversion — stage-to-stage rates within the aware base. */
+export function conversion(w: Window, filters: Filters, brand_ids?: BrandId[]) {
+  const pairs: Record<ConversionMetric, [keyof Agg, keyof Agg]> = {
+    "PROMPTED_AWARENESS-CONSIDERATION": ["aware", "consider"],
+    "CONSIDERATION-USAGE": ["consider", "usage"],
+    "USAGE-PREFERENCE": ["usage", "prefer"],
+  };
+  return brandAggs(w, filters)
+    .filter((a) => !brand_ids?.length || brand_ids.includes(a.brand_id))
+    .flatMap((a) =>
+      CONVERSION_METRICS.map((metric) => {
+        const [from, to] = pairs[metric];
+        const fw = a[from] as number;
+        const tw = a[to] as number;
+        return {
+          period: WAVES[w.end], brand_id: a.brand_id, brand_name: brandName(a.brand_id), metric,
+          value: { from_weight: fw, to_weight: tw, base_weight: a.w, conversion_rate: fw > 0 ? tw / fw : 0 },
+          sample: sampleOf(a),
+        };
+      }),
+    );
+}
+
+/** GET /category-views/{id}/statements — % agreeing, gated by funnel stage; aggregated over the full range (no smoothing). */
+export function statements(w: Window, filters: Filters, gate: Metric | "WHOLE_CATEGORY" = "PROMPTED_AWARENESS", brand_ids?: BrandId[]) {
+  const { sql, params } = whereFor(w, filters);
+  const gateSql = gate === "WHOLE_CATEGORY" ? "" : ` AND b.${METRIC_COL[gate]} = 1`;
+  const db = getDb();
+  const bases = db
+    .prepare(`SELECT b.brand_id, COUNT(*) n, SUM(r.weight) w, SUM(r.weight*r.weight) w2 FROM brand_responses b JOIN respondents r ON r.id=b.respondent_id WHERE ${sql}${gateSql} GROUP BY b.brand_id`)
+    .all(...params) as unknown as (Agg & { brand_id: BrandId })[];
+  const agree = db
+    .prepare(
+      `SELECT s.brand_id, s.statement, SUM(r.weight) w FROM statement_responses s
+       JOIN respondents r ON r.id=s.respondent_id JOIN brand_responses b ON b.respondent_id=s.respondent_id AND b.brand_id=s.brand_id
+       WHERE ${sql}${gateSql} GROUP BY s.brand_id, s.statement`,
+    )
+    .all(...params) as unknown as { brand_id: BrandId; statement: string; w: number }[];
+  return bases
+    .filter((b) => !brand_ids?.length || brand_ids.includes(b.brand_id))
+    .flatMap((base) =>
+      STATEMENTS.map((st) => ({
+        start_period: WAVES[w.start], end_period: WAVES[w.end],
+        brand_id: base.brand_id, brand_name: brandName(base.brand_id), statement: st, metric: gate,
+        ...pointFrom(agree.find((a) => a.brand_id === base.brand_id && a.statement === st)?.w ?? 0, base),
+      })),
+    );
+}
+
+export function statementChange(brand: BrandId, statement: string, current: Window, previous: Window, filters: Filters) {
+  const get = (w: Window) => statements(w, filters, "PROMPTED_AWARENESS", [brand]).find((s) => s.statement === statement);
+  const a = get(previous);
+  const b = get(current);
+  if (!a || !b) return null;
+  return { previous: a, current: b, test: twoProportionTest(a.value.percent, a.precision.n_eff, b.value.percent, b.precision.n_eff) };
+}
+
+/**
+ * GET /category-views/{id}/profile — for one metric, every demographic slice at once.
+ * `value` = % of that slice at the stage (as in the API); `category` = same slice, category average.
+ * `composition` (Funnel Lab extension) = who the brand's people are vs the category, as drawn in the dashboard.
+ */
+export function profile(brand: BrandId, metric: Metric, w: Window) {
+  const col = METRIC_COL[metric];
+  return DIMENSION_NAMES.flatMap((d) => {
+    const rows = brandAggs(w, {}, d);
+    const mine = rows.filter((r) => r.brand_id === brand);
+    const catTotal = mine.reduce((s, r) => s + r.w, 0);
+    const brandTotal = mine.reduce((s, r) => s + r[col], 0);
+    return (DIMENSIONS[d] as readonly string[]).map((v) => {
+      const r = mine.find((x) => x.grp === v)!;
+      const all = rows.filter((x) => x.grp === v);
+      const catSum = all.reduce((s, x) => s + x[col], 0) / all.length;
+      const pt = pointFrom(r[col], r);
+      const cat = pointFrom(catSum, r);
+      const t = twoProportionTest(cat.value.percent, cat.precision.n_eff, pt.value.percent, pt.precision.n_eff);
+      return {
+        period: WAVES[w.end], brand_id: brand, metric,
+        demographic: { name: d, value: v },
+        ...pt,
+        is_significant: t.significant,
+        category: { value: cat.value, sample: cat.sample },
+        composition: { brand_share: brandTotal ? r[col] / brandTotal : 0, category_share: catTotal ? r.w / catTotal : 0 },
+      };
+    });
+  });
+}
+
+// ---------- segment decomposition (used by the diagnostic engine) ----------
+export interface SegmentChange {
+  dimension: Dimension; segment: string; share: number; previous: number; current: number;
+  test: ChangeTest; contribution: number; sample: Sample & { n_eff: number };
+}
+
+export function segmentChanges(brand: BrandId, metric: Metric, current: Window, previous: Window, filters: Filters, dim: Dimension): SegmentChange[] {
+  const col = METRIC_COL[metric];
+  const prevRows = brandAggs(previous, filters, dim).filter((r) => r.brand_id === brand);
+  const curRows = brandAggs(current, filters, dim).filter((r) => r.brand_id === brand);
+  const prevTotal = prevRows.reduce((s, r) => s + r.w, 0);
+  const curTotal = curRows.reduce((s, r) => s + r.w, 0);
+  return (DIMENSIONS[dim] as readonly string[]).flatMap((v) => {
+    const a = prevRows.find((r) => r.grp === v);
+    const b = curRows.find((r) => r.grp === v);
+    if (!a || !b) return [];
+    const pa = a[col] / a.w;
+    const pb = b[col] / b.w;
+    const sa = sampleOf(a);
+    const sb = sampleOf(b);
+    // Shift-share: the segment's rate change × its average share of the category.
+    const contribution = ((a.w / prevTotal + b.w / curTotal) / 2) * (pb - pa);
+    return [{ dimension: dim, segment: v, share: b.w / curTotal, previous: pa, current: pb, test: twoProportionTest(pa, sa.n_eff, pb, sb.n_eff), contribution, sample: sb }];
+  });
+}
+
+// ---------- alternative data + context (Funnel Lab extensions) ----------
+export function aiPerception(brand: BrandId) {
+  const rows = getDb()
+    .prepare(
+      `SELECT wave, AVG(mention_rate) mention_rate, AVG(sentiment) sentiment, GROUP_CONCAT(associations, '|') assoc, MAX(sample_answer) sample_answer
+       FROM ai_perception WHERE brand_id = ? GROUP BY wave ORDER BY wave`,
+    )
+    .all(brand) as unknown as { wave: number; mention_rate: number; sentiment: number; assoc: string; sample_answer: string | null }[];
+  return rows.map((r) => {
+    const counts = new Map<string, number>();
+    r.assoc.split("|").forEach((j) => (JSON.parse(j) as string[]).forEach((a) => counts.set(a, (counts.get(a) ?? 0) + 1)));
+    return {
+      period: WAVES[r.wave], wave: r.wave, mention_rate: r.mention_rate, sentiment: r.sentiment,
+      associations: [...counts].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([a]) => a),
+      sample_answer: r.sample_answer,
+    };
+  });
+}
+
+export function events(from = 0, to = LATEST_WAVE) {
+  return (getDb().prepare("SELECT id, wave, brand_id, kind, label FROM events WHERE wave BETWEEN ? AND ? ORDER BY wave").all(from, to) as unknown as
+    { id: number; wave: number; brand_id: BrandId; kind: string; label: string }[]).map((e) => ({ ...e, period: WAVES[e.wave], brand_name: brandName(e.brand_id) }));
+}

@@ -1,0 +1,26 @@
+@import "tailwindcss";
+@import "@fontsource-variable/quicksand";
+
+/* Palette modelled on the dashboard in Tracksuit's public demo video (lavender / mint / cream). */
+@theme {
+  --font-sans: "Quicksand Variable", ui-sans-serif, system-ui, sans-serif;
+  --color-ink: #3b2f5c;
+  --color-ink-soft: #6b6185;
+  --color-cream: #f8f6f0;
+  --color-header: #5e4a9c;
+  --color-lavender-50: #f1edfb;
+  --color-lavender-100: #e5def7;
+  --color-lavender-300: #b9aae6;
+  --color-lavender-500: #8f7fd0;
+  --color-lavender-700: #5e4a9c;
+  --color-mint-100: #dff3e3;
+  --color-mint-300: #bfe5c8;
+  --color-mint-600: #3f8f5b;
+  --color-amber-ok: #d98a1c;
+  --color-red-ok: #c8473d;
+}
+
+body {
+  background: var(--color-cream);
+  color: var(--color-ink);
+}

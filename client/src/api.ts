@@ -1,0 +1,73 @@
+// Typed client for the v2-shaped API. Mirrors how a customer would integrate
+// with Tracksuit's public API: discover the category view, read metadata, then
+// pull metric endpoints and follow next_token until it is null.
+
+import type { BrandId, Indicator, Metric, MetricPoint } from "../../lib/domain.ts";
+
+export interface ApiErrorBody { code: string; message: string; error_code: string | null }
+export class ApiRequestError extends Error {
+  constructor(public status: number, public body: ApiErrorBody) {
+    super(body.message);
+  }
+}
+
+async function getJson<T>(path: string, params: Record<string, string | undefined> = {}): Promise<T> {
+  const qs = new URLSearchParams(Object.entries(params).filter((e): e is [string, string] => e[1] !== undefined));
+  const res = await fetch(`/v2${path}${qs.size ? `?${qs}` : ""}`);
+  const body = await res.json();
+  if (!res.ok) throw new ApiRequestError(res.status, body);
+  return body as T;
+}
+
+/** Follow next_token until it's null (never stop on item count). */
+async function getAll<T>(path: string, params: Record<string, string | undefined>): Promise<T[]> {
+  const items: T[] = [];
+  let next_token: string | undefined;
+  do {
+    const page = await getJson<{ items: T[]; next_token: string | null }>(path, { ...params, next_token });
+    items.push(...page.items);
+    next_token = page.next_token ?? undefined;
+  } while (next_token);
+  return items;
+}
+
+export interface CategoryView { id: string; brand: { id: string; name: string }; category: { id: string; name: string }; geography: { id: string; name: string } }
+export interface Metadata extends CategoryView {
+  brands: { id: BrandId; name: string; is_account_brand: boolean }[];
+  metrics: Metric[];
+  dimensions: { name: string; value: string }[];
+  wave_dates: string[];
+  notice: string;
+}
+export interface FunnelItem extends MetricPoint {
+  period: string;
+  brand_id: BrandId;
+  brand_name: string;
+  is_account_brand: boolean;
+  metric: Metric;
+  change: { vs_period: string; diff: number; p_value: number; is_significant: boolean } | null;
+}
+
+export interface FunnelParams {
+  start_period: string;
+  end_period: string;
+  filters?: string[];
+  smoothing?: string;
+  brand_ids?: string[];
+  metrics?: Metric[];
+  minimum_indicator?: Indicator;
+}
+
+const arr = (a?: string[]) => (a?.length ? JSON.stringify(a) : undefined);
+
+export const api = {
+  categoryViews: () => getAll<CategoryView>("/category-views", {}),
+  metadata: (id: string) => getJson<Metadata>(`/category-views/${id}`),
+  funnel: (id: string, p: FunnelParams) =>
+    getAll<FunnelItem>(`/category-views/${id}/funnel`, {
+      start_period: p.start_period, end_period: p.end_period, smoothing: p.smoothing,
+      filters: arr(p.filters), brand_ids: arr(p.brand_ids), metrics: arr(p.metrics), minimum_indicator: p.minimum_indicator,
+    }),
+};
+
+export const pct = (x: number, dp = 0) => `${(x * 100).toFixed(dp)}%`;

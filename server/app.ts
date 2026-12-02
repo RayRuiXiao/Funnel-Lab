@@ -1,0 +1,150 @@
+// HTTP API shaped like Tracksuit's public API v2 (docs/RESEARCH.md S5–S10):
+//   GET /v2/category-views                      → { items, next_token }
+//   GET /v2/category-views/{id}                 → metadata (brands, metrics, dimensions, …)
+//   GET /v2/category-views/{id}/funnel          → start_period, end_period, filters, smoothing, brand_ids, metrics, minimum_indicator
+//   GET /v2/category-views/{id}/conversion
+//   GET /v2/category-views/{id}/statements      → metric gate (default PROMPTED_AWARENESS)
+//   GET /v2/category-views/{id}/profile         → metric (required)
+// Errors use the v2 envelope { code, message, error_code }. Lists are cursor-paginated.
+//
+// Differences from the real API are deliberate and labelled: points also carry
+// `precision` (n_eff, CI, MoE) and `sample.size`, which the reliability fixer needs.
+
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { Hono, type Context } from "hono";
+import { z } from "zod";
+import { CATEGORY_VIEW, LATEST_WAVE, METRICS, SYNTHETIC_NOTICE, type BrandId, type Indicator, type Metric } from "../lib/domain.ts";
+import { ApiError } from "./errors.ts";
+import {
+  categoryViewMetadata, categoryViewSummary, conversion, funnelSeries, parseFilters, parseSmoothing, profile, statements, waveIndex, windowEnding,
+} from "./metrics.ts";
+
+// ---------- cursor pagination (opaque, signed tokens) ----------
+const TOKEN_SECRET = process.env.FUNNEL_LAB_TOKEN_SECRET ?? "funnel-lab-dev-secret";
+const sign = (s: string) => createHmac("sha256", TOKEN_SECRET).update(s).digest("base64url").slice(0, 16);
+
+function encodeToken(offset: number, queryKey: string): string {
+  const body = Buffer.from(JSON.stringify({ v: 1, o: offset, q: sign(queryKey) })).toString("base64url");
+  return `${body}.${sign(body)}`;
+}
+function decodeToken(token: string, queryKey: string): number {
+  const [body, sig] = token.split(".");
+  const ok = body && sig && sig.length === 16 && timingSafeEqual(Buffer.from(sig), Buffer.from(sign(body)));
+  if (!ok) throw new ApiError(400, "invalid_next_token", "next_token is invalid. Pass it back exactly as received.");
+  const { o, q } = JSON.parse(Buffer.from(body, "base64url").toString());
+  if (q !== sign(queryKey)) throw new ApiError(400, "next_token_mismatch", "next_token belongs to a different query. Restart pagination from the first page.");
+  return o;
+}
+
+function paginate<T>(c: Context, items: T[]) {
+  const pageSize = z.coerce.number().int().min(1).max(1000).default(1000).safeParse(c.req.query("page_size") ?? undefined);
+  if (!pageSize.success) throw new ApiError(422, "validation_failed", "page_size must be an integer between 1 and 1000");
+  const url = new URL(c.req.url);
+  url.searchParams.delete("next_token");
+  url.searchParams.sort();
+  const queryKey = url.pathname + "?" + url.searchParams.toString();
+  const token = c.req.query("next_token");
+  const offset = token ? decodeToken(token, queryKey) : 0;
+  const page = items.slice(offset, offset + pageSize.data);
+  const next = offset + pageSize.data < items.length ? encodeToken(offset + pageSize.data, queryKey) : null;
+  return c.json({ items: page, next_token: next, notice: SYNTHETIC_NOTICE });
+}
+
+// ---------- shared query parsing ----------
+const jsonArray = <T extends z.ZodTypeAny>(inner: T, field: string) =>
+  z
+    .string()
+    .optional()
+    .transform((s, ctx) => {
+      if (!s) return undefined;
+      try {
+        return z.array(inner).parse(JSON.parse(s));
+      } catch {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `${field} must be a JSON array, e.g. ${field}=["…"]` });
+        return z.NEVER;
+      }
+    });
+
+const metricEnum = z.enum(METRICS);
+const brandIds = jsonArray(z.string(), "brand_ids");
+const metricsParam = jsonArray(metricEnum, "metrics");
+const indicatorEnum = z.enum(["RELIABLE", "DIRECTIONAL", "INSUFFICIENT"]);
+
+function validate<T extends z.ZodTypeAny>(schema: T, data: unknown): z.infer<T> {
+  const r = schema.safeParse(data);
+  if (!r.success) throw new ApiError(422, "validation_failed", r.error.issues.map((i) => `${i.path.join(".") || "query"}: ${i.message}`).join("; "));
+  return r.data;
+}
+
+function periodRange(c: Context, required = true) {
+  const sp = c.req.query("start_period");
+  const ep = c.req.query("end_period");
+  if (required && (!sp || !ep)) throw new ApiError(422, "validation_failed", "start_period and end_period are required (first day of a month, e.g. 2026-09-01)");
+  const end = waveIndex(ep, LATEST_WAVE, "end_period");
+  const start = waveIndex(sp, end, "start_period");
+  if (start > end) throw new ApiError(422, "validation_failed", "start_period must be on or before end_period");
+  return { start, end };
+}
+
+function requireView(c: Context) {
+  if (c.req.param("id") !== CATEGORY_VIEW.id) throw new ApiError(404, "category_view_not_found", `Category view ${c.req.param("id")} doesn't exist or isn't visible to your key`);
+}
+
+// ---------- routes ----------
+export const app = new Hono();
+
+// Optional bearer auth, mirroring `Authorization: Bearer YOUR_API_KEY`. Off unless a key is configured.
+app.use("/v2/*", async (c, next) => {
+  const key = process.env.FUNNEL_LAB_API_KEY;
+  if (key && c.req.header("authorization") !== `Bearer ${key}`) throw new ApiError(401, "unauthorized", "Missing or invalid API key");
+  await next();
+});
+
+app.get("/v2/category-views", (c) => paginate(c, [categoryViewSummary()]));
+
+app.get("/v2/category-views/:id", (c) => {
+  requireView(c);
+  return c.json({ ...categoryViewMetadata(), notice: SYNTHETIC_NOTICE });
+});
+
+app.get("/v2/category-views/:id/funnel", (c) => {
+  requireView(c);
+  const { start, end } = periodRange(c);
+  const q = validate(z.object({ brand_ids: brandIds, metrics: metricsParam, minimum_indicator: indicatorEnum.default("DIRECTIONAL") }), c.req.query());
+  const items = funnelSeries({
+    start, end, smoothing: parseSmoothing(c.req.query("smoothing")), filters: parseFilters(c.req.query("filters")),
+    brand_ids: q.brand_ids as BrandId[] | undefined, metrics: q.metrics as Metric[] | undefined, minimum_indicator: q.minimum_indicator as Indicator,
+  });
+  return paginate(c, items);
+});
+
+app.get("/v2/category-views/:id/conversion", (c) => {
+  requireView(c);
+  const { end } = periodRange(c);
+  const q = validate(z.object({ brand_ids: brandIds }), c.req.query());
+  return paginate(c, conversion(windowEnding(end, parseSmoothing(c.req.query("smoothing"))), parseFilters(c.req.query("filters")), q.brand_ids as BrandId[]));
+});
+
+app.get("/v2/category-views/:id/statements", (c) => {
+  requireView(c);
+  const { start, end } = periodRange(c);
+  const q = validate(z.object({ brand_ids: brandIds, metric: z.enum(["WHOLE_CATEGORY", ...METRICS]).default("PROMPTED_AWARENESS") }), c.req.query());
+  return paginate(c, statements({ start, end }, parseFilters(c.req.query("filters")), q.metric, q.brand_ids as BrandId[]));
+});
+
+app.get("/v2/category-views/:id/profile", (c) => {
+  requireView(c);
+  const { start, end } = periodRange(c);
+  if (c.req.query("filters")) throw new ApiError(400, "bad_request", "profile doesn't accept filters — it returns every demographic slice at once");
+  const q = validate(z.object({ metric: metricEnum, brand_ids: brandIds }), c.req.query());
+  const brands = (q.brand_ids?.length ? q.brand_ids : [CATEGORY_VIEW.account_brand_id]) as BrandId[];
+  return paginate(c, brands.flatMap((b) => profile(b, q.metric, { start, end })));
+});
+
+app.notFound((c) => c.json(new ApiError(404, "not_found", `No route for ${c.req.method} ${c.req.path}`).toBody(), 404));
+
+app.onError((err, c) => {
+  if (err instanceof ApiError) return c.json(err.toBody(), err.status);
+  console.error(err);
+  return c.json(new ApiError(500, null, "Internal server error").toBody(), 500);
+});

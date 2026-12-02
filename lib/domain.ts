@@ -1,0 +1,114 @@
+// Shared domain model for the API, the MCP server and the web app.
+//
+// Names follow Tracksuit's public API v2 (see docs/RESEARCH.md, S5–S9):
+// category views, PROMPTED_AWARENESS-style metric enums, "Age:18 to 24 years"
+// demographic filters, RELIABLE / DIRECTIONAL / INSUFFICIENT indicators.
+//
+// Brand names are real; every number and event in this demo is SYNTHETIC.
+
+export const SYNTHETIC_NOTICE =
+  "Synthetic demo data — not real survey results. Brand names are used for illustration only.";
+
+export const CATEGORY_VIEW = {
+  id: "cv_dermo_skincare_nz",
+  category: { id: "dermocosmetic-skincare", name: "Dermocosmetic skincare" },
+  geography: { id: "nz", name: "New Zealand" },
+  account_brand_id: "la-roche-posay",
+  adults: 3_950_000,
+  penetration: 0.46, // share of adults who buy the category (screener; fixed in this demo)
+};
+
+export const BRANDS = [
+  { id: "la-roche-posay", name: "La Roche-Posay", color: "#8f7fd0", is_account_brand: true },
+  { id: "cerave", name: "CeraVe", color: "#5aa9d6" },
+  { id: "cetaphil", name: "Cetaphil", color: "#e6b65c" },
+  { id: "avene", name: "Avène", color: "#e88f7a" },
+  { id: "bioderma", name: "Bioderma", color: "#d495c0" },
+  { id: "aveeno", name: "Aveeno", color: "#8cc9a3" },
+  { id: "neutrogena", name: "Neutrogena", color: "#7c8db0" },
+] as const;
+export type BrandId = (typeof BRANDS)[number]["id"];
+export const ACCOUNT_BRAND: BrandId = "la-roche-posay";
+export const brandName = (id: string) => BRANDS.find((b) => b.id === id)?.name ?? id;
+
+/** Funnel metrics (API v2 enum names). Every value is a share of category buyers, 0–1. */
+export const METRICS = ["PROMPTED_AWARENESS", "CONSIDERATION", "USAGE", "PREFERENCE"] as const;
+export type Metric = (typeof METRICS)[number];
+export const METRIC_LABEL: Record<Metric, string> = {
+  PROMPTED_AWARENESS: "Awareness",
+  CONSIDERATION: "Consideration",
+  USAGE: "Usage",
+  PREFERENCE: "Preference",
+};
+/** Consecutive conversion pairs, named like the v2 `conversion_metrics` field. */
+export const CONVERSION_METRICS = ["PROMPTED_AWARENESS-CONSIDERATION", "CONSIDERATION-USAGE", "USAGE-PREFERENCE"] as const;
+export type ConversionMetric = (typeof CONVERSION_METRICS)[number];
+
+/** Demographic dimensions, named as in v2 metadata `dimensions` ({ name, value }). */
+export const DIMENSIONS = {
+  Gender: ["Female", "Male"],
+  Age: ["18 to 24 years", "25 to 34 years", "35 to 44 years", "45 to 54 years", "55 to 64 years", "65+ years"],
+  Region: ["Auckland", "Wellington", "Canterbury", "Waikato", "Bay of Plenty", "Otago", "Rest of NZ"],
+  "Household income": ["Less than $50,000", "$50,000 - $99,999", "$100,000 - $149,999", "$150,000 and above"],
+} as const;
+export type Dimension = keyof typeof DIMENSIONS;
+export const DIMENSION_NAMES = Object.keys(DIMENSIONS) as Dimension[];
+/** DB column per dimension (internal). */
+export const DIMENSION_COLUMN: Record<Dimension, string> = { Gender: "gender", Age: "age", Region: "region", "Household income": "income" };
+
+/** Category-buyer profile used as weighting targets (skincare buyers skew female). */
+export const CATEGORY_PROFILE: Record<Dimension, number[]> = {
+  Gender: [0.66, 0.34],
+  Age: [0.15, 0.21, 0.18, 0.16, 0.14, 0.16],
+  Region: [0.35, 0.12, 0.12, 0.09, 0.07, 0.05, 0.2],
+  "Household income": [0.24, 0.33, 0.24, 0.19],
+};
+
+export const STATEMENTS = [
+  "Is recommended by dermatologists",
+  "Is gentle on sensitive skin",
+  "Gets visible results",
+  "Is good value for money",
+  "Is a brand I trust",
+  "Is for people like me",
+] as const;
+export type Statement = (typeof STATEMENTS)[number];
+
+/** 12 monthly survey waves. Wave dates are the 1st of the month (API convention). */
+export const WAVES = [
+  "2025-12-01", "2026-01-01", "2026-02-01", "2026-03-01", "2026-04-01", "2026-05-01",
+  "2026-06-01", "2026-07-01", "2026-08-01", "2026-09-01", "2026-10-01", "2026-11-01",
+];
+export const LATEST_WAVE = WAVES.length - 1;
+export const waveLabel = (i: number, withYear = true) => {
+  const d = new Date(WAVES[i] + "T00:00:00");
+  return d.toLocaleString("en-NZ", { month: "short", ...(withYear ? { year: "2-digit" } : {}) });
+};
+
+/** Filters as the API takes them: ["Age:18 to 24 years", "Gender:Female"]. */
+export type FilterString = `${string}:${string}`;
+/** Parsed filters: values OR within a dimension, dimensions AND together. */
+export type Filters = Partial<Record<Dimension, string[]>>;
+
+export const SMOOTHING_DEFAULT = "3mo";
+
+export type Indicator = "RELIABLE" | "DIRECTIONAL" | "INSUFFICIENT";
+export const INDICATOR_RANK: Record<Indicator, number> = { INSUFFICIENT: 0, DIRECTIONAL: 1, RELIABLE: 2 };
+
+export interface Sample {
+  indicator: Indicator;
+  size: number; // raw respondents behind the point
+}
+
+/** Internal precision details (not part of Tracksuit's API; used by the reliability fixer). */
+export interface Precision {
+  n_eff: number; // Kish effective sample size after weighting
+  ci: [number, number]; // 95% Wilson interval
+  moe: number; // ± half-width at this value
+}
+
+export interface MetricPoint {
+  value: { percent: number; weight: number; base_weight: number };
+  sample: Sample;
+  precision: Precision;
+}
