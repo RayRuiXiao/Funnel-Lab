@@ -79,7 +79,7 @@ describe("funnel", () => {
       pages++;
     } while (token && pages < 50);
     expect(token).toBeNull();
-    expect(total).toBe(3 * 7 * 4); // periods × brands × metrics
+    expect(total).toBe(3 * 7 * 5); // periods × brands × metrics
   });
 
   it("rejects a tampered next_token", async () => {
@@ -106,5 +106,27 @@ describe("conversion, statements, profile", () => {
     const { body } = await get(`${VIEW}/profile${q({ ...base, metric: "CONSIDERATION" })}`);
     expect(body.items[0].demographic).toEqual({ name: "Gender", value: "Female" });
     expect(body.items[0].category.value.percent).toBeGreaterThan(0);
+  });
+});
+
+describe("investigation stage", () => {
+  const period = { start_period: "2026-11-01", end_period: "2026-11-01" };
+  it("sits between consideration and usage for every brand (the funnel is nested)", async () => {
+    const { body } = await get(`${VIEW}/funnel${q({ ...period, minimum_indicator: "INSUFFICIENT" })}`);
+    const items = body.items as any[];
+    const brands = [...new Set(items.map((i) => i.brand_id))];
+    expect(brands).toHaveLength(7);
+    for (const b of brands) {
+      const v = (m: string) => items.find((r) => r.brand_id === b && r.metric === m).value.percent;
+      expect(v("INVESTIGATION")).toBeLessThanOrEqual(v("CONSIDERATION"));
+      expect(v("INVESTIGATION")).toBeGreaterThanOrEqual(v("USAGE"));
+    }
+  });
+  it("adds two conversion steps: consideration → investigation → usage", async () => {
+    const { body } = await get(`${VIEW}/conversion${q({ ...period, brand_ids: '["la-roche-posay"]' })}`);
+    expect(body.items.map((i: any) => i.metric)).toEqual([
+      "PROMPTED_AWARENESS-CONSIDERATION", "CONSIDERATION-INVESTIGATION", "INVESTIGATION-USAGE", "USAGE-PREFERENCE",
+    ]);
+    for (const i of body.items) expect(i.value.conversion_rate).toBeGreaterThan(0);
   });
 });

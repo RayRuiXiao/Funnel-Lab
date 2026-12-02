@@ -88,7 +88,7 @@ Funnel metrics over time.
 | Parameter | Required | Notes |
 |---|---|---|
 | `start_period`, `end_period` | yes | One point per month in the range. |
-| `metrics` | no | `PROMPTED_AWARENESS`, `CONSIDERATION`, `USAGE`, `PREFERENCE`. Default: all four. |
+| `metrics` | no | `PROMPTED_AWARENESS`, `CONSIDERATION`, `INVESTIGATION`, `USAGE`, `PREFERENCE`. Default: all five. |
 | `brand_ids`, `filters`, `smoothing`, `minimum_indicator` | no | See [Conventions](#conventions). |
 
 ```bash
@@ -120,7 +120,7 @@ The rate from one funnel stage to the next, for the window ending at `end_period
 
 ### `GET /v2/category-views/{id}/statements`
 
-Brand beliefs ("Is good value for money" …) among people at one funnel stage. The stage is set by `metric`: `PROMPTED_AWARENESS` by default, or `WHOLE_CATEGORY`, `CONSIDERATION`, `USAGE` or `PREFERENCE`.
+Brand beliefs ("Is good value for money" …) among people at one funnel stage. The stage is set by `metric`: `PROMPTED_AWARENESS` by default, `WHOLE_CATEGORY`, or any other funnel metric.
 
 ```json
 { "statement": "Is recommended by dermatologists", "metric": "PROMPTED_AWARENESS",

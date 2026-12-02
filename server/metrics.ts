@@ -16,8 +16,8 @@ import { getDb } from "./db.ts";
 import { ApiError } from "./errors.ts";
 
 export { LATEST_WAVE };
-const METRIC_COL: Record<Metric, "aware" | "consider" | "usage" | "prefer"> = {
-  PROMPTED_AWARENESS: "aware", CONSIDERATION: "consider", USAGE: "usage", PREFERENCE: "prefer",
+const METRIC_COL: Record<Metric, "aware" | "consider" | "investigate" | "usage" | "prefer"> = {
+  PROMPTED_AWARENESS: "aware", CONSIDERATION: "consider", INVESTIGATION: "investigate", USAGE: "usage", PREFERENCE: "prefer",
 };
 
 // ---------- periods & smoothing ----------
@@ -99,7 +99,7 @@ function whereFor(w: Window, filters: Filters): { sql: string; params: SQLInputV
 }
 
 // ---------- core aggregation ----------
-interface Agg { n: number; w: number; w2: number; aware: number; consider: number; usage: number; prefer: number }
+interface Agg { n: number; w: number; w2: number; aware: number; consider: number; investigate: number; usage: number; prefer: number }
 
 export function sampleOf(agg: Pick<Agg, "n" | "w" | "w2">): Sample & { n_eff: number } {
   return { indicator: indicatorFor(agg.n), size: agg.n, n_eff: kishNeff(agg.w, agg.w2) };
@@ -131,7 +131,7 @@ function brandAggs(w: Window, filters: Filters, groupBy?: Dimension) {
   return getDb()
     .prepare(
       `SELECT b.brand_id${grp}, COUNT(*) n, SUM(r.weight) w, SUM(r.weight*r.weight) w2,
-              SUM(r.weight*b.aware) aware, SUM(r.weight*b.consider) consider,
+              SUM(r.weight*b.aware) aware, SUM(r.weight*b.consider) consider, SUM(r.weight*b.investigate) investigate,
               SUM(r.weight*b.usage) usage, SUM(r.weight*b.prefer) prefer
        FROM brand_responses b JOIN respondents r ON r.id = b.respondent_id
        WHERE ${sql} GROUP BY b.brand_id${grpBy}`,
@@ -222,7 +222,8 @@ export function funnelSeries(q: FunnelQuery) {
 export function conversion(w: Window, filters: Filters, brand_ids?: BrandId[]) {
   const pairs: Record<ConversionMetric, [keyof Agg, keyof Agg]> = {
     "PROMPTED_AWARENESS-CONSIDERATION": ["aware", "consider"],
-    "CONSIDERATION-USAGE": ["consider", "usage"],
+    "CONSIDERATION-INVESTIGATION": ["consider", "investigate"],
+    "INVESTIGATION-USAGE": ["investigate", "usage"],
     "USAGE-PREFERENCE": ["usage", "prefer"],
   };
   return brandAggs(w, filters)

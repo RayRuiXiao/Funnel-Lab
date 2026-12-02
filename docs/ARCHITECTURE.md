@@ -33,7 +33,7 @@ flowchart LR
 
 | Layer | Files | Job |
 |---|---|---|
-| Domain | `lib/domain.ts` | One category view, 7 brands, 4 funnel metrics, demographic dimensions, 12 monthly waves, with v2 names throughout. |
+| Domain | `lib/domain.ts` | One category view, 7 brands, 5 funnel metrics, demographic dimensions, 12 monthly waves, with v2 names throughout. |
 | Statistics | `lib/stats.ts` | Kish effective sample size, Wilson intervals, two-proportion z-test, minimum detectable change, and the RELIABLE / DIRECTIONAL / INSUFFICIENT thresholds. Pure functions with unit tests. |
 | Data | `server/db.ts`, `server/seed.ts` | SQLite via Node's built-in `node:sqlite`. About 7,800 synthetic respondents, raked to census-style targets, with a planted story and decoys. |
 | Query | `server/metrics.ts` | Weighted aggregates computed from respondent rows at request time: windows, filters, funnel, conversion, statements, profile, segment changes. |

@@ -25,7 +25,7 @@ import {
 const pts = (x: number) => `${x >= 0 ? "+" : "−"}${Math.abs(x * 100).toFixed(1)} pts`;
 const fmtP = (p: number) => (p < 0.001 ? "p < 0.001" : `p = ${p.toPrecision(2)}`);
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
-const COL: Record<Metric, string> = { PROMPTED_AWARENESS: "aware", CONSIDERATION: "consider", USAGE: "usage", PREFERENCE: "prefer" };
+const COL: Record<Metric, string> = { PROMPTED_AWARENESS: "aware", CONSIDERATION: "consider", INVESTIGATION: "investigate", USAGE: "usage", PREFERENCE: "prefer" };
 
 export interface DiagnoseInput { brand_id?: BrandId; metric?: Metric; end?: number; filters?: Filters }
 

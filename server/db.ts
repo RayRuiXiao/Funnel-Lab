@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS brand_responses (
   brand_id TEXT NOT NULL,
   aware INTEGER NOT NULL,
   consider INTEGER NOT NULL,
+  investigate INTEGER NOT NULL,  -- looked into it (reviews, ingredients, asked a pharmacist)
   usage INTEGER NOT NULL,
   prefer INTEGER NOT NULL,
   PRIMARY KEY (respondent_id, brand_id)
@@ -90,6 +91,12 @@ export function getDb(): DatabaseSync {
     db = new DatabaseSync(DB_PATH);
     db.exec("PRAGMA journal_mode = WAL;");
     db.exec(SCHEMA);
+    const cols = db.prepare("PRAGMA table_info(brand_responses)").all() as { name: string }[];
+    if (!cols.some((c) => c.name === "investigate")) {
+      db.close();
+      db = undefined;
+      throw new Error(`${DB_PATH} was seeded by an older version (no Investigation stage). Run: npm run seed`);
+    }
   }
   return db;
 }
