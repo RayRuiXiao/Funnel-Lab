@@ -1,6 +1,6 @@
 # Architecture
 
-Two parts: **what this prototype is** and **how I'd build it at Tracksuit's scale**. The second part is a proposal. Where it mentions Tracksuit's own stack, it only uses what's public (job ad, API docs) or reported, and says so.
+Two parts: **what this prototype is** and **how it could work at production scale**. The second part is a proposal; where it refers to Tracksuit's own stack it only uses public API docs or reported details, and says so.
 
 ## 1. What's built
 
@@ -82,7 +82,7 @@ Only after that does Claude write a summary, and only from that evidence. If the
 
 UI changes are also checked in a real browser before each PR. That's how the scroll-effect crash and the silent empty-chart failures were found.
 
-## 2. At Tracksuit's scale (proposal)
+## 2. At production scale (proposal)
 
 What changes when there are hundreds of category views, many markets and monthly waves of real fieldwork:
 
@@ -104,7 +104,7 @@ flowchart LR
 | Concern | Approach | Why |
 |---|---|---|
 | **Storage** | Respondent-level, weighted rows in a columnar warehouse. Snowflake is reportedly in Tracksuit's stack. | Stacked filters need row-level data; a columnar store makes the group-bys cheap. |
-| **Monthly compute** | One containerised batch job per wave: quality checks → raking → derived metrics → pre-aggregates. The job ad mentions a containerised + serverless stack. | Weighting is a whole-wave job, so a batch fits naturally. It's idempotent and can be re-run if a wave is corrected. |
+| **Monthly compute** | One containerised batch job per wave: quality checks → raking → derived metrics → pre-aggregates. | Weighting is a whole-wave job, so a batch fits naturally. It's idempotent and can be re-run if a wave is corrected. |
 | **Read path** | Pre-aggregate the cuts most people use (total, single demographics, standard windows). Stacked cuts fall through to the warehouse with a cost cap. | Most traffic is a small set of cuts; the long tail stays exact. |
 | **Caching** | Key by `category_view × wave × smoothing × filters × metrics`. Data only changes when a wave is published, so invalidate on publish instead of using a TTL. | Simple and correct: no stale numbers, almost all hits. |
 | **API** | Serverless handlers behind a gateway (v1 ran on API Gateway + a Lambda authorizer), with per-key auth and rate limits. | Spiky, read-heavy traffic. |
@@ -116,7 +116,7 @@ flowchart LR
 
 ### What I'd build next
 
-1. **An eval set for diagnosis.** Generate many seeded stories (real cause plus decoys, and noise) and score the engine and the narrative against them. That turns "it found the cause" from one demo into a measured rate.
+1. **An eval set for diagnosis.** Generate many seeded stories (real cause plus decoys, and noise) and score the engine and the narrative against them. That turns "it found the cause" from one example into a measured rate.
 2. **Server-side caching** keyed as above, with a wave-publish hook.
 3. **Streamed chat answers** with the tool calls shown as they happen.
 4. **Coach's Notes from diagnosis.** Run the engine on every significant move when a wave publishes, and surface the top hypothesis as a note with its "how to confirm" step.

@@ -6,7 +6,6 @@ Collected 2 Dec 2026 from public sources. Quotes are kept short; follow the link
 
 | # | Source | What it told us |
 |---|---|---|
-| S1 | [Job ad: Senior Full Stack Engineer](https://www.gotracksuit.com/au/careers/job/de9c5173-1ff3-46c8-8619-1cc03f47bdc2) | TypeScript stack, containerised + serverless; AI-native team; work on "AI experiences", data "beyond the dashboard … AI assistants", and "decision engines … behind accurate, trusted survey data" |
 | S2 | [Tracksuit In Action demo video](https://youtu.be/ZVnT4iUtBng) | Funnel, Timeline, Conversion, Statements and Category Profile screens; Coach's Notes (beta); filter rule: one demographic group at a time |
 | S3 | [What's next (reveal Jan 2027)](https://www.gotracksuit.com/whats-next) | (1) survey + "what AI models say about it, side by side"; (2) benchmarks + clear next steps; (3) "bring your data into Claude and the tools you already use" |
 | S4 | [v1 API OpenAPI spec](https://api.gotracksuit.com/v1/api-docs/) | v1: `accountBrandId`, `waveStartDate`/`waveEndDate`, `demographicFilter`, `FunnelQuestionType`, `sampleSizeQuality` (STRONG/INDICATIVE/INSUFFICIENT), `percentage`, `population`, `weight`, `baseWeight`; AWS API Gateway + Lambda authorizer |
@@ -22,7 +21,7 @@ Collected 2 Dec 2026 from public sources. Quotes are kept short; follow the link
 
 ## Feature map
 
-| Feature | Exists today | Planned (S3) | This demo adds |
+| Feature | Exists today | Planned (S3) | This project adds |
 |---|---|---|---|
 | Funnel, Timeline, Conversion, Statements, Profile | ✅ dashboard (S2) + v2 API (S5) | – | Rebuilt on a v2-shaped API |
 | Reliability indicator | ✅ (S8, S11) | – | **Fixer**: why it's weak + what would make it reliable (wider date range / broader filter / boost), with honest ranges |

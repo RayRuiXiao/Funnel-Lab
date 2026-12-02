@@ -1,10 +1,18 @@
 import { serve } from "@hono/node-server";
+import { Hono } from "hono";
+import { logger } from "hono/logger";
 import { app } from "./app.ts";
 
 // API_PORT (not PORT): dev tools often set PORT for the web server, which would collide.
 const port = Number(process.env.API_PORT ?? 8787);
 
-const server = serve({ fetch: app.fetch, port }, () =>
+// One log line per request with status and duration (see docs/API.md, "Watching it run").
+// Wrapped here rather than in app.ts so tests that call `app` directly stay quiet.
+const root = new Hono();
+root.use(logger());
+root.route("/", app);
+
+const server = serve({ fetch: root.fetch, port }, () =>
   console.log(`Funnel Lab API (v2-shaped) → http://localhost:${port}/v2/category-views`),
 );
 

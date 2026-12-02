@@ -45,13 +45,13 @@ curl "http://localhost:8787/v2/category-views/cv_dermo_skincare_nz/funnel?start_
 Claude Code:
 
 ```bash
-claude mcp add funnel-lab -- npm --prefix ~/tracksuit-demo run --silent mcp
+claude mcp add funnel-lab -- npm --prefix ~/Funnel-Lab run --silent mcp
 ```
 
 Claude Desktop (`claude_desktop_config.json`):
 
 ```json
-{ "mcpServers": { "funnel-lab": { "command": "npm", "args": ["--prefix", "/Users/you/tracksuit-demo", "run", "--silent", "mcp"] } } }
+{ "mcpServers": { "funnel-lab": { "command": "npm", "args": ["--prefix", "/Users/you/Funnel-Lab", "run", "--silent", "mcp"] } } }
 ```
 
 Then ask things like *"Why did La Roche-Posay's consideration drop?"* or *"Can I trust the numbers for women 18–24 in Auckland?"*. Over MCP, `request_sample_boost` files a request directly, because Claude asks you to approve each tool call. In the dashboard chat it only proposes one, and you confirm with a click.
@@ -62,4 +62,4 @@ Then ask things like *"Why did La Roche-Posay's consideration drop?"* or *"Can I
 - AI-assisted (Claude Code) and human-reviewed: statistics decide, models narrate, and every PR is checked by CI.
 - Research and sources: [`docs/RESEARCH.md`](docs/RESEARCH.md).
 - Architecture, trade-offs and how it would scale: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
-- Five-minute walkthrough: [`docs/DEMO.md`](docs/DEMO.md).
+- API reference (every endpoint, parameter and error): [`docs/API.md`](docs/API.md).
