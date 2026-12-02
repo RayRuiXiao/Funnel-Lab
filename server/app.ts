@@ -15,6 +15,7 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { ACCOUNT_BRAND, BRANDS, CATEGORY_VIEW, LATEST_WAVE, METRICS, SYNTHETIC_NOTICE, type BrandId, type Indicator, type Metric } from "../lib/domain.ts";
 import { ApiError } from "./errors.ts";
+import { chat } from "./chat.ts";
 import { diagnose } from "./diagnose.ts";
 import { createBoostLead, listBoostLeads, reliabilityReport } from "./reliability.ts";
 import {
@@ -210,6 +211,17 @@ app.get("/v2/labs/category-views/:id/ai-perception", (c) => {
   const q = validate(z.object({ brand_ids: brandIds }), c.req.query());
   const brands = (q.brand_ids?.length ? q.brand_ids : [ACCOUNT_BRAND]) as BrandId[];
   return paginate(c, brands.flatMap((b) => aiPerception(b).map(({ wave: _w, ...r }) => ({ brand_id: b, ...r }))));
+});
+
+// "Ask" chat: Claude with the same tools as the MCP server. Stateless: the client sends the history.
+const chatBody = z.object({
+  messages: z.array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().min(1).max(4000) })).min(1).max(40)
+    .refine((m) => m.at(-1)!.role === "user", "the last message must be from the user"),
+});
+app.post("/v2/labs/category-views/:id/chat", async (c) => {
+  requireView(c);
+  const body = validate(chatBody, await c.req.json().catch(() => ({})));
+  return c.json({ ...(await chat(body.messages)), notice: SYNTHETIC_NOTICE });
 });
 
 // Logged market events (fictional) used to line up timing.
