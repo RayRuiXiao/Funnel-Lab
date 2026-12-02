@@ -115,11 +115,11 @@ export interface BoostLead { id: number; status: string; group: string; next_ste
 export const labs = {
   reliability: (id: string, p: { filters: string[]; metric: Metric; end_period: string; smoothing: string }) =>
     getJson<ReliabilityReport>(`/labs/category-views/${id}/reliability`, { ...p, filters: JSON.stringify(p.filters) }),
-  createBoostLead: async (id: string, body: { filters: string[]; end_period: string; smoothing: string; note?: string }) => {
+  createBoostLead: async (id: string, body: { filters: string[]; end_period: string; smoothing: string; note?: string; requested_via?: "dashboard" | "chat" }) => {
     const res = await fetch(`/v2/labs/category-views/${id}/boost-leads`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ...body, requested_via: "dashboard" }),
+      body: JSON.stringify({ requested_via: "dashboard", ...body }),
     });
     const json = await res.json();
     if (!res.ok) throw new ApiRequestError(res.status, json);
@@ -152,4 +152,20 @@ export const diagnosisApi = {
   diagnose: (id: string, p: { metric: Metric; brand_id: string; end_period: string; filters: string[]; narrate: boolean }) =>
     getJson<Diagnosis>(`/labs/category-views/${id}/diagnosis`, { ...p, filters: arr(p.filters), narrate: String(p.narrate) }),
   aiPerception: (id: string, brand_ids: string[]) => getAll<AiPerceptionItem>(`/labs/category-views/${id}/ai-perception`, { brand_ids: arr(brand_ids) }),
+};
+
+// ---------- "Ask" chat (/v2/labs) ----------
+export interface ChatTurn { role: "user" | "assistant"; content: string }
+export interface PendingBoost { filters: string[]; group: string; end_period: string; smoothing: string; note?: string; estimate: { extra_completes_per_month: [number, number]; months_until_readable: number; notes: string[] } }
+export interface ChatReply { reply: string; tool_calls: { name: string; title: string; input: unknown; ok: boolean }[]; pending_boost: PendingBoost | null; model: string }
+
+export const chatApi = {
+  send: async (id: string, messages: ChatTurn[]) => {
+    const res = await fetch(`/v2/labs/category-views/${id}/chat`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages }),
+    });
+    const json = await res.json();
+    if (!res.ok) throw new ApiRequestError(res.status, json);
+    return json as ChatReply;
+  },
 };

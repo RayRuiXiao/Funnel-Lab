@@ -1,0 +1,250 @@
+// One tool registry, two surfaces: the MCP server (server/mcp.ts, for Claude Desktop/Code
+// and any MCP client) and the in-app chat (server/chat.ts). Defining tools once means the
+// assistant behaves the same wherever a marketer asks.
+//
+// Design rule — "reliability travels with the data": every number a tool returns carries its
+// sample indicator (RELIABLE / DIRECTIONAL / INSUFFICIENT), base size and plausible range, and
+// the instructions tell the model not to over-claim on thin bases.
+
+import { z } from "zod";
+import {
+  ACCOUNT_BRAND, BRANDS, CATEGORY_VIEW, DIMENSIONS, LATEST_WAVE, METRICS, STATEMENTS, WAVES, waveLabel,
+  type BrandId, type Metric,
+} from "../lib/domain.ts";
+import { ApiError } from "./errors.ts";
+import { diagnose } from "./diagnose.ts";
+import {
+  aiPerception, categoryViewMetadata, describeFilters, describeWindow, events, funnelSeries, parseFilters, parseSmoothing, statements, waveIndex,
+  windowEnding,
+} from "./metrics.ts";
+import { createBoostLead, estimateBoost, reliabilityReport } from "./reliability.ts";
+
+export type Surface = "mcp" | "chat";
+
+/** A boost the model proposed in chat. Nothing is filed until the user clicks confirm in the UI. */
+export interface PendingBoost { filters: string[]; group: string; end_period: string; smoothing: string; note?: string; estimate: ReturnType<typeof estimateBoost> }
+export interface ToolContext { surface: Surface; pending: PendingBoost[] }
+
+export interface ToolDef<S extends z.ZodRawShape = z.ZodRawShape> {
+  name: string;
+  title: string;
+  description: string;
+  input: S;
+  readOnly: boolean;
+  run: (input: z.infer<z.ZodObject<S>>, ctx: ToolContext) => unknown | Promise<unknown>;
+}
+const tool = <S extends z.ZodRawShape>(t: ToolDef<S>) => t as unknown as ToolDef;
+
+// ---------- shared inputs (Tracksuit API v2 naming) ----------
+const dimensionHelp = Object.entries(DIMENSIONS).map(([d, vs]) => `${d}: ${vs.join(" | ")}`).join("; ");
+const filters = () =>
+  z
+  .array(z.string())
+  .default([])
+  .describe(
+    `Demographic filters as "Name:Value" strings, exactly like Tracksuit's API, e.g. ["Age:18 to 24 years","Region:Auckland"]. ` +
+      `Same name = OR, different names = AND. Omit for all category buyers. Allowed: ${dimensionHelp}.`,
+  );
+const brandId = () => z.enum(BRANDS.map((b) => b.id) as [BrandId, ...BrandId[]]);
+const metric = () => z.enum(METRICS);
+const endPeriod = () => z.string().optional().describe(`Last month of the period, first day of month (${WAVES[0]} … ${WAVES[LATEST_WAVE]}). Defaults to the latest.`);
+const smoothing = () => z.string().optional().describe('Rolling window, e.g. "3mo" (default), "6mo", "12mo". Longer = bigger base, slower to react.');
+
+const r1 = (x: number) => Math.round(x * 1000) / 10; // proportion → % with 1 dp
+const point = (p: { value: { percent: number }; sample: { indicator: string; size: number }; precision: { ci: [number, number] } }) => ({
+  percent: r1(p.value.percent),
+  range: [r1(p.precision.ci[0]), r1(p.precision.ci[1])],
+  indicator: p.sample.indicator,
+  sample_size: p.sample.size,
+});
+
+function resolvePeriod(end_period?: string, smoothingStr?: string) {
+  const end = waveIndex(end_period, LATEST_WAVE, "end_period");
+  const months = parseSmoothing(smoothingStr);
+  return { end, months, window: windowEnding(end, months) };
+}
+
+// ---------- the tools ----------
+export const TOOLS: ToolDef[] = [
+  tool({
+    name: "get_category_view",
+    title: "Category view",
+    description: "What's tracked: the category and market, the client brand, competitors, metrics, demographic filter values and available months. Call this first if unsure what's available.",
+    input: {},
+    readOnly: true,
+    run: () => {
+      const m = categoryViewMetadata();
+      return {
+        ...m,
+        statements: STATEMENTS,
+        reading_guide: "Metrics are % of category buyers, 3-month rolling by default. Indicators: RELIABLE (200+ people), DIRECTIONAL (100–199), INSUFFICIENT (<100).",
+      };
+    },
+  }),
+
+  tool({
+    name: "get_funnel",
+    title: "Brand funnel",
+    description: "Awareness, consideration, usage and preference for each brand for one period, with plausible range, sample indicator and change vs the previous non-overlapping period.",
+    input: { filters: filters(), end_period: endPeriod(), smoothing: smoothing(), brand_ids: z.array(brandId()).optional() },
+    readOnly: true,
+    run: ({ filters: f, end_period, smoothing: s, brand_ids }) => {
+      const { end, months, window } = resolvePeriod(end_period, s);
+      const items = funnelSeries({ start: end, end, smoothing: months, filters: parseFilters(f), brand_ids, minimum_indicator: "INSUFFICIENT" });
+      return {
+        period: describeWindow(window),
+        group: describeFilters(parseFilters(f)),
+        rows: items.map((i) => ({
+          brand: i.brand_name, metric: i.metric, ...point(i),
+          change_vs_previous: i.change && { pts: r1(i.change.diff), significant: i.change.is_significant },
+        })),
+      };
+    },
+  }),
+
+  tool({
+    name: "get_trend",
+    title: "Metric trend",
+    description: "Month-by-month trend of one metric for each brand (rolling average), with the latest change vs the previous non-overlapping period.",
+    input: { metric: metric(), filters: filters(), brand_ids: z.array(brandId()).optional(), smoothing: smoothing() },
+    readOnly: true,
+    run: ({ metric: m, filters: f, brand_ids, smoothing: s }) => {
+      const months = parseSmoothing(s);
+      const items = funnelSeries({ start: months - 1, end: LATEST_WAVE, smoothing: months, filters: parseFilters(f), brand_ids, metrics: [m as Metric], minimum_indicator: "INSUFFICIENT" });
+      const byBrand = new Map<string, typeof items>();
+      for (const i of items) byBrand.set(i.brand_name, [...(byBrand.get(i.brand_name) ?? []), i]);
+      return {
+        metric: m, group: describeFilters(parseFilters(f)), smoothing: `${months}mo`,
+        brands: [...byBrand].map(([brand, pts]) => {
+          const last = pts.at(-1)!;
+          return {
+            brand,
+            series: pts.map((p) => `${waveLabel(WAVES.indexOf(p.period))}: ${r1(p.value.percent)}%`).join(", "),
+            latest: point(last),
+            latest_change: last.change && { pts: r1(last.change.diff), significant: last.change.is_significant, p_value: Number(last.change.p_value.toPrecision(2)) },
+          };
+        }),
+      };
+    },
+  }),
+
+  tool({
+    name: "get_statements",
+    title: "Brand perceptions",
+    description: "% who associate each brand with each statement (e.g. 'Is good value for money'), among people at a funnel stage (default: aware of the brand).",
+    input: { filters: filters(), end_period: endPeriod(), smoothing: smoothing(), metric: z.enum(["WHOLE_CATEGORY", ...METRICS]).default("PROMPTED_AWARENESS"), brand_ids: z.array(brandId()).optional() },
+    readOnly: true,
+    run: ({ filters: f, end_period, smoothing: s, metric: gate, brand_ids }) => {
+      const { window } = resolvePeriod(end_period, s);
+      return {
+        period: describeWindow(window), base: gate,
+        rows: statements(window, parseFilters(f), gate as Metric | "WHOLE_CATEGORY", brand_ids).map((r) => ({ brand: r.brand_name, statement: r.statement, ...point(r) })),
+      };
+    },
+  }),
+
+  tool({
+    name: "check_reliability",
+    title: "Can I act on this cut?",
+    description: "Plain-language reliability for any filter combination: Solid / Directional / Too thin, the realistic range, the smallest change it can detect, and free fixes (longer period, wider filters) or a boost that would make it solid.",
+    input: { filters: filters(), metric: metric().default("CONSIDERATION"), brand_id: brandId().default(ACCOUNT_BRAND), end_period: endPeriod(), smoothing: smoothing() },
+    readOnly: true,
+    run: ({ filters: f, metric: m, brand_id, end_period, smoothing: s }) => {
+      const { end, months } = resolvePeriod(end_period, s);
+      return reliabilityReport({ filters: parseFilters(f), metric: m as Metric, brand_id: brand_id as BrandId, end, smoothing: months });
+    },
+  }),
+
+  tool({
+    name: "diagnose_change",
+    title: "Why did this move?",
+    description:
+      "Root-cause diagnosis of a brand metric change: is it real, where in the funnel, who moved, which perception moved with it, which competitor gained, what AI assistants and logged events show. Returns ranked hypotheses with evidence, caveats and how to confirm. Use for any 'why' question.",
+    input: { brand_id: brandId().default(ACCOUNT_BRAND), metric: metric().default("CONSIDERATION"), filters: filters(), end_period: endPeriod() },
+    readOnly: true,
+    run: async ({ brand_id, metric: m, filters: f, end_period }) => {
+      const r = await diagnose(
+        { brand_id: brand_id as BrandId, metric: m as Metric, filters: parseFilters(f), end: waveIndex(end_period, LATEST_WAVE, "end_period") },
+        { narrate: false },
+      );
+      return {
+        question: r.question,
+        comparison: `${r.periods.previous_label} vs ${r.periods.current_label}`,
+        verdict: r.headline.verdict,
+        headline: { from: r1(r.headline.from), to: r1(r.headline.to), significant: r.headline.significant, indicator: r.headline.indicator },
+        funnel_locus: r.funnel_stage.locus,
+        concentrated_in: r.concentration && {
+          group: r.concentration.label, from: r1(r.concentration.previous), to: r1(r.concentration.current),
+          indicator: r.concentration.indicator, sample_size: r.concentration.size,
+        },
+        hypotheses: r.hypotheses,
+        ruled_out: r.ruled_out,
+        ai_signal: r.ai_signal,
+      };
+    },
+  }),
+
+  tool({
+    name: "get_ai_perception",
+    title: "What AI assistants say",
+    description: "Alternative data: monthly mention rate, sentiment (−1 to 1) and top associations when AI assistants answer questions about the category, per brand. Synthetic in this demo.",
+    input: { brand_ids: z.array(brandId()).default([ACCOUNT_BRAND]) },
+    readOnly: true,
+    run: ({ brand_ids }) =>
+      (brand_ids as BrandId[]).map((b) => ({
+        brand: BRANDS.find((x) => x.id === b)!.name,
+        months: aiPerception(b).map((r) => ({ month: waveLabel(r.wave), mention_rate: r1(r.mention_rate), sentiment: Math.round(r.sentiment * 100) / 100, associations: r.associations })),
+      })),
+  }),
+
+  tool({
+    name: "get_events",
+    title: "Market events",
+    description: "Logged campaigns, pricing changes and competitor activity in the category (fictional in this demo), to line up timing.",
+    input: {},
+    readOnly: true,
+    run: () => events().map((e) => ({ month: waveLabel(e.wave), brand: e.brand_name, kind: e.kind, label: e.label })),
+  }),
+
+  tool({
+    name: "request_sample_boost",
+    title: "Request a sample boost",
+    description:
+      "Asks the client's Brand Champion about boosting the sample for a thin group, so it becomes solid. This is a lead, not a purchase: no price is quoted. " +
+      "Only use after check_reliability shows free fixes aren't enough AND the user has said they want it.",
+    input: { filters: z.array(z.string()).min(1).describe("The group to boost, as v2 filter strings."), end_period: endPeriod(), smoothing: smoothing(), note: z.string().max(500).optional() },
+    readOnly: false,
+    run: ({ filters: f, end_period, smoothing: s, note }, ctx) => {
+      const { end, months } = resolvePeriod(end_period, s);
+      const parsed = parseFilters(f);
+      if (ctx.surface === "chat") {
+        // Human in the loop: the dashboard shows a confirm button; nothing is filed by the model.
+        ctx.pending.push({ filters: f, group: describeFilters(parsed), end_period: WAVES[end], smoothing: `${months}mo`, note, estimate: estimateBoost(parsed, end, months) });
+        return { status: "awaiting_user_confirmation", message: "A confirm button is now shown to the user. Tell them what it will do; don't say it has been sent." };
+      }
+      return createBoostLead({ filters: parsed, end, smoothing: months, requested_via: "mcp", note });
+    },
+  }),
+];
+
+export const INSTRUCTIONS =
+  `You are a brand-tracking analyst for ${BRANDS.find((b) => b.id === ACCOUNT_BRAND)!.name}, which tracks the ${CATEGORY_VIEW.category.name} category in the ${CATEGORY_VIEW.geography.name} market ` +
+  "against its competitors. All data is synthetic demo data. Rules:\n" +
+  "1. Get numbers only from tools; never estimate or invent figures, events or causes.\n" +
+  "2. Report every number with its reliability. RELIABLE: state it. DIRECTIONAL: say it's directional and give the range. INSUFFICIENT: don't report the number as fact; say the group is too small and use check_reliability to offer fixes.\n" +
+  "3. Only call a change real/significant when a tool says significant=true. Otherwise say it's within normal variation.\n" +
+  "4. For 'why' questions call diagnose_change and report the top hypotheses with their confidence; say survey data shows association, not proof.\n" +
+  "5. Before request_sample_boost, try free fixes from check_reliability and get the user's explicit yes.\n" +
+  "6. Be brief and plain: a few sentences or a short list, numbers rounded to whole points unless precision matters.";
+
+/** Runs a tool and turns input/API errors into a result the model can read and correct. */
+export async function runTool(def: ToolDef, rawInput: unknown, ctx: ToolContext) {
+  const parsed = z.object(def.input).safeParse(rawInput ?? {});
+  if (!parsed.success) return { error: "invalid_input", message: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") };
+  try {
+    return await def.run(parsed.data, ctx);
+  } catch (e) {
+    if (e instanceof ApiError) return { error: e.errorCode, message: e.message };
+    throw e;
+  }
+}

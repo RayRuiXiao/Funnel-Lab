@@ -1,6 +1,7 @@
 import { FlaskConical } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "./api.ts";
+import { AskPanel } from "./components/AskPanel.tsx";
 import { FilterBar } from "./components/FilterBar.tsx";
 import { ReliabilityMeter } from "./components/ReliabilityMeter.tsx";
 import { Conversion } from "./pages/Conversion.tsx";
@@ -98,6 +99,7 @@ export function App() {
               right={route.demographicsFilter !== false ? <ReliabilityMeter /> : undefined}
             />
             {route.render()}
+            <AskPanel />
           </ViewContext.Provider>
         )}
       </main>

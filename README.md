@@ -15,6 +15,9 @@
 | `client/` | React + Tailwind dashboard (Quicksand, lucide icons): Funnel, Timeline, Conversion, Statements, Category profile. |
 | `server/reliability.ts` | **Reliability fixer** (extension, `/v2/labs/...`): stacked filters with a plain-language reliability meter, honest ranges, and the free fixes (extend period, widen/drop a filter) or a boost request that would make a thin cut solid. |
 | `server/diagnose.ts` | **Root-cause diagnosis** (extension, `/v2/labs/.../diagnosis`): is the move real → where in the funnel → who moved → which belief moved with it → who gained → what AI assistants and logged events show → ranked, falsifiable explanations, with decoys ruled out. Statistics pick the explanations; Claude (optional, `ANTHROPIC_API_KEY`) only writes the summary, from that evidence. |
+| `server/tools.ts` | **One tool registry, two surfaces.** Nine tools (funnel, trend, statements, reliability, diagnosis, AI perception, events, boost request), each returning its sample indicator, base and range with every number. |
+| `server/mcp.ts` | **MCP server** (`npm run mcp`, stdio) so Claude Desktop / Claude Code can answer from the data. |
+| `server/chat.ts` + `client/src/components/AskPanel.tsx` | **"Ask ✦" in-app chat**: Claude with the same tools, showing which tools it used. It can propose a sample boost, but only the user's click sends it. |
 
 Every number is computed from respondent-level rows at request time, so any filter combination gets an honest base, interval and significance test.
 
@@ -30,13 +33,29 @@ npm run check     # typecheck + tests
 ```
 
 Ports busy? `API_PORT=8788 WEB_PORT=5180 npm run dev` moves both (the dashboard's proxy follows `API_PORT`).
-For Claude-written diagnosis summaries, set `ANTHROPIC_API_KEY`; without it you get a template summary from the same evidence.
+The "Ask ✦" chat and Claude-written diagnosis summaries need `ANTHROPIC_API_KEY`. Without it, the chat explains how to turn it on, and diagnosis falls back to a template summary built from the same evidence.
 
 Try the API directly:
 
 ```bash
 curl "http://localhost:8787/v2/category-views/cv_dermo_skincare_nz/funnel?start_period=2026-11-01&end_period=2026-11-01&metrics=%5B%22CONSIDERATION%22%5D"
 ```
+
+## Use it from Claude (MCP)
+
+Claude Code:
+
+```bash
+claude mcp add funnel-lab -- npm --prefix ~/tracksuit-demo run --silent mcp
+```
+
+Claude Desktop (`claude_desktop_config.json`):
+
+```json
+{ "mcpServers": { "funnel-lab": { "command": "npm", "args": ["--prefix", "/Users/you/tracksuit-demo", "run", "--silent", "mcp"] } } }
+```
+
+Then ask things like *"Why did La Roche-Posay's consideration drop?"* or *"Can I trust the numbers for women 18–24 in Auckland?"*. Over MCP, `request_sample_boost` files a request directly, because Claude asks you to approve each tool call. In the dashboard chat it only proposes one, and you confirm with a click.
 
 ## How this repo is built
 
