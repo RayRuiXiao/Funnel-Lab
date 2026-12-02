@@ -1,0 +1,240 @@
+# API reference
+
+Every endpoint the server exposes, with its parameters, a real response and its errors. All examples come from the seeded data (`npm run seed`), so you'll get the same numbers.
+
+- **Base URL:** `http://localhost:8787` (change it with `API_PORT`).
+- **Two groups of endpoints:**
+  - `/v2/category-views/...` follows the shape of Tracksuit's public API v2 (sources in [`RESEARCH.md`](RESEARCH.md)).
+  - `/v2/labs/...` holds this project's own additions, kept separate so the v2-shaped part stays clean.
+- **Code:** routes are in [`server/app.ts`](../server/app.ts) and the queries in [`server/metrics.ts`](../server/metrics.ts). Contract tests are in [`server/app.test.ts`](../server/app.test.ts).
+
+## Watching it run
+
+`npm run dev` logs one line per request to the API terminal, with its status and how long it took:
+
+```
+<-- GET /v2/labs/category-views/cv_dermo_skincare_nz/diagnosis?narrate=false
+--> GET /v2/labs/category-views/cv_dermo_skincare_nz/diagnosis?narrate=false 200 268ms
+```
+
+The dashboard also calls these endpoints, so the browser's Network tab shows the same requests from the client side.
+
+## Conventions
+
+| Topic | Rule |
+|---|---|
+| **IDs** | The category view is `cv_dermo_skincare_nz`. Brand ids use hyphens: `la-roche-posay`, `cerave`, `cetaphil`, `avene`, `bioderma`, `aveeno`, `neutrogena`. |
+| **Periods** | `start_period` / `end_period` are the first day of a month, `YYYY-MM-01`. The data covers `2025-12-01` to `2026-11-01`. |
+| **Smoothing** | Rolling window: `1mo` … `12mo`, or `1y`. Default `3mo`. |
+| **Arrays in the query string** | JSON, URL-encoded: `brand_ids=["cerave"]` is sent as `brand_ids=%5B%22cerave%22%5D`. |
+| **Filters** | `filters=["Dimension:Value", …]`. The same dimension means OR (`Age:18 to 24 years`, `Age:25 to 34 years`). Different dimensions mean AND. Valid values are listed under `dimensions` in the category view's metadata. |
+| **Pagination** | List endpoints return `{ items, next_token, notice }`. To get the next page, send `next_token` back unchanged. It only works with the same query, and it's signed, so an edited one is rejected. `page_size` is 1–1000 (default 1000). |
+| **Reliability** | Every value carries `sample.indicator`: `RELIABLE` (200+ people), `DIRECTIONAL` (100–199) or `INSUFFICIENT` (under 100). `minimum_indicator` hides weaker points (default `DIRECTIONAL`). |
+| **Extra fields** | Points also have `precision` (`n_eff`, `ci`, `moe`) and `sample.size`. The real v2 API doesn't return these; the reliability features need them. |
+| **Auth** | Off by default. Set `FUNNEL_LAB_API_KEY` and every `/v2/*` request then needs `Authorization: Bearer <key>`. |
+| **Notice** | Responses include `notice`, saying the data is synthetic. |
+
+## Errors
+
+Every error uses the same envelope:
+
+```json
+{ "code": "400", "message": "smoothing must be 1mo–12mo or 1y, got \"13\"", "error_code": "invalid_smoothing_value" }
+```
+
+| Status | `error_code` | When |
+|---|---|---|
+| 400 | `invalid_filter_string` | A filter isn't `Dimension:Value`, or isn't a dimension in this view. |
+| 400 | `invalid_smoothing_value` | `smoothing` isn't `1mo`–`12mo` or `1y`. |
+| 400 | `invalid_next_token` | `next_token` was edited or truncated. |
+| 400 | `next_token_mismatch` | `next_token` came from a different query. |
+| 400 | `bad_request` | A period isn't `YYYY-MM-01`, or `profile` was sent `filters`. |
+| 401 | `unauthorized` | An API key is configured and the request didn't send it. |
+| 404 | `category_view_not_found` | Unknown category view id. |
+| 404 | `not_found` | No such route. |
+| 422 | `validation_failed` | A missing or invalid parameter (the message says which). |
+| 502 | `llm_unavailable` | The model provider returned an error. |
+| 503 | `llm_not_configured` / `llm_disabled` | No model credentials, or the assistant was turned off. |
+| 500 | `null` | A bug. The server logs the stack trace. |
+
+---
+
+## v2-shaped endpoints
+
+### `GET /v2/category-views`
+
+The category views your key can see.
+
+```bash
+curl "localhost:8787/v2/category-views"
+```
+
+```json
+{ "items": [{ "id": "cv_dermo_skincare_nz",
+    "brand": { "id": "la-roche-posay", "name": "La Roche-Posay" },
+    "category": { "id": "dermocosmetic-skincare", "name": "Dermocosmetic skincare" },
+    "geography": { "id": "nz", "name": "New Zealand" } }],
+  "next_token": null }
+```
+
+### `GET /v2/category-views/{id}`
+
+Metadata: `brands`, `metrics`, `conversion_metrics`, `statement_metrics`, `statement_funnel_metrics` and `dimensions`. **Read this first:** it lists every valid id and filter value.
+
+### `GET /v2/category-views/{id}/funnel`
+
+Funnel metrics over time.
+
+| Parameter | Required | Notes |
+|---|---|---|
+| `start_period`, `end_period` | yes | One point per month in the range. |
+| `metrics` | no | `PROMPTED_AWARENESS`, `CONSIDERATION`, `USAGE`, `PREFERENCE`. Default: all four. |
+| `brand_ids`, `filters`, `smoothing`, `minimum_indicator` | no | See [Conventions](#conventions). |
+
+```bash
+curl -G "localhost:8787/v2/category-views/cv_dermo_skincare_nz/funnel" \
+  --data-urlencode "start_period=2026-11-01" --data-urlencode "end_period=2026-11-01" \
+  --data-urlencode 'metrics=["CONSIDERATION"]' --data-urlencode 'brand_ids=["la-roche-posay"]' \
+  --data-urlencode 'filters=["Gender:Female"]'
+```
+
+```json
+{ "period": "2026-11-01", "brand_id": "la-roche-posay", "metric": "CONSIDERATION",
+  "value": { "percent": 0.364, "weight": 485.5, "base_weight": 1332.5 },
+  "sample": { "indicator": "RELIABLE", "size": 1406 },
+  "precision": { "n_eff": 1274.9, "ci": [0.338, 0.391], "moe": 0.026 },
+  "change": { "vs_period": "2026-08-01", "diff": -0.065, "p_value": 0.0007, "is_significant": true } }
+```
+
+`change` compares against the previous window that doesn't overlap this one (for `3mo`, three months earlier). Overlapping rolling windows share respondents, so testing one against the other would be invalid.
+
+### `GET /v2/category-views/{id}/conversion`
+
+The rate from one funnel stage to the next, for the window ending at `end_period`.
+
+```json
+{ "metric": "PROMPTED_AWARENESS-CONSIDERATION",
+  "value": { "from_weight": 1555.7, "to_weight": 725.3, "base_weight": 2019.0, "conversion_rate": 0.466 },
+  "sample": { "indicator": "RELIABLE", "size": 2019, "n_eff": 1829.5 } }
+```
+
+### `GET /v2/category-views/{id}/statements`
+
+Brand beliefs ("Is good value for money" …) among people at one funnel stage. The stage is set by `metric`: `PROMPTED_AWARENESS` by default, or `WHOLE_CATEGORY`, `CONSIDERATION`, `USAGE` or `PREFERENCE`.
+
+```json
+{ "statement": "Is recommended by dermatologists", "metric": "PROMPTED_AWARENESS",
+  "value": { "percent": 0.577, "weight": 301.6, "base_weight": 522.8 },
+  "sample": { "indicator": "RELIABLE", "size": 532 } }
+```
+
+### `GET /v2/category-views/{id}/profile`
+
+Who a brand's funnel is made of, across every demographic slice at once. `metric` is required. `filters` are rejected, because every slice is already returned.
+
+```json
+{ "metric": "CONSIDERATION", "demographic": { "name": "Gender", "value": "Female" },
+  "value": { "percent": 0.345 }, "is_significant": true,
+  "category": { "value": { "percent": 0.269 } },
+  "composition": { "brand_share": 0.671, "category_share": 0.66 } }
+```
+
+---
+
+## Labs endpoints (this project's additions)
+
+### `GET /v2/labs/category-views/{id}/reliability`
+
+Whether a cut can be trusted and, if it can't, what would fix it. Parameters: `filters`, `metric` (default `CONSIDERATION`), `brand_id` (default the account brand), `end_period`, `smoothing`.
+
+```json
+{ "group": "Female · 18 to 24 years · Auckland",
+  "sample": { "indicator": "DIRECTIONAL", "size": 107 },
+  "value": 0.375, "range": [0.288, 0.471], "smallest_detectable_change": 0.188,
+  "plain_language": "Consideration reads 37%, but realistically anywhere from 29% to 47%. …",
+  "fixes": [{ "kind": "extend_period", "title": "Extend to a 6-month rolling period", "cost": "free",
+              "result": { "indicator": "RELIABLE", "size": 207 }, "apply": { "smoothing": 6 } }, "…"] }
+```
+
+Each fix's `apply` holds the parameters to send next. The last fix offered may be a sample boost.
+
+### `POST /v2/labs/category-views/{id}/boost-leads` · `GET` the same path
+
+Requests extra sample for a cut. Nothing is bought: the request goes to a person to confirm. `GET` lists the requests made so far.
+
+```bash
+curl -X POST "localhost:8787/v2/labs/category-views/cv_dermo_skincare_nz/boost-leads" \
+  -H "content-type: application/json" \
+  -d '{"filters":["Age:18 to 24 years","Region:Otago"],"note":"Q1 campaign"}'
+```
+
+| Body field | Required | Notes |
+|---|---|---|
+| `filters` | yes | At least one. |
+| `end_period`, `smoothing` | no | The cut to boost. |
+| `requested_via` | no | `dashboard` (default), `chat` or `mcp`. |
+| `note` | no | Up to 500 characters. |
+
+Returns `201` with the estimate: `extra_completes_low`/`extra_completes_high`, `months` and `status: "new"`.
+
+### `GET /v2/labs/category-views/{id}/diagnosis`
+
+Why a metric moved. Parameters: `metric` (default `CONSIDERATION`), `brand_id`, `end_period`, `filters` and `narrate` (default `true`).
+
+With `narrate=false` you get only the computed evidence, quickly and without calling a model. With `narrate=true` a summary written from that evidence is added (or a template summary when no model is configured).
+
+| Response field | What it holds |
+|---|---|
+| `headline` | The change between non-overlapping windows: `from`, `to`, `diff`, `pValue`, `significant`, `mde` and a one-line `verdict`. |
+| `funnel_stage` | Whether the move is in awareness (reach) or in conversion. |
+| `segments` | Each demographic slice's change and its share of the total move. |
+| `concentration` | Where the move is concentrated, with that cut's reliability. |
+| `statement_drivers` | Beliefs that moved with the metric. |
+| `competitors` | Who gained. |
+| `ai_signal`, `events` | Outside signals used to line up timing. |
+| `hypotheses` | Ranked explanations, each with its `confidence`, `evidence` and a way to confirm it. |
+| `ruled_out` | Logged events that were checked and don't explain the move. |
+| `narrative` | The written summary. |
+
+When the headline isn't significant, `hypotheses` holds only "most likely noise".
+
+### `GET /v2/labs/category-views/{id}/ai-perception`
+
+How AI assistants describe each brand, by month (synthetic): `mention_rate`, `sentiment` (−1 to 1) and `associations`. Parameter: `brand_ids`.
+
+### `GET /v2/labs/category-views/{id}/events`
+
+Logged market events (campaigns, pack changes, seasonality) used to line up timing in a diagnosis.
+
+### `POST /v2/labs/category-views/{id}/chat`
+
+The Ask AI assistant. It's stateless, so the client sends the whole conversation each time.
+
+```json
+{ "messages": [{ "role": "user", "content": "Why did our consideration drop?" }] }
+```
+
+| Rule | Limit |
+|---|---|
+| Messages | 1–40. The last one must be from the user. |
+| `content` | 1–4,000 characters. |
+
+The response is `{ reply, tool_calls, pending_boost, model }`:
+
+| Field | What it holds |
+|---|---|
+| `tool_calls` | Each tool the model ran: `name`, `title`, `input` and `ok`. |
+| `pending_boost` | A boost the model proposed. It isn't sent until the user confirms (see `boost-leads`). |
+
+The tools are the same ones the MCP server exposes ([`server/tools.ts`](../server/tools.ts)).
+
+## Environment variables
+
+| Variable | Default | Effect |
+|---|---|---|
+| `API_PORT` | `8787` | API port. The dashboard's proxy follows it. |
+| `WEB_PORT` | `5173` | Dashboard port. |
+| `ANTHROPIC_API_KEY` | none | Turns on the chat and the written diagnosis summaries. |
+| `FUNNEL_LAB_DISABLE_LLM` | unset | `1` turns the assistant off (chat returns `503 llm_disabled`). |
+| `FUNNEL_LAB_API_KEY` | unset | Requires a bearer token on every `/v2/*` request. |
+| `FUNNEL_LAB_TOKEN_SECRET` | dev value | Signs `next_token`. Set your own anywhere that isn't your machine. |
