@@ -32,17 +32,19 @@ function Dropdown({ label, value, children, width = "w-64" }: { label: string; v
 
 const SMOOTHING = [1, 3, 6, 12];
 
-export function FilterBar({ showBrands = true, showDemographics = true }: { showBrands?: boolean; showDemographics?: boolean }) {
+export function FilterBar({ showBrands = true, showDemographics = true, right }: { showBrands?: boolean; showDemographics?: boolean; right?: ReactNode }) {
   const { state, set } = useView();
   const activeDims = DIMENSION_NAMES.filter((d) => state.filters[d]?.length);
   const demoLabel = activeDims.length ? activeDims.map((d) => state.filters[d]!.join(", ")).join(" · ") : "All demographics";
 
-  // Tracksuit's current dashboard rule: filters apply within ONE demographic group at a time;
-  // picking a value in a different group clears the others.
+  // Stacked filters: values OR within a group, groups AND together (same semantics as the v2 API).
+  // Tracksuit's dashboard currently allows one group at a time; the reliability meter is
+  // the guardrail that makes stacking safe.
   const toggle = (d: Dimension, v: string) => {
     const current = state.filters[d] ?? [];
     const next = current.includes(v) ? current.filter((x) => x !== v) : [...current, v];
-    set({ filters: next.length ? { [d]: next } : {} });
+    const { [d]: _drop, ...others } = state.filters;
+    set({ filters: next.length ? { ...others, [d]: next } : others });
   };
 
   return (
@@ -75,7 +77,7 @@ export function FilterBar({ showBrands = true, showDemographics = true }: { show
       <Dropdown label="Demographics" value={demoLabel} width="w-72">
         <p className="mb-2 flex gap-1.5 rounded-lg bg-lavender-50 p-2 text-[11px] leading-snug text-ink-soft">
           <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          Filters apply within one demographic group at a time. Choosing a different group clears other selections.
+          Stack groups freely (e.g. Female + 18–24 + Auckland). The reliability meter tells you when a cut gets too thin, and how to fix it.
         </p>
         <div className="max-h-72 space-y-2 overflow-auto">
           {DIMENSION_NAMES.map((d) => (
@@ -117,6 +119,7 @@ export function FilterBar({ showBrands = true, showDemographics = true }: { show
           ))}
         </Dropdown>
       )}
+      {right && <div className="ml-auto">{right}</div>}
     </div>
   );
 }

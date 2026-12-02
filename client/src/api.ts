@@ -93,3 +93,36 @@ export const api2 = {
   profile: (id: string, p: { start_period: string; end_period: string; metric: Metric }) =>
     getAll<ProfileItem>(`/category-views/${id}/profile`, p),
 };
+
+// ---------- Funnel Lab extensions (/v2/labs) ----------
+export interface Fix {
+  kind: "extend_period" | "widen_filter" | "remove_filter" | "boost";
+  title: string;
+  detail: string;
+  cost: "free" | "paid";
+  result: { indicator: Indicator; size: number } | null;
+  apply?: { smoothing?: number; filters?: string[] };
+  boost?: { extra_completes_per_month: [number, number]; months_until_readable: number; incidence: number; feasibility: string; notes: string[] };
+}
+export interface ReliabilityReport {
+  filters: string[]; group: string; period: string; metric: Metric;
+  sample: { indicator: Indicator; size: number };
+  status: { indicator: Indicator; label: string; tone: "green" | "amber" | "red"; meaning: string };
+  value: number; range: [number, number]; smallest_detectable_change: number; plain_language: string; fixes: Fix[];
+}
+export interface BoostLead { id: number; status: string; group: string; next_step: string }
+
+export const labs = {
+  reliability: (id: string, p: { filters: string[]; metric: Metric; end_period: string; smoothing: string }) =>
+    getJson<ReliabilityReport>(`/labs/category-views/${id}/reliability`, { ...p, filters: JSON.stringify(p.filters) }),
+  createBoostLead: async (id: string, body: { filters: string[]; end_period: string; smoothing: string; note?: string }) => {
+    const res = await fetch(`/v2/labs/category-views/${id}/boost-leads`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...body, requested_via: "dashboard" }),
+    });
+    const json = await res.json();
+    if (!res.ok) throw new ApiRequestError(res.status, json);
+    return json as BoostLead;
+  },
+};

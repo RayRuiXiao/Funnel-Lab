@@ -2,6 +2,7 @@ import { FlaskConical } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "./api.ts";
 import { FilterBar } from "./components/FilterBar.tsx";
+import { ReliabilityMeter } from "./components/ReliabilityMeter.tsx";
 import { Conversion } from "./pages/Conversion.tsx";
 import { FunnelOverview } from "./pages/FunnelOverview.tsx";
 import { Profile } from "./pages/Profile.tsx";
@@ -88,7 +89,11 @@ export function App() {
         {views.error && <p className="text-red-ok">Couldn't reach the API ({views.error.message}). Is `npm run dev:api` running?</p>}
         {ctx && (
           <ViewContext.Provider value={ctx}>
-            <FilterBar showBrands={route.brandsFilter !== false} showDemographics={route.demographicsFilter !== false} />
+            <FilterBar
+              showBrands={route.brandsFilter !== false}
+              showDemographics={route.demographicsFilter !== false}
+              right={route.demographicsFilter !== false ? <ReliabilityMeter /> : undefined}
+            />
             {route.render()}
           </ViewContext.Provider>
         )}
