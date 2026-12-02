@@ -51,14 +51,24 @@ export function FunnelOverview() {
                     </span>
                   )}
                 </div>
-                <div className="h-8 rounded-full bg-white/70">
+                <div className="relative h-8 rounded-full bg-white/70">
+                  {pt && pt.sample.indicator !== "RELIABLE" && (
+                    <div
+                      className="absolute inset-y-0 rounded-full bg-lavender-300/50"
+                      style={{ left: `${pt.precision.ci[0] * 100}%`, width: `${(pt.precision.ci[1] - pt.precision.ci[0]) * 100}%` }}
+                      title="Plausible range (95%)"
+                    />
+                  )}
                   <div
-                    className="flex h-8 items-center rounded-full bg-lavender-500 px-3 text-xs font-semibold text-white transition-[width] duration-500"
+                    className="relative flex h-8 items-center rounded-full bg-lavender-500 px-3 text-xs font-semibold text-white transition-[width] duration-500"
                     style={{ width: `${Math.max((pt?.value.percent ?? 0) * 100, 7)}%` }}
                   >
                     {pt ? pct(pt.value.percent) : "…"}
                   </div>
                 </div>
+                {pt && pt.sample.indicator !== "RELIABLE" && (
+                  <p className="mt-1 text-[11px] text-ink-soft">Realistically {pct(pt.precision.ci[0])}–{pct(pt.precision.ci[1])}</p>
+                )}
               </div>
             );
           })}
@@ -68,7 +78,7 @@ export function FunnelOverview() {
 
       <section className="flex flex-col items-center rounded-2xl bg-mint-100 p-6 text-center">
         <h2 className="self-start text-lg font-semibold">{CATEGORY_VIEW.category.name}</h2>
-        <p className="mb-4 self-start text-xs text-ink-soft">{CATEGORY_VIEW.geography.name}</p>
+        <p className="mb-4 self-start text-xs text-ink-soft">{CATEGORY_VIEW.geography.name} market</p>
         <p className="text-xs">People in your category</p>
         <p className="mb-3 rounded-full bg-[#2f6b45] px-4 py-1 text-xl font-bold text-white">
           {fmtPeople(CATEGORY_VIEW.adults * CATEGORY_VIEW.penetration)}

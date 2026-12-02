@@ -13,8 +13,9 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { CATEGORY_VIEW, LATEST_WAVE, METRICS, SYNTHETIC_NOTICE, type BrandId, type Indicator, type Metric } from "../lib/domain.ts";
+import { ACCOUNT_BRAND, BRANDS, CATEGORY_VIEW, LATEST_WAVE, METRICS, SYNTHETIC_NOTICE, type BrandId, type Indicator, type Metric } from "../lib/domain.ts";
 import { ApiError } from "./errors.ts";
+import { createBoostLead, listBoostLeads, reliabilityReport } from "./reliability.ts";
 import {
   categoryViewMetadata, categoryViewSummary, conversion, funnelSeries, parseFilters, parseSmoothing, profile, statements, waveIndex, windowEnding,
 } from "./metrics.ts";
@@ -139,6 +140,51 @@ app.get("/v2/category-views/:id/profile", (c) => {
   const q = validate(z.object({ metric: metricEnum, brand_ids: brandIds }), c.req.query());
   const brands = (q.brand_ids?.length ? q.brand_ids : [CATEGORY_VIEW.account_brand_id]) as BrandId[];
   return paginate(c, brands.flatMap((b) => profile(b, q.metric, { start, end })));
+});
+
+// ---------- Funnel Lab extensions (NOT part of Tracksuit's API) ----------
+// Kept under /v2/labs so the Tracksuit-shaped contract above stays clean.
+
+app.get("/v2/labs/category-views/:id/reliability", (c) => {
+  requireView(c);
+  const q = validate(
+    z.object({
+      metric: metricEnum.default("CONSIDERATION"),
+      brand_id: z.enum(BRANDS.map((b) => b.id) as [BrandId, ...BrandId[]]).default(ACCOUNT_BRAND),
+    }),
+    c.req.query(),
+  );
+  const end = waveIndex(c.req.query("end_period"), LATEST_WAVE, "end_period");
+  return c.json({
+    ...reliabilityReport({ filters: parseFilters(c.req.query("filters")), metric: q.metric, brand_id: q.brand_id, end, smoothing: parseSmoothing(c.req.query("smoothing")) }),
+    notice: SYNTHETIC_NOTICE,
+  });
+});
+
+const leadBody = z.object({
+  filters: z.array(z.string()).min(1, "A boost needs at least one demographic filter"),
+  end_period: z.string().optional(),
+  smoothing: z.string().optional(),
+  requested_via: z.enum(["dashboard", "chat", "mcp"]).default("dashboard"),
+  note: z.string().max(500).optional(),
+});
+
+app.post("/v2/labs/category-views/:id/boost-leads", async (c) => {
+  requireView(c);
+  const body = validate(leadBody, await c.req.json().catch(() => ({})));
+  const lead = createBoostLead({
+    filters: parseFilters(body.filters),
+    end: waveIndex(body.end_period, LATEST_WAVE, "end_period"),
+    smoothing: parseSmoothing(body.smoothing),
+    requested_via: body.requested_via,
+    note: body.note,
+  });
+  return c.json(lead, 201);
+});
+
+app.get("/v2/labs/category-views/:id/boost-leads", (c) => {
+  requireView(c);
+  return paginate(c, listBoostLeads());
 });
 
 app.notFound((c) => c.json(new ApiError(404, "not_found", `No route for ${c.req.method} ${c.req.path}`).toBody(), 404));

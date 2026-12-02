@@ -3,7 +3,7 @@
 > **Unofficial.** Built to learn the brand-tracking domain ahead of an interview with [Tracksuit](https://www.gotracksuit.com). Not affiliated with Tracksuit or any brand shown.
 > **All data is synthetic.** Brand names are used for illustration only. No number in this repo is a real survey result.
 
-**Scenario:** La Roche-Posay tracks *Dermocosmetic skincare in New Zealand* against CeraVe, Cetaphil, Avène, Bioderma, Aveeno and Neutrogena.
+**Scenario:** La Roche-Posay (a French brand) tracks its position in the *New Zealand dermocosmetic skincare market* against CeraVe, Cetaphil, Avène, Bioderma, Aveeno and Neutrogena.
 
 ## What's here
 
@@ -12,7 +12,8 @@
 | `server/seed.ts` | Generates ~7,800 respondent-level survey answers over 12 monthly waves, raked to the category's demographic profile. A hidden story is planted for the diagnosis work to find. |
 | `lib/stats.ts` | Survey statistics: Kish effective sample size, Wilson intervals, two-proportion tests, minimum detectable change, Tracksuit's sample indicator thresholds. Unit-tested. |
 | `server/app.ts` | An HTTP API shaped like **Tracksuit's public API v2**: category views, `start_period`/`end_period`, `filters=["Age:18 to 24 years"]`, `smoothing`, `minimum_indicator`, signed cursor pagination and the `{code, message, error_code}` error envelope. Contract-tested. |
-| `client/` | React + Tailwind dashboard (Quicksand, lucide icons). |
+| `client/` | React + Tailwind dashboard (Quicksand, lucide icons): Funnel, Timeline, Conversion, Statements, Category profile. |
+| `server/reliability.ts` | **Reliability fixer** (extension, `/v2/labs/...`): stacked filters with a plain-language reliability meter, honest ranges, and the free fixes (extend period, widen/drop a filter) or a boost request that would make a thin cut solid. |
 
 Every number is computed from respondent-level rows at request time, so any filter combination gets an honest base, interval and significance test.
 
