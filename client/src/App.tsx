@@ -4,6 +4,7 @@ import { api } from "./api.ts";
 import { FilterBar } from "./components/FilterBar.tsx";
 import { ReliabilityMeter } from "./components/ReliabilityMeter.tsx";
 import { Conversion } from "./pages/Conversion.tsx";
+import { Diagnose } from "./pages/Diagnose.tsx";
 import { FunnelOverview } from "./pages/FunnelOverview.tsx";
 import { Profile } from "./pages/Profile.tsx";
 import { Statements } from "./pages/Statements.tsx";
@@ -18,6 +19,8 @@ const ROUTES: Route[] = [
   { path: "conversion", section: "Conversion", tab: "Overview", render: () => <Conversion /> },
   { path: "statements", section: "Statements", tab: "Overview", render: () => <Statements /> },
   { path: "category/profile", section: "Category", tab: "Profile", render: () => <Profile />, brandsFilter: false, demographicsFilter: false },
+  // Funnel Lab twist: root-cause diagnosis (not in Tracksuit's dashboard).
+  { path: "diagnose", section: "Why? ✦", tab: "Diagnose", render: () => <Diagnose />, brandsFilter: false },
 ];
 const SECTIONS = [...new Set(ROUTES.map((r) => r.section))];
 

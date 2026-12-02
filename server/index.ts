@@ -12,8 +12,7 @@ server.on("error", (err: NodeJS.ErrnoException) => {
   if (err.code === "EADDRINUSE") {
     console.error(
       `\nPort ${port} is already in use — another copy of the API is probably running.\n` +
-        `Stop it (Ctrl+C in its terminal), or run on another port: API_PORT=${port + 1} npm run dev:api\n` +
-        `(If you change the port, update the /v2 proxy in vite.config.ts to match.)\n`,
+        `Stop it (Ctrl+C in its terminal), or run both on other ports: API_PORT=${port + 1} WEB_PORT=5180 npm run dev\n`,
     );
     process.exit(1);
   }
