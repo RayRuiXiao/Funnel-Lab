@@ -2,7 +2,7 @@
 //
 // Design rule: the STATISTICS decide what's true; the LLM only writes it up.
 // Every claim comes from a deterministic, testable computation with its sample
-// and significance attached. The optional Claude narrative is constrained to
+// and significance attached. The optional LLM narrative is constrained to
 // that evidence, so it can't invent a cause.
 //
 // Pipeline: is the move real? → where in the funnel? → who moved (shift-share)?
@@ -17,6 +17,7 @@ import {
 } from "../lib/domain.ts";
 import { minimumDetectableChange, type ChangeTest } from "../lib/stats.ts";
 import { getDb } from "./db.ts";
+import { ANTHROPIC_MODEL, llmProvider, openRouterComplete } from "./llm.ts";
 import {
   aiPerception, compare, describeFilters, describeWindow, events, previousWindow, segmentChanges, statementChange,
   toFilterStrings, windowEnding, type SegmentChange, type Window,
@@ -56,7 +57,7 @@ export interface Diagnosis {
   events: { period: string; brand_name: string; kind: string; label: string }[];
   ruled_out: string[];
   hypotheses: Hypothesis[];
-  narrative: { text: string; source: "claude" | "template" };
+  narrative: { text: string; source: "llm" | "template"; model?: string };
 }
 
 /** Among people aware of the brand: metric rate for those who agree with a statement minus those who don't. */
@@ -287,28 +288,41 @@ export function templateNarrative(r: Diagnosis): string {
   return out.join(" ");
 }
 
-/** Optional: Claude writes the summary, strictly from the computed evidence. Falls back to a template. */
+const NARRATOR =
+  "You are a senior brand analyst writing for a busy CMO in New Zealand. Write 4–6 plain-English sentences. " +
+  "Use ONLY facts and numbers present in the evidence JSON; never introduce causes, events or figures that aren't in it. " +
+  "Order: is the change real → where it's concentrated → the most likely explanation and its confidence → one next step. " +
+  "Say plainly that survey evidence shows association, not proof, and flag any DIRECTIONAL or INSUFFICIENT base.";
+
+/** Optional: a model writes the summary, strictly from the computed evidence. Falls back to a template. */
 async function narrate(r: Diagnosis): Promise<Diagnosis["narrative"]> {
-  if (process.env.FUNNEL_LAB_DISABLE_LLM === "1") return { text: templateNarrative(r), source: "template" };
+  const template = { text: templateNarrative(r), source: "template" as const };
+  if (process.env.FUNNEL_LAB_DISABLE_LLM === "1") return template;
+  const evidence = `Evidence JSON:\n${JSON.stringify({ ...r, narrative: undefined })}`;
   try {
+    if (llmProvider() === "openrouter") {
+      const res = await openRouterComplete(
+        { messages: [{ role: "system", content: NARRATOR }, { role: "user", content: evidence }], max_tokens: 1200 },
+        45_000,
+      );
+      const c = res.choices[0];
+      const text = c?.finish_reason === "content_filter" ? "" : c?.message.content?.trim();
+      return text ? { text, source: "llm", model: res.model } : template;
+    }
     const client = new Anthropic({ timeout: 45_000, maxRetries: 1 });
     const response = await client.beta.messages.create({
-      model: "claude-opus-5-5",
+      model: ANTHROPIC_MODEL,
       max_tokens: 2000,
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
       output_config: { effort: "low" },
-      system:
-        "You are a senior brand analyst writing for a busy CMO in New Zealand. Write 4–6 plain-English sentences. " +
-        "Use ONLY facts and numbers present in the evidence JSON; never introduce causes, events or figures that aren't in it. " +
-        "Order: is the change real → where it's concentrated → the most likely explanation and its confidence → one next step. " +
-        "Say plainly that survey evidence shows association, not proof, and flag any DIRECTIONAL or INSUFFICIENT base.",
-      messages: [{ role: "user", content: `Evidence JSON:\n${JSON.stringify({ ...r, narrative: undefined })}` }],
+      system: NARRATOR,
+      messages: [{ role: "user", content: evidence }],
     });
-    if (response.stop_reason === "refusal") return { text: templateNarrative(r), source: "template" };
+    if (response.stop_reason === "refusal") return template;
     const text = response.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n").trim();
-    return text ? { text, source: "claude" } : { text: templateNarrative(r), source: "template" };
+    return text ? { text, source: "llm", model: response.model } : template;
   } catch {
-    return { text: templateNarrative(r), source: "template" };
+    return template;
   }
 }

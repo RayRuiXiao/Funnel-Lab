@@ -4,6 +4,7 @@
 // In Claude, the client asks the user to approve each tool call, so request_sample_boost files
 // a lead directly here (requested_via: "mcp"). The in-app chat proposes it and waits for a click.
 
+import "./env.ts"; // first: loads .env before anything reads process.env
 import { pathToFileURL } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";

@@ -33,9 +33,9 @@ const post = async (messages: unknown) => {
   return { status: res.status, body: (await res.json()) as any };
 };
 
-describe("chat", () => {
-  beforeEach(() => { delete process.env.FUNNEL_LAB_DISABLE_LLM; });
-  afterEach(() => { process.env.FUNNEL_LAB_DISABLE_LLM = "1"; });
+describe("chat via Anthropic", () => {
+  beforeEach(() => { delete process.env.FUNNEL_LAB_DISABLE_LLM; process.env.LLM_PROVIDER = "anthropic"; });
+  afterEach(() => { process.env.FUNNEL_LAB_DISABLE_LLM = "1"; delete process.env.LLM_PROVIDER; });
 
   it("runs tools, feeds results back, and returns the answer with its working", async () => {
     const requests = script([

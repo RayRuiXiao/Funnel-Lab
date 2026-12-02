@@ -1,6 +1,6 @@
 // "Why did this move?" — root-cause diagnosis (Funnel Lab twist #1).
 // Evidence renders instantly from the deterministic engine (narrate=false); the
-// Claude-written summary is fetched second and swapped in when it arrives.
+// model-written summary is fetched second and swapped in when it arrives.
 import { Bot, CheckCircle2, CircleSlash, Lightbulb, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { BRANDS, METRICS, METRIC_LABEL, WAVES, waveLabel, type Metric } from "../../../lib/domain.ts";
@@ -240,10 +240,10 @@ export function Diagnose() {
                 <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-lavender-700">
                   <Sparkles className="size-3.5" aria-hidden />
                   {story.loading
-                    ? "Claude is writing a summary from this evidence…"
-                    : narrative?.source === "claude"
-                      ? "Summary written by Claude, using only the evidence on this page"
-                      : "Summary (template; set ANTHROPIC_API_KEY to have Claude write it)"}
+                    ? "Writing a summary from this evidence…"
+                    : narrative?.source === "llm"
+                      ? `Summary written by ${narrative.model ?? "the model"}, using only the evidence on this page`
+                      : "Summary (template; add a model key in .env to have it written)"}
                 </p>
                 <p className="whitespace-pre-line">{narrative?.text}</p>
               </div>
