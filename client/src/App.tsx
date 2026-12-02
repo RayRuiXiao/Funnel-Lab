@@ -65,7 +65,7 @@ export function App() {
           {view && (
             <div className="pb-2 text-right text-xs leading-tight">
               <div className="font-semibold">{view.brand.name}</div>
-              <div className="opacity-80">{view.category.name}, {view.geography.name}</div>
+              <div className="opacity-80">Tracking: {view.category.name} · {view.geography.name} market</div>
             </div>
           )}
         </div>

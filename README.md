@@ -3,7 +3,7 @@
 > **Unofficial.** Built to learn the brand-tracking domain ahead of an interview with [Tracksuit](https://www.gotracksuit.com). Not affiliated with Tracksuit or any brand shown.
 > **All data is synthetic.** Brand names are used for illustration only. No number in this repo is a real survey result.
 
-**Scenario:** La Roche-Posay tracks *Dermocosmetic skincare in New Zealand* against CeraVe, Cetaphil, Avène, Bioderma, Aveeno and Neutrogena.
+**Scenario:** La Roche-Posay (a French brand) tracks its position in the *New Zealand dermocosmetic skincare market* against CeraVe, Cetaphil, Avène, Bioderma, Aveeno and Neutrogena.
 
 ## What's here
 

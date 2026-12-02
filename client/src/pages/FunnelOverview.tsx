@@ -68,7 +68,7 @@ export function FunnelOverview() {
 
       <section className="flex flex-col items-center rounded-2xl bg-mint-100 p-6 text-center">
         <h2 className="self-start text-lg font-semibold">{CATEGORY_VIEW.category.name}</h2>
-        <p className="mb-4 self-start text-xs text-ink-soft">{CATEGORY_VIEW.geography.name}</p>
+        <p className="mb-4 self-start text-xs text-ink-soft">{CATEGORY_VIEW.geography.name} market</p>
         <p className="text-xs">People in your category</p>
         <p className="mb-3 rounded-full bg-[#2f6b45] px-4 py-1 text-xl font-bold text-white">
           {fmtPeople(CATEGORY_VIEW.adults * CATEGORY_VIEW.penetration)}
