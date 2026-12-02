@@ -87,35 +87,41 @@ export function App() {
 
   const dashboard = (
     <div className="min-w-0 flex-1">
-      <header className="bg-header text-white">
-        <div className="mx-auto flex max-w-6xl items-center gap-6 px-4 pt-3">
-          <a href="#/funnel/overview" className="flex shrink-0 items-center gap-2 whitespace-nowrap text-xl font-semibold tracking-tight">
+      {/* Full-width navbar (logo at the left edge, brand at the right, like Tracksuit). It sizes to
+          this column, not the window, so docking Ask AI reflows it: one row when there's room;
+          otherwise logo + brand stay on top and the sections get their own scrollable row. */}
+      <header className="@container bg-header text-white">
+        <div className="flex flex-wrap items-center gap-x-6 px-5 pt-3 @3xl:px-8">
+          <a href="#/funnel/overview" className="order-1 flex shrink-0 items-center gap-2 whitespace-nowrap pb-2 text-xl font-semibold tracking-tight">
             <FlaskConical className="size-5" aria-hidden /> Funnel Lab
           </a>
-          <nav className="flex flex-1 justify-center gap-5 text-sm" aria-label="Sections">
+          {view && (
+            <div className="order-2 ml-auto min-w-0 pb-2 text-right text-xs leading-tight @5xl:order-3 @5xl:ml-0 @5xl:shrink-0">
+              <div className="truncate font-semibold">{view.brand.name}</div>
+              <div className="opacity-80 @5xl:whitespace-nowrap">Tracking: {view.category.name} · {view.geography.name} market</div>
+            </div>
+          )}
+          <nav
+            className="order-3 -mx-1 flex w-full gap-5 overflow-x-auto px-1 pt-1 text-sm [scrollbar-width:none] @5xl:order-2 @5xl:mx-0 @5xl:w-auto @5xl:flex-1 @5xl:justify-center @5xl:pt-0"
+            aria-label="Sections"
+          >
             {SECTIONS.map((s) => (
               <a
                 key={s}
                 href={`#/${ROUTES.find((r) => r.section === s)!.path}`}
-                className={`whitespace-nowrap border-b-2 pb-2 ${route.section === s ? "border-white font-semibold" : "border-transparent opacity-80 hover:opacity-100"}`}
+                className={`shrink-0 whitespace-nowrap border-b-2 pb-2 ${route.section === s ? "border-white font-semibold" : "border-transparent opacity-80 hover:opacity-100"}`}
               >
                 {s}
               </a>
             ))}
           </nav>
-          {view && (
-            <div className="pb-2 text-right text-xs leading-tight">
-              <div className="font-semibold">{view.brand.name}</div>
-              <div className="opacity-80">Tracking: {view.category.name} · {view.geography.name} market</div>
-            </div>
-          )}
         </div>
-        <div className="mx-auto flex max-w-6xl gap-1 px-4">
+        <div className="flex gap-1 px-5 @3xl:px-8">
           {ROUTES.filter((r) => r.section === route.section).map((r) => (
             <a
               key={r.path}
               href={`#/${r.path}`}
-              className={`rounded-t-lg px-3 py-1.5 text-xs ${r.path === route.path ? "bg-cream text-ink font-semibold" : "text-white/85 hover:text-white"}`}
+              className={`whitespace-nowrap rounded-t-lg px-3 py-1.5 text-xs ${r.path === route.path ? "bg-cream text-ink font-semibold" : "text-white/85 hover:text-white"}`}
             >
               {r.tab}
             </a>
