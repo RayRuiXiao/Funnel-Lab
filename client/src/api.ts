@@ -71,3 +71,25 @@ export const api = {
 };
 
 export const pct = (x: number, dp = 0) => `${(x * 100).toFixed(dp)}%`;
+
+// ---------- other v2 metric endpoints ----------
+export interface ConversionItem {
+  period: string; brand_id: BrandId; brand_name: string; metric: string;
+  value: { from_weight: number; to_weight: number; base_weight: number; conversion_rate: number };
+  sample: { indicator: Indicator; size: number };
+}
+export interface StatementItem extends MetricPoint { brand_id: BrandId; brand_name: string; statement: string; metric: string }
+export interface ProfileItem extends MetricPoint {
+  brand_id: BrandId; metric: Metric; demographic: { name: string; value: string }; is_significant: boolean;
+  category: { value: { percent: number } };
+  composition: { brand_share: number; category_share: number };
+}
+
+export const api2 = {
+  conversion: (id: string, p: { start_period: string; end_period: string; filters?: string[]; smoothing?: string }) =>
+    getAll<ConversionItem>(`/category-views/${id}/conversion`, { ...p, filters: arr(p.filters) }),
+  statements: (id: string, p: { start_period: string; end_period: string; filters?: string[]; metric?: string }) =>
+    getAll<StatementItem>(`/category-views/${id}/statements`, { ...p, filters: arr(p.filters) }),
+  profile: (id: string, p: { start_period: string; end_period: string; metric: Metric }) =>
+    getAll<ProfileItem>(`/category-views/${id}/profile`, p),
+};
