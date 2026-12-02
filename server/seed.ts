@@ -32,6 +32,8 @@ function mulberry32(seed: number) {
   };
 }
 const rand = mulberry32(20261202);
+// Investigation is drawn from its own stream so adding the stage left every other seeded number unchanged.
+const randInvestigate = mulberry32(20261203);
 const pick = (values: readonly string[], probs: number[]) => {
   let r = rand();
   for (let i = 0; i < values.length; i++) {
@@ -64,6 +66,10 @@ const AWARE: Record<BrandId, number> = {
 };
 const CONSIDER_GIVEN_AWARE: Record<BrandId, number> = {
   "la-roche-posay": 0.5, cerave: 0.47, cetaphil: 0.36, avene: 0.34, bioderma: 0.36, aveeno: 0.32, neutrogena: 0.33,
+};
+/** Of people who consider but don't use: the share who still investigate (reviews, ingredients, a pharmacist). */
+const INVESTIGATE_NONUSER: Record<BrandId, number> = {
+  "la-roche-posay": 0.62, cerave: 0.58, cetaphil: 0.48, avene: 0.55, bioderma: 0.52, aveeno: 0.44, neutrogena: 0.46,
 };
 const USE_GIVEN_CONSIDER: Record<BrandId, number> = {
   "la-roche-posay": 0.46, cerave: 0.52, cetaphil: 0.44, avene: 0.36, bioderma: 0.4, aveeno: 0.38, neutrogena: 0.45,
@@ -175,7 +181,7 @@ function main() {
   const db = getDb();
   db.exec("BEGIN");
   const insResp = db.prepare("INSERT INTO respondents (id, wave, gender, age, region, income, weight) VALUES (?,?,?,?,?,?,?)");
-  const insBrand = db.prepare("INSERT INTO brand_responses VALUES (?,?,?,?,?,?)");
+  const insBrand = db.prepare("INSERT INTO brand_responses VALUES (?,?,?,?,?,?,?)");
   const insStmt = db.prepare("INSERT INTO statement_responses VALUES (?,?,?)");
 
   let id = 0;
@@ -193,7 +199,7 @@ function main() {
     for (const r of rs) {
       id++;
       insResp.run(id, r.wave, r.gender, r.age, r.region, r.income, r.weight);
-      const answers = new Map<BrandId, { aware: number; consider: number; usage: number }>();
+      const answers = new Map<BrandId, { aware: number; consider: number; investigate: number; usage: number }>();
       for (const brand of BRANDS) {
         const b = brand.id as BrandId;
         const aware = bern(sigmoid(logit(AWARE[b]) + awarenessShift(b, r)));
@@ -208,13 +214,15 @@ function main() {
         }
         const consider = aware ? bern(sigmoid(logit(CONSIDER_GIVEN_AWARE[b]) + considerShift(b, r, beliefs))) : 0;
         const usage = consider ? bern(sigmoid(logit(USE_GIVEN_CONSIDER[b]) + summer(r.wave))) : 0;
-        answers.set(b, { aware, consider, usage });
+        // Nested funnel: everyone who uses investigated first; some considerers investigate and stop there.
+        const investigate = usage ? 1 : consider && randInvestigate() < INVESTIGATE_NONUSER[b] ? 1 : 0;
+        answers.set(b, { aware, consider, investigate, usage });
       }
       // Preference is single-select: one brand among those used (or considered).
       const used = [...answers].filter(([, a]) => a.usage).map(([b]) => b);
       const pool = used.length ? used : [...answers].filter(([, a]) => a.consider).map(([b]) => b);
       const preferred = pool.length && rand() < 0.85 ? pool[Math.floor(rand() * pool.length)] : null;
-      for (const [b, a] of answers) insBrand.run(id, b, a.aware, a.consider, a.usage, preferred === b ? 1 : 0);
+      for (const [b, a] of answers) insBrand.run(id, b, a.aware, a.consider, a.investigate, a.usage, preferred === b ? 1 : 0);
     }
   }
 
