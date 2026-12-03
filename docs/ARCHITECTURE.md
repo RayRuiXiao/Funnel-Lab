@@ -7,7 +7,7 @@ Two parts: **what this prototype is** and **how it could work at production scal
 ```mermaid
 flowchart LR
   subgraph Browser
-    UI["React dashboard<br/>Funnel · Conversion · Statements · Category · Why?"]
+    UI["React dashboard<br/>Funnel · Conversion · Statements · Category"]
     ASK["Ask AI<br/>floating / docked"]
   end
   subgraph "API server (Hono, Node 22)"

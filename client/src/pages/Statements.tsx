@@ -1,77 +1,129 @@
+// Statements, laid out like Tracksuit's: Metric sits in the filter row, the heading says who was
+// asked ("Those who are aware of the brand believe it…", expandable), each statement is a dot
+// strip, and clicking brands in the legend turns their dots into labelled pills.
+import { ChevronRight } from "lucide-react";
 import { useState } from "react";
-import { BRANDS, STATEMENTS } from "../../../lib/domain.ts";
+import { BRANDS, CATEGORY_VIEW, STATEMENTS, waveLabel } from "../../../lib/domain.ts";
 import { api2, pct } from "../api.ts";
+import { FilterBar } from "../components/FilterBar.tsx";
+import { Dropdown, MenuItem } from "../components/Menu.tsx";
+import { ReliabilityMeter } from "../components/ReliabilityMeter.tsx";
 import { periodOf, toFilterStrings, useView } from "../state.ts";
 import { useAsync } from "../useAsync.ts";
 
 const GATES = [
-  { id: "PROMPTED_AWARENESS", label: "Those who are aware of the brand" },
-  { id: "CONSIDERATION", label: "Those who would consider the brand" },
-  { id: "USAGE", label: "Those who use the brand" },
-  { id: "WHOLE_CATEGORY", label: "Whole category" },
+  { id: "PROMPTED_AWARENESS", label: "Awareness", who: "Those who are aware of the brand when prompted" },
+  { id: "CONSIDERATION", label: "Consideration", who: "Those who would consider the brand" },
+  { id: "INVESTIGATION", label: "Investigation", who: "Those who have looked into the brand" },
+  { id: "USAGE", label: "Usage", who: "Those who use the brand" },
+  { id: "PREFERENCE", label: "Preference", who: "Those who prefer the brand" },
+  { id: "WHOLE_CATEGORY", label: "Whole category", who: "All category buyers" },
 ];
 
 export function Statements() {
   const { state } = useView();
   const [gate, setGate] = useState("PROMPTED_AWARENESS");
+  const [open, setOpen] = useState(false);
+  const [picked, setPicked] = useState<string[]>([CATEGORY_VIEW.account_brand_id]);
   const data = useAsync(
     () => api2.statements(state.viewId, { ...periodOf(state), filters: toFilterStrings(state.filters), metric: gate }),
     [state.viewId, state.endWave, state.smoothing, JSON.stringify(state.filters), gate],
   );
+  const g = GATES.find((x) => x.id === gate)!;
   const shown = (data.data ?? []).filter((d) => state.brands.includes(d.brand_id));
   const max = Math.min(1, Math.ceil((Math.max(0.3, ...shown.map((d) => d.value.percent)) + 0.05) * 10) / 10);
+  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const f = toFilterStrings(state.filters).map((s) => s.split(":")[1]);
+  const filteredBy = [`${waveLabel(Math.max(0, state.endWave - state.smoothing + 1))} — ${waveLabel(state.endWave)}`, f.length ? f.join(", ") : "All demographics", CATEGORY_VIEW.category.name, CATEGORY_VIEW.geography.name];
 
   return (
-    <section className="rounded-2xl bg-lavender-100 p-5">
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <select value={gate} onChange={(e) => setGate(e.target.value)} className="rounded-md bg-transparent text-lg font-semibold">
-          {GATES.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
-        </select>
-        <span className="text-lg font-semibold">believe it…</span>
-      </div>
-      <div className="grid gap-4 rounded-xl bg-white p-5 lg:grid-cols-[1fr_180px]">
-        <div className="space-y-6">
-          <div className="flex justify-between text-[10px] text-ink-soft"><span>0%</span><span>{pct(max)}</span></div>
-          {STATEMENTS.map((st) => {
-            const rows = shown.filter((d) => d.statement === st);
-            return (
-              <div key={st}>
-                <p className="mb-2 text-sm font-medium">{st}</p>
-                <div className="relative h-4 rounded-full bg-lavender-50">
-                  {rows.map((r) => {
-                    const b = BRANDS.find((x) => x.id === r.brand_id)!;
-                    const left = `${(r.value.percent / max) * 100}%`;
-                    return "is_account_brand" in b ? (
-                      <span
-                        key={r.brand_id}
-                        className="absolute top-1/2 z-10 -translate-x-1/2 -translate-y-1/2 rounded-full bg-lavender-500 px-1.5 text-[10px] font-semibold text-white"
-                        style={{ left }}
-                        title={`${b.name}: ${pct(r.value.percent)} (${r.sample.indicator.toLowerCase()})`}
+    <div className="space-y-5">
+      <FilterBar
+        right={<ReliabilityMeter />}
+        extra={
+          <Dropdown label="Metric" value={g.label} width="w-56">
+            {(close) => GATES.map((x) => (
+              <MenuItem key={x.id} selected={x.id === gate} onClick={() => { setGate(x.id); close(); }}>{x.label}</MenuItem>
+            ))}
+          </Dropdown>
+        }
+      />
+
+      <section className="rounded-3xl bg-lavender-100 p-4 sm:p-6">
+        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="mb-4 flex items-center gap-2 text-left text-xl">
+          <ChevronRight className={`size-5 shrink-0 transition ${open ? "rotate-90" : ""}`} aria-hidden />
+          {g.who} believe it…
+        </button>
+        {open && (
+          <p className="-mt-2 mb-4 max-w-3xl pl-7 text-sm text-ink-soft">
+            {gate === "WHOLE_CATEGORY"
+              ? "Everyone in the category was asked which statements they associate with each brand."
+              : `Each dot is a brand: of the people at this stage for that brand, the share who agree with the statement. Brands are compared like for like, so a smaller brand isn't penalised for being less known.`}
+          </p>
+        )}
+
+        <div className="rounded-2xl bg-[#fbf9f5] p-4 sm:p-5">
+          <p className="mb-4 text-[11px] text-ink-soft">Filtered by: {filteredBy.join("  |  ")}</p>
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_220px]">
+            <div className="space-y-7">
+              <div className="flex justify-between text-[10px] text-ink-soft"><span>0%</span><span>{pct(max)}</span></div>
+              {STATEMENTS.map((st) => {
+                const rows = shown.filter((d) => d.statement === st).sort((a, b) => Number(picked.includes(a.brand_id)) - Number(picked.includes(b.brand_id)));
+                return (
+                  <div key={st}>
+                    <p className="mb-2.5 text-sm">{st}</p>
+                    <div className="relative h-2.5 rounded-full bg-[#ebe7f1]">
+                      {rows.map((r) => {
+                        const b = BRANDS.find((x) => x.id === r.brand_id)!;
+                        const left = `${(r.value.percent / max) * 100}%`;
+                        const tip = `${b.name}: ${pct(r.value.percent)} (${r.sample.size} people)`;
+                        return picked.includes(r.brand_id) ? (
+                          <span
+                            key={r.brand_id}
+                            className="absolute top-1/2 z-10 -translate-x-1/2 -translate-y-1/2 rounded-full px-2 py-0.5 text-[10px] font-semibold text-white ring-2 ring-[#fbf9f5]"
+                            style={{ left, background: b.color }}
+                            title={tip}
+                          >
+                            {pct(r.value.percent)}
+                          </span>
+                        ) : (
+                          <span
+                            key={r.brand_id}
+                            className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-[#fbf9f5]"
+                            style={{ left, background: b.color }}
+                            title={tip}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div>
+              <ul className="space-y-1.5">
+                {BRANDS.filter((b) => state.brands.includes(b.id)).map((b) => {
+                  const on = picked.includes(b.id);
+                  return (
+                    <li key={b.id}>
+                      <button
+                        type="button"
+                        onClick={() => toggle(b.id)}
+                        aria-pressed={on}
+                        className={`flex w-full items-center gap-2 rounded-full px-3 py-1 text-left text-sm transition ${on ? "bg-lavender-100" : "bg-white hover:bg-lavender-50"}`}
                       >
-                        {pct(r.value.percent)}
-                      </span>
-                    ) : (
-                      <span
-                        key={r.brand_id}
-                        className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-white"
-                        style={{ left, background: b.color }}
-                        title={`${b.name}: ${pct(r.value.percent)}`}
-                      />
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
+                        <span className="size-3 shrink-0 rounded-full" style={{ background: b.color }} />
+                        {b.name}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="mt-3 px-1 text-[11px] leading-snug text-ink-soft">Click a brand to show its scores.</p>
+            </div>
+          </div>
         </div>
-        <ul className="space-y-1 text-xs">
-          {BRANDS.filter((b) => state.brands.includes(b.id)).map((b) => (
-            <li key={b.id} className="flex items-center gap-2 rounded-md bg-lavender-50 px-2 py-1">
-              <span className="size-2.5 rounded-full" style={{ background: b.color }} /> {b.name}
-            </li>
-          ))}
-        </ul>
-      </div>
-    </section>
+      </section>
+    </div>
   );
 }
