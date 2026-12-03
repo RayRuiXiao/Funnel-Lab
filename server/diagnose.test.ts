@@ -52,17 +52,23 @@ describe("diagnosis", () => {
     expect(body.hypotheses.map((h: any) => h.id)).toEqual(["noise"]);
   });
 
-  it("keeps the narrative to computed facts and says association is not proof", async () => {
+  it("keeps the summary short, plain and built from computed facts", async () => {
     const { body } = await diagnosis();
     expect(body.narrative.source).toBe("template");
-    expect(body.narrative.text).toMatch(/a link, not proof/);
-    // Written for marketers: whole numbers, no statistics jargon.
-    expect(body.narrative.text).toMatch(/fell 7 points, from 43% to 36%/);
-    expect(body.narrative.text).toMatch(/18–34-year-olds in Auckland/);
-    expect(body.narrative.text).toMatch(/Jun–Aug 2026 vs Sept–Nov 2026/);
-    expect(body.narrative.text).toMatch(/Also: CeraVe /);
+    // Written for marketers: whole numbers, no statistics jargon, short.
+    expect(body.narrative.text).toMatch(/consideration fell 7 points, from 43% to 36% \(Sept–Nov 2026 vs Jun–Aug 2026\), a real change, biggest among 18–34-year-olds in Auckland/);
+    expect(body.narrative.text).toMatch(/and CeraVe is winning/);
     expect(body.narrative.text).not.toMatch(/p [<=]|pts|base|RELIABLE|DIRECTIONAL|\d\.\d/);
+    expect(body.narrative.text.split(/\s+/).length).toBeLessThan(60);
     expect(body.notice).toMatch(/Synthetic/i);
+  });
+
+  it("gives every finding a plain version for marketers", async () => {
+    const { body } = await diagnosis();
+    expect(body.plain).toMatchObject({ real: true, verdict: "Consideration fell 7 points, from 43% to 36%", group: "18–34-year-olds in Auckland: 44% → 33%" });
+    expect(body.hypotheses[0].plain.title).toBe('Fewer people see La Roche-Posay as "good value for money"');
+    const all = JSON.stringify([body.plain, body.hypotheses.map((h: any) => h.plain), body.ruled_out]);
+    expect(all).not.toMatch(/p [<=]|pts|\bbase\b|RELIABLE|DIRECTIONAL|fictional|\d\.\d/);
   });
 
   it("validates inputs with the v2 error envelope", async () => {

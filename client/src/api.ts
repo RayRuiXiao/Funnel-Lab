@@ -141,7 +141,7 @@ export const labs = {
 
 // ---------- Root-cause diagnosis (/v2/labs) ----------
 export interface ChangeTest { from: number; to: number; diff: number; pValue: number; significant: boolean }
-export interface Hypothesis { id: string; title: string; confidence: "high" | "medium" | "low"; score: number; evidence: string[]; caveats: string[]; confirm_with: string[] }
+export interface Hypothesis { id: string; title: string; confidence: "high" | "medium" | "low"; score: number; evidence: string[]; caveats: string[]; confirm_with: string[]; plain: { title: string; points: string[]; next_step: string } }
 export interface Diagnosis {
   question: string; brand_id: BrandId; metric: Metric;
   periods: { current_label: string; previous_label: string };
@@ -157,6 +157,7 @@ export interface Diagnosis {
   ruled_out: string[];
   hypotheses: Hypothesis[];
   narrative: { text: string; source: "llm" | "template"; model?: string };
+  plain: { verdict: string; real: boolean; period: string; stage: string | null; group: string | null };
 }
 export interface AiPerceptionItem { brand_id: BrandId; period: string; mention_rate: number; sentiment: number; associations: string[]; sample_answer: string | null }
 

@@ -24,6 +24,8 @@ import {
 } from "./metrics.ts";
 
 const pts = (x: number) => `${x >= 0 ? "+" : "−"}${Math.abs(x * 100).toFixed(1)} pts`;
+const VERB: Record<Metric, string> = { PROMPTED_AWARENESS: "know", CONSIDERATION: "consider", INVESTIGATION: "look into", USAGE: "use", PREFERENCE: "prefer" };
+const points = (x: number) => `${Math.round(Math.abs(x) * 100)} points`;
 const fmtP = (p: number) => (p < 0.001 ? "p < 0.001" : `p = ${p.toPrecision(2)}`);
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
 const COL: Record<Metric, string> = { PROMPTED_AWARENESS: "aware", CONSIDERATION: "consider", INVESTIGATION: "investigate", USAGE: "usage", PREFERENCE: "prefer" };
@@ -38,6 +40,8 @@ export interface Hypothesis {
   evidence: string[];
   caveats: string[];
   confirm_with: string[];
+  /** The same finding for marketers: whole numbers, month names, no statistics terms. */
+  plain: { title: string; points: string[]; next_step: string };
 }
 
 export interface Diagnosis {
@@ -58,6 +62,8 @@ export interface Diagnosis {
   ruled_out: string[];
   hypotheses: Hypothesis[];
   narrative: { text: string; source: "llm" | "template"; model?: string };
+  /** Headline facts for marketers (see Hypothesis.plain). */
+  plain: { verdict: string; real: boolean; period: string; stage: string | null; group: string | null };
 }
 
 /** Among people aware of the brand: metric rate for those who agree with a statement minus those who don't. */
@@ -187,15 +193,26 @@ export async function diagnose(input: DiagnoseInput, opts: { narrate?: boolean }
       `Belief that ${name} "${top.statement.toLowerCase()}" moved ${pts(top.test.diff)} among people aware of it (${pct(top.previous)} → ${pct(top.current)}, ${fmtP(top.test.pValue)}).`,
       `It's a driver, not a bystander: people who hold that belief are ${(top.lift * 100).toFixed(0)} pts more likely to be at ${label.toLowerCase()}.`,
     ];
+    const plainPoints = [
+      `${dir < 0 ? "Down" : "Up"} ${points(top.test.diff)} (${whole(top.previous)} → ${whole(top.current)}) among people who know ${name}.`,
+      `People who agree are ${points(top.lift)} more likely to ${VERB[metric]} ${name}, so this belief matters.`,
+    ];
     let score = 2;
     if (matching.length || ai_signal.sentiment_after < ai_signal.sentiment_before - 0.08) {
+      plainPoints.push(
+        `AI assistants started describing ${name} as ${(matching.length ? matching : ai_signal.new_associations).slice(0, 2).map((a) => `"${a}"`).join(" and ")}${ai_signal.first_move ? ` from ${monthName(ai_signal.first_move)}` : ""}, before the survey moved.`,
+      );
       score++;
       evidence.push(
         `AI assistants changed their description first${ai_signal.first_move ? ` (from ${ai_signal.first_move})` : ""}: new associations ${(matching.length ? matching : ai_signal.new_associations).slice(0, 3).map((a) => `"${a}"`).join(", ")}; sentiment ${ai_signal.sentiment_before.toFixed(2)} → ${ai_signal.sentiment_after.toFixed(2)}.`,
       );
     }
     const own = evts.find((e) => e.brand_id === brand && (e.kind === "pricing" || e.kind === "product"));
-    if (own) { score++; evidence.push(`Timing lines up with a logged event: ${own.label} (${waveLabel(own.wave)}).`); }
+    if (own) {
+      score++;
+      evidence.push(`Timing lines up with a logged event: ${own.label} (${waveLabel(own.wave)}).`);
+      plainPoints.push(`It lines up with: ${eventName(own.label)} (${monthName(waveLabel(own.wave))}).`);
+    }
     hypotheses.push({
       id: "perception",
       title: `Weaker "${top.statement.toLowerCase()}" perception is pulling ${label.toLowerCase()} ${dir < 0 ? "down" : "up"}`,
@@ -203,19 +220,32 @@ export async function diagnose(input: DiagnoseInput, opts: { narrate?: boolean }
       score, evidence,
       caveats: ["Survey data shows association, not proof — the statement and the metric could both be reacting to something else."],
       confirm_with: [`Add a one-wave diagnostic question next survey, e.g. "Why wouldn't you consider ${name}?"`, ...(boostStep ? [boostStep] : [])],
+      plain: {
+        title: `${dir < 0 ? "Fewer" : "More"} people see ${name} as "${top.statement.replace(/^Is /, "").toLowerCase()}"`,
+        points: plainPoints,
+        next_step: `Strengthen the "${top.statement.replace(/^Is /, "").toLowerCase()}" message, and ask "Why wouldn't you ${VERB[metric]} ${name}?" in the next survey to confirm the reason.`,
+      },
     });
   }
 
   const winner = competitors[0];
   if (winner && winner.test.significant && Math.sign(winner.test.diff) === -dir) {
     const evidence = [`${winner.brand_name} ${label.toLowerCase()} moved ${pts(winner.test.diff)} over the same period (${fmtP(winner.test.pValue)}).`];
+    const plainPoints = [`${winner.brand_name}'s ${label.toLowerCase()} ${winner.test.diff > 0 ? "rose" : "fell"} ${points(winner.test.diff)} over the same months.`];
     let score = 2;
     if (winner.segment_test && concentration && Math.sign(winner.segment_test.diff) === -dir) {
+      plainPoints.push(
+        `Among ${plainGroup(concentration.filters)}, where ${name} lost most, ${winner.brand_name} ${winner.segment_test.diff > 0 ? "rose" : "fell"} ${points(winner.segment_test.diff)}${winner.segment_test.significant ? "" : " (an early signal)"}.`,
+      );
       score++;
       evidence.push(`Among ${concentration.label} — where ${name} lost most — ${winner.brand_name} moved ${pts(winner.segment_test.diff)}${winner.segment_test.significant ? "" : " (directional)"}.`);
     }
     const ev = evts.find((e) => e.brand_id === winner.brand_id);
-    if (ev) { score++; evidence.push(`${waveLabel(ev.wave)}: ${ev.label}.`); }
+    if (ev) {
+      score++;
+      evidence.push(`${waveLabel(ev.wave)}: ${ev.label}.`);
+      plainPoints.push(`It lines up with: ${eventName(ev.label)} (${monthName(waveLabel(ev.wave))}).`);
+    }
     hypotheses.push({
       id: "competitor",
       title: `${winner.brand_name} is picking up the people ${name} is losing`,
@@ -223,6 +253,11 @@ export async function diagnose(input: DiagnoseInput, opts: { narrate?: boolean }
       score, evidence,
       caveats: ["Inferred from aggregate movement — the survey doesn't follow the same people over time."],
       confirm_with: [`Check whether ${winner.brand_name} now leads on "${top?.statement ?? "key statements"}".`],
+      plain: {
+        title: `${winner.brand_name} is winning the people ${name} is losing`,
+        points: plainPoints,
+        next_step: `Compare ${name} with ${winner.brand_name} on the Statements page to see where ${winner.brand_name} now beats you.`,
+      },
     });
   }
 
@@ -231,6 +266,11 @@ export async function diagnose(input: DiagnoseInput, opts: { narrate?: boolean }
       id: "reach", title: "Reach changed: fewer (or more) people know the brand", confidence: "medium", score: 2,
       evidence: [`Awareness moved ${pts(aw.test.diff)} (${fmtP(aw.test.pValue)}).`], caveats: [],
       confirm_with: ["Compare media weight and share of voice for the period."],
+      plain: {
+        title: `${aw.test.diff < 0 ? "Fewer" : "More"} people have heard of ${name}`,
+        points: [`Awareness ${aw.test.diff < 0 ? "fell" : "rose"} ${points(aw.test.diff)} over the same months.`],
+        next_step: "Check media spend and share of voice for those months.",
+      },
     });
   }
 
@@ -240,14 +280,19 @@ export async function diagnose(input: DiagnoseInput, opts: { narrate?: boolean }
     hypotheses.push({
       id: "noise", title: "This is most likely noise", confidence: "high", score: 9, evidence: [verdict], caveats: [],
       confirm_with: ["Wait for the next wave, or widen the period / remove filters to get a bigger base."],
+      plain: {
+        title: "No real change: this is normal ups and downs",
+        points: [`${label} went from ${whole(head.previous.value.percent)} to ${whole(head.current.value.percent)}. A move this size happens by chance in survey data.`],
+        next_step: "Check again after the next survey, or look at a wider group or a longer period.",
+      },
     });
   }
 
   // Decoys: events in the window that don't fit the pattern are named and ruled out.
   const ruled_out = evts
     .filter((e) => !(e.brand_id === brand && (e.kind === "pricing" || e.kind === "product")) && e.brand_id !== winner?.brand_id)
-    .map((e) => `${e.label} (${waveLabel(e.wave)}) — doesn't match the timing or segment pattern.`);
-  if (metric === "USAGE") ruled_out.push("Seasonality: usage rises every summer; compare like-for-like seasons before crediting a campaign.");
+    .map((e) => `${eventName(e.label)} (${monthName(waveLabel(e.wave))}): the timing and the people affected don't match.`);
+  if (metric === "USAGE") ruled_out.push("Seasonality: usage rises every summer, so compare the same season year on year before crediting a campaign.");
 
   hypotheses.sort((a, b) => b.score - a.score);
 
@@ -260,6 +305,22 @@ export async function diagnose(input: DiagnoseInput, opts: { narrate?: boolean }
     funnel_stage: { awareness: aw.test, conversion: { previous: convPrev, current: convCur }, locus },
     segments, concentration, statement_drivers, competitors, ai_signal,
     events: evts.map((e) => ({ period: e.period, brand_name: e.brand_name, kind: e.kind, label: e.label })),
+    plain: {
+      real: head.test.significant,
+      verdict: head.test.significant
+        ? `${label} ${head.test.diff < 0 ? "fell" : "rose"} ${points(head.test.diff)}, from ${whole(head.previous.value.percent)} to ${whole(head.current.value.percent)}`
+        : `${label} is steady at about ${whole(head.current.value.percent)}`,
+      period: `${months(current)} vs ${months(previous)}`,
+      stage:
+        metric === "PROMPTED_AWARENESS" || !head.test.significant
+          ? null
+          : aw.test.significant
+            ? `Awareness moved too, so part of it is how many people know ${name}.`
+            : `Just as many people know ${name}, but fewer of them ${VERB[metric]} it.`,
+      group: concentration && head.test.significant
+        ? `${plainGroup(concentration.filters)}: ${whole(concentration.previous)} → ${whole(concentration.current)}${concentration.indicator === "DIRECTIONAL" ? " (an early signal)" : ""}`
+        : null,
+    },
     ruled_out, hypotheses,
     narrative: { text: "", source: "template" },
   };
@@ -300,34 +361,30 @@ export function plainGroup(filters: string[]): string {
   return [who, where.length ? `in ${where.join(" or ")}` : "", income.length ? `earning ${income.join(" or ")}` : ""].filter(Boolean).join(" ");
 }
 
+/** Event labels carry a "(fictional)" tag in the seed data; it's noise in a sentence. */
+const eventName = (label: string) => label.replace(/\s*\(fictional\)\s*$/i, "");
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+/** "Aug 26" (a wave label) → "August 2026". */
+export function monthName(label: string): string {
+  const [mon, yy] = label.split(" ");
+  const full = MONTHS.find((m) => m.toLowerCase().startsWith(mon.toLowerCase().slice(0, 3)));
+  return full && yy ? `${full} 20${yy}` : label;
+}
+
 /** The summary used when no model is configured or the call fails: plain language, computed facts only. */
 export function templateNarrative(r: Diagnosis): string {
-  const label = METRIC_LABEL[r.metric];
   const name = brandName(r.brand_id);
-  const { from, to, diff, significant } = r.headline;
-  const when = `(${months(r.periods.previous)} vs ${months(r.periods.current)})`;
-  if (!significant) {
-    return `${name}'s ${label.toLowerCase()} went from ${whole(from)} to ${whole(to)} ${when}. That's within normal ups and downs, so there's no real change to explain yet. Next step: check again after the next survey.`;
-  }
-  const out = [`${name}'s ${label.toLowerCase()} ${diff < 0 ? "fell" : "rose"} ${Math.round(Math.abs(diff) * 100)} points, from ${whole(from)} to ${whole(to)} ${when}. That's a real change, not normal ups and downs.`];
-  if (r.metric !== "PROMPTED_AWARENESS") {
-    out.push(
-      r.funnel_stage.awareness.significant
-        ? `Awareness moved too, so part of it is how many people know ${name}.`
-        : `Awareness held steady, so it's about what people who know ${name} think of it, not how many know it.`,
-    );
-  }
-  const c = r.concentration;
-  if (c) out.push(`It's biggest among ${plainGroup(c.filters)}: ${whole(c.previous)} to ${whole(c.current)}${c.indicator === "DIRECTIONAL" ? " (an early signal)" : ""}.`);
+  const p = r.plain;
+  const lower = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
+  if (!p.real) return `${name}'s ${lower(p.verdict)} (${p.period}): normal ups and downs, so there's no real change to explain yet.`;
   const [h, h2] = r.hypotheses;
-  if (h) out.push(`Most likely reason: ${continueWith(h.title)}.${h2 ? ` Also: ${continueWith(h2.title)}.` : ""}`);
-  out.push(`Survey data shows a link, not proof. Next step: ${h?.confirm_with[0] ?? "confirm with a follow-up question."}`);
-  return out.join(" ");
+  const why = h ? ` Most likely because ${continueWith(h.plain.title)}${h2 ? `, and ${continueWith(h2.plain.title)}` : ""}.` : "";
+  return `${name}'s ${lower(p.verdict)} (${p.period}), a real change${p.group ? `, biggest among ${p.group.split(":")[0]}` : ""}.${why}`;
 }
 
 const NARRATOR =
-  "You write for a busy marketing lead, not a statistician. In 3–4 short plain-English sentences, cover: whether the change is real, " +
-  "who it's concentrated among, the most likely reason, and one next step. Use ONLY facts in the evidence JSON; never add causes, events or figures. " +
+  "You write for a busy marketing lead, not a statistician. In 2 short plain-English sentences (under 50 words), say whether the change is real " +
+  "and who it's concentrated among, then the most likely reason. The page shows the details and next steps, so don't repeat them. Use ONLY facts in the evidence JSON; never add causes, events or figures. " +
   "Whole-number percentages and points. Never mention p-values, sample sizes, bases, ranges or codes like RELIABLE/DIRECTIONAL. " +
   "Call a directional result 'an early signal'. Don't say 'conversion' or 'reach': say fewer people who know the brand are considering it.  Say once that survey data shows a link, not proof. Months by name, not 'Aug 26'. Plain text, no markdown.";
 
