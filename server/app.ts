@@ -12,11 +12,13 @@
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { Hono, type Context } from "hono";
+import { cors } from "hono/cors";
 import { z } from "zod";
 import { ACCOUNT_BRAND, BRANDS, CATEGORY_VIEW, LATEST_WAVE, METRICS, SYNTHETIC_NOTICE, type BrandId, type Indicator, type Metric } from "../lib/domain.ts";
 import { ApiError } from "./errors.ts";
 import { chat } from "./chat.ts";
 import { diagnose } from "./diagnose.ts";
+import { takeBoost, takeModelCall, visitor } from "./limits.ts";
 import { createBoostLead, listBoostLeads, reliabilityReport } from "./reliability.ts";
 import {
   aiPerception, categoryViewMetadata, categoryViewSummary, events, conversion, funnelSeries, parseFilters, parseSmoothing, profile, statements, waveIndex, windowEnding,
@@ -96,6 +98,17 @@ function requireView(c: Context) {
 // ---------- routes ----------
 export const app = new Hono();
 
+// Cross-origin access for a hosted dashboard (e.g. GitHub Pages calling this API on another host).
+// ALLOWED_ORIGINS is a comma-separated list; unset means same-origin only (local dev uses a proxy).
+app.use("/v2/*", async (c, next) => {
+  const allowed = (process.env.ALLOWED_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (!allowed.length) return next();
+  return cors({ origin: (o) => (allowed.includes(o) ? o : null), allowMethods: ["GET", "POST"], allowHeaders: ["content-type", "authorization"], maxAge: 600 })(c, next);
+});
+
+// For the host's health check.
+app.get("/healthz", (c) => c.json({ ok: true }));
+
 // Optional bearer auth, mirroring `Authorization: Bearer YOUR_API_KEY`. Off unless a key is configured.
 app.use("/v2/*", async (c, next) => {
   const key = process.env.FUNNEL_LAB_API_KEY;
@@ -174,6 +187,8 @@ const leadBody = z.object({
 app.post("/v2/labs/category-views/:id/boost-leads", async (c) => {
   requireView(c);
   const body = validate(leadBody, await c.req.json().catch(() => ({})));
+  const allowed = takeBoost(visitor(c));
+  if (!allowed.ok) throw new ApiError(429, "rate_limited", allowed.reason);
   const lead = createBoostLead({
     filters: parseFilters(body.filters),
     end: waveIndex(body.end_period, LATEST_WAVE, "end_period"),
@@ -200,7 +215,8 @@ app.get("/v2/labs/category-views/:id/diagnosis", async (c) => {
   const end = waveIndex(c.req.query("end_period"), LATEST_WAVE, "end_period");
   const report = await diagnose(
     { brand_id: q.brand_id, metric: q.metric, end, filters: parseFilters(c.req.query("filters")) },
-    { narrate: q.narrate === "true" },
+    // A written summary is a paid model call; over the limit, the template summary is used instead.
+    { narrate: q.narrate === "true" && takeModelCall(visitor(c)).ok },
   );
   return c.json({ ...report, notice: SYNTHETIC_NOTICE });
 });
@@ -221,6 +237,8 @@ const chatBody = z.object({
 app.post("/v2/labs/category-views/:id/chat", async (c) => {
   requireView(c);
   const body = validate(chatBody, await c.req.json().catch(() => ({})));
+  const allowed = takeModelCall(visitor(c));
+  if (!allowed.ok) throw new ApiError(429, "rate_limited", allowed.reason);
   return c.json({ ...(await chat(body.messages)), notice: SYNTHETIC_NOTICE });
 });
 

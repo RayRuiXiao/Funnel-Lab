@@ -4,6 +4,12 @@
 
 import type { BrandId, Indicator, Metric, MetricPoint } from "../../lib/domain.ts";
 
+/**
+ * Where the API lives. Empty in development (Vite proxies /v2 to the local API). For a hosted
+ * build, VITE_API_URL is the API's origin, e.g. https://funnel-lab-api.onrender.com.
+ */
+export const API_BASE = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
+
 export interface ApiErrorBody { code: string; message: string; error_code: string | null }
 export class ApiRequestError extends Error {
   constructor(public status: number, public body: ApiErrorBody) {
@@ -13,9 +19,16 @@ export class ApiRequestError extends Error {
 
 async function getJson<T>(path: string, params: Record<string, string | undefined> = {}): Promise<T> {
   const qs = new URLSearchParams(Object.entries(params).filter((e): e is [string, string] => e[1] !== undefined));
-  const res = await fetch(`/v2${path}${qs.size ? `?${qs}` : ""}`);
-  const body = await res.json();
-  if (!res.ok) throw new ApiRequestError(res.status, body);
+  const res = await fetch(`${API_BASE}/v2${path}${qs.size ? `?${qs}` : ""}`);
+  return readJson<T>(res);
+}
+
+/** Parses a response; a non-JSON error page (e.g. a host's 502 while the API wakes) becomes a readable error. */
+export async function readJson<T>(res: Response): Promise<T> {
+  const body = await res.json().catch(() => null);
+  if (!res.ok || body === null) {
+    throw new ApiRequestError(res.status, body ?? { code: String(res.status), message: `the API returned ${res.status} ${res.statusText}`.trim(), error_code: null });
+  }
   return body as T;
 }
 
@@ -116,14 +129,12 @@ export const labs = {
   reliability: (id: string, p: { filters: string[]; metric: Metric; end_period: string; smoothing: string }) =>
     getJson<ReliabilityReport>(`/labs/category-views/${id}/reliability`, { ...p, filters: JSON.stringify(p.filters) }),
   createBoostLead: async (id: string, body: { filters: string[]; end_period: string; smoothing: string; note?: string; requested_via?: "dashboard" | "chat" }) => {
-    const res = await fetch(`/v2/labs/category-views/${id}/boost-leads`, {
+    const res = await fetch(`${API_BASE}/v2/labs/category-views/${id}/boost-leads`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ requested_via: "dashboard", ...body }),
     });
-    const json = await res.json();
-    if (!res.ok) throw new ApiRequestError(res.status, json);
-    return json as BoostLead;
+    return readJson<BoostLead>(res);
   },
 };
 
@@ -161,11 +172,9 @@ export interface ChatReply { reply: string; tool_calls: { name: string; title: s
 
 export const chatApi = {
   send: async (id: string, messages: ChatTurn[]) => {
-    const res = await fetch(`/v2/labs/category-views/${id}/chat`, {
+    const res = await fetch(`${API_BASE}/v2/labs/category-views/${id}/chat`, {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages }),
     });
-    const json = await res.json();
-    if (!res.ok) throw new ApiRequestError(res.status, json);
-    return json as ChatReply;
+    return readJson<ChatReply>(res);
   },
 };

@@ -4,8 +4,9 @@ import { Hono } from "hono";
 import { logger } from "hono/logger";
 import { app } from "./app.ts";
 
-// API_PORT (not PORT): dev tools often set PORT for the web server, which would collide.
-const port = Number(process.env.API_PORT ?? 8787);
+// API_PORT wins over PORT: dev tools often set PORT for the web server, which would collide.
+// Hosts (Render, Fly, …) set PORT.
+const port = Number(process.env.API_PORT ?? process.env.PORT ?? 8787);
 
 // One log line per request with status and duration (see docs/API.md, "Watching it run").
 // Wrapped here rather than in app.ts so tests that call `app` directly stay quiet.
