@@ -17,6 +17,12 @@ describe("hosting", () => {
     delete process.env.BOOSTS_PER_VISITOR_PER_HOUR;
   });
 
+  it("points to the docs from the root instead of 404", async () => {
+    const res = await app.request("/");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ start_here: "/v2/category-views", health: "/healthz" });
+  });
+
   it("answers the health check", async () => {
     const res = await app.request("/healthz");
     expect(await res.json()).toEqual({ ok: true });

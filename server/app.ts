@@ -109,6 +109,16 @@ app.use("/v2/*", async (c, next) => {
 // For the host's health check.
 app.get("/healthz", (c) => c.json({ ok: true }));
 
+// The API has no web page; the root says where things are instead of returning 404.
+app.get("/", (c) =>
+  c.json({
+    name: "Funnel Lab API",
+    docs: "https://github.com/RayRuiXiao/Funnel-Lab/blob/main/docs/API.md",
+    start_here: "/v2/category-views",
+    health: "/healthz",
+  }),
+);
+
 // Optional bearer auth, mirroring `Authorization: Bearer YOUR_API_KEY`. Off unless a key is configured.
 app.use("/v2/*", async (c, next) => {
   const key = process.env.FUNNEL_LAB_API_KEY;
