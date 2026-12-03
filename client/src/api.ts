@@ -104,7 +104,7 @@ export const api2 = {
     getAll<ConversionItem>(`/category-views/${id}/conversion`, { ...p, filters: arr(p.filters) }),
   statements: (id: string, p: { start_period: string; end_period: string; filters?: string[]; metric?: string }) =>
     getAll<StatementItem>(`/category-views/${id}/statements`, { ...p, filters: arr(p.filters) }),
-  profile: (id: string, p: { start_period: string; end_period: string; metric: Metric }) =>
+  profile: (id: string, p: { start_period: string; end_period: string; metric: Metric; brand_ids?: string }) =>
     getAll<ProfileItem>(`/category-views/${id}/profile`, p),
 };
 
