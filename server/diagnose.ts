@@ -12,7 +12,7 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import {
-  ACCOUNT_BRAND, BRANDS, DIMENSIONS, DIMENSION_NAMES, LATEST_WAVE, METRIC_LABEL, STATEMENTS, brandName, waveLabel,
+  ACCOUNT_BRAND, BRANDS, DIMENSIONS, WAVES, DIMENSION_NAMES, LATEST_WAVE, METRIC_LABEL, STATEMENTS, brandName, waveLabel,
   type BrandId, type Dimension, type Filters, type Indicator, type Metric,
 } from "../lib/domain.ts";
 import { minimumDetectableChange, type ChangeTest } from "../lib/stats.ts";
@@ -277,22 +277,59 @@ function parseConc(filters: string[]): Filters {
   return f;
 }
 
+const whole = (x: number) => `${Math.round(x * 100)}%`;
+/** "Jun–Aug 2026", or "Nov 2025–Jan 2026" across a year end. */
+const months = (w: { start: number; end: number }) => {
+  const [y1, y2] = [WAVES[w.start].slice(0, 4), WAVES[w.end].slice(0, 4)];
+  return y1 === y2 ? `${waveLabel(w.start, false)}–${waveLabel(w.end, false)} ${y2}` : `${waveLabel(w.start, false)} ${y1}–${waveLabel(w.end, false)} ${y2}`;
+};
+/** Lower-cases the first letter to continue a sentence, but never a brand name ("CeraVe …"). */
+const continueWith = (t: string) => (BRANDS.some((b) => t.startsWith(b.name)) ? t : t.charAt(0).toLowerCase() + t.slice(1));
+
+/** "Age:18 to 24 years", "Age:25 to 34 years", "Region:Auckland" → "18–34-year-olds in Auckland". */
+export function plainGroup(filters: string[]): string {
+  const by = (d: string) => filters.filter((f) => f.startsWith(`${d}:`)).map((f) => f.slice(d.length + 1));
+  const ages = by("Age").flatMap((a) => a.match(/\d+/g)?.map(Number) ?? []);
+  const plus = by("Age").some((a) => a.includes("+"));
+  const gender = by("Gender").map((g) => (g === "Female" ? "women" : g === "Male" ? "men" : g));
+  const who = ages.length
+    ? `${Math.min(...ages)}${plus ? "+" : `–${Math.max(...ages)}`}-year-old${gender.length === 1 ? ` ${gender[0]}` : "s"}`
+    : gender.length === 1 ? gender[0] : "people";
+  const where = by("Region");
+  const income = by("Household income");
+  return [who, where.length ? `in ${where.join(" or ")}` : "", income.length ? `earning ${income.join(" or ")}` : ""].filter(Boolean).join(" ");
+}
+
+/** The summary used when no model is configured or the call fails: plain language, computed facts only. */
 export function templateNarrative(r: Diagnosis): string {
-  const out = [`${r.headline.verdict} (${r.periods.previous_label} vs ${r.periods.current_label}; ${r.filters_label}.)`];
-  out.push(`The change is in ${r.funnel_stage.locus}.`);
-  if (r.concentration) out.push(`It's concentrated among ${r.concentration.label}: ${pct(r.concentration.previous)} → ${pct(r.concentration.current)} (${r.concentration.indicator.toLowerCase()} base).`);
-  const h = r.hypotheses[0];
-  if (h) out.push(`Most likely (${h.confidence} confidence): ${h.title}. ${h.evidence.slice(0, 2).join(" ")}`);
-  if (r.hypotheses[1]) out.push(`Also: ${r.hypotheses[1].title}.`);
-  out.push(`This shows association, not proof. Next step: ${h?.confirm_with[0] ?? "confirm with a follow-up question."}`);
+  const label = METRIC_LABEL[r.metric];
+  const name = brandName(r.brand_id);
+  const { from, to, diff, significant } = r.headline;
+  const when = `(${months(r.periods.previous)} vs ${months(r.periods.current)})`;
+  if (!significant) {
+    return `${name}'s ${label.toLowerCase()} went from ${whole(from)} to ${whole(to)} ${when}. That's within normal ups and downs, so there's no real change to explain yet. Next step: check again after the next survey.`;
+  }
+  const out = [`${name}'s ${label.toLowerCase()} ${diff < 0 ? "fell" : "rose"} ${Math.round(Math.abs(diff) * 100)} points, from ${whole(from)} to ${whole(to)} ${when}. That's a real change, not normal ups and downs.`];
+  if (r.metric !== "PROMPTED_AWARENESS") {
+    out.push(
+      r.funnel_stage.awareness.significant
+        ? `Awareness moved too, so part of it is how many people know ${name}.`
+        : `Awareness held steady, so it's about what people who know ${name} think of it, not how many know it.`,
+    );
+  }
+  const c = r.concentration;
+  if (c) out.push(`It's biggest among ${plainGroup(c.filters)}: ${whole(c.previous)} to ${whole(c.current)}${c.indicator === "DIRECTIONAL" ? " (an early signal)" : ""}.`);
+  const [h, h2] = r.hypotheses;
+  if (h) out.push(`Most likely reason: ${continueWith(h.title)}.${h2 ? ` Also: ${continueWith(h2.title)}.` : ""}`);
+  out.push(`Survey data shows a link, not proof. Next step: ${h?.confirm_with[0] ?? "confirm with a follow-up question."}`);
   return out.join(" ");
 }
 
 const NARRATOR =
-  "You are a senior brand analyst writing for a busy CMO in New Zealand. Write 4–6 plain-English sentences. " +
-  "Use ONLY facts and numbers present in the evidence JSON; never introduce causes, events or figures that aren't in it. " +
-  "Order: is the change real → where it's concentrated → the most likely explanation and its confidence → one next step. " +
-  "Say plainly that survey evidence shows association, not proof, and flag any DIRECTIONAL or INSUFFICIENT base.";
+  "You write for a busy marketing lead, not a statistician. In 3–4 short plain-English sentences, cover: whether the change is real, " +
+  "who it's concentrated among, the most likely reason, and one next step. Use ONLY facts in the evidence JSON; never add causes, events or figures. " +
+  "Whole-number percentages and points. Never mention p-values, sample sizes, bases, ranges or codes like RELIABLE/DIRECTIONAL. " +
+  "Call a directional result 'an early signal'. Don't say 'conversion' or 'reach': say fewer people who know the brand are considering it.  Say once that survey data shows a link, not proof. Months by name, not 'Aug 26'. Plain text, no markdown.";
 
 /** Optional: a model writes the summary, strictly from the computed evidence. Falls back to a template. */
 async function narrate(r: Diagnosis): Promise<Diagnosis["narrative"]> {
@@ -302,11 +339,13 @@ async function narrate(r: Diagnosis): Promise<Diagnosis["narrative"]> {
   try {
     if (llmProvider() === "openrouter") {
       const res = await openRouterComplete(
-        { messages: [{ role: "system", content: NARRATOR }, { role: "user", content: evidence }], max_tokens: 1200 },
-        45_000,
+        // Reasoning models (DeepSeek included) spend part of max_tokens thinking, so leave room.
+        { messages: [{ role: "system", content: NARRATOR }, { role: "user", content: evidence }], max_tokens: 4000 },
+        60_000,
       );
       const c = res.choices[0];
-      const text = c?.finish_reason === "content_filter" ? "" : c?.message.content?.trim();
+      if (c?.finish_reason === "length") console.error(`[narrate] ${res.model} hit max_tokens; using the template summary`);
+      const text = c?.finish_reason === "content_filter" || c?.finish_reason === "length" ? "" : c?.message.content?.trim();
       return text ? { text, source: "llm", model: res.model } : template;
     }
     const client = new Anthropic({ timeout: 45_000, maxRetries: 1 });
@@ -322,7 +361,8 @@ async function narrate(r: Diagnosis): Promise<Diagnosis["narrative"]> {
     if (response.stop_reason === "refusal") return template;
     const text = response.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n").trim();
     return text ? { text, source: "llm", model: response.model } : template;
-  } catch {
+  } catch (e) {
+    console.error(`[narrate] model call failed; using the template summary: ${e instanceof Error ? e.message : e}`);
     return template;
   }
 }

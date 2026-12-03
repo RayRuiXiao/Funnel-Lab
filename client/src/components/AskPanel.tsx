@@ -4,6 +4,7 @@ import { Check, Loader2, PanelRight, PictureInPicture2, Send, Sparkles, SquarePe
 import { useEffect, useRef, useState } from "react";
 import { ApiRequestError, chatApi, labs, type ChatReply, type ChatTurn, type PendingBoost } from "../api.ts";
 import { periodOf, toFilterStrings, useView } from "../state.ts";
+import { Markdown } from "./Markdown.tsx";
 
 interface Shown { role: "user" | "assistant"; content: string; reply?: ChatReply }
 
@@ -64,7 +65,7 @@ function Message({ m }: { m: Shown }) {
           ))}
         </div>
       )}
-      <div className="whitespace-pre-line rounded-2xl rounded-bl-sm bg-white px-3 py-2 text-sm">{m.content}</div>
+      <div className="rounded-2xl rounded-bl-sm bg-white px-3.5 py-2.5 text-sm"><Markdown text={m.content} /></div>
       {m.reply?.pending_boost && <BoostConfirm boost={m.reply.pending_boost} />}
     </div>
   );
