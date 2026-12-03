@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { api } from "./api.ts";
+import { API_BASE, api } from "./api.ts";
 import { AskPanel, type AskMode } from "./components/AskPanel.tsx";
 import { FilterBar } from "./components/FilterBar.tsx";
 import { Navbar } from "./components/Navbar.tsx";
@@ -92,7 +92,12 @@ export function App() {
         {apiError && (
           <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl bg-red-100 px-4 py-3 text-sm text-red-ok">
             <span className="flex-1">
-              Couldn't load data: {apiError}. Check the API is running (<code>npm run dev</code>).
+              Couldn't load data: {apiError}.{" "}
+              {API_BASE ? (
+                "The API sleeps when nobody has used it for a while and takes up to a minute to wake. Retry shortly."
+              ) : (
+                <>Check the API is running (<code>npm run dev</code>).</>
+              )}
             </span>
             <button onClick={() => window.dispatchEvent(new Event(RETRY))} className="rounded-full bg-white px-3 py-1 font-semibold">
               Retry
