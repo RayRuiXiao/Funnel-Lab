@@ -1,91 +1,176 @@
-import { CATEGORY_VIEW, METRICS, METRIC_LABEL, brandName } from "../../../lib/domain.ts";
-import { api, pct } from "../api.ts";
+// Funnel → Overview, laid out like Tracksuit's: the brand's funnel on the left (each stage expands
+// to compare every brand, with hide/show and "How is this asked?"), and the category card on the
+// right (penetration ring, what it means, the screener question, a link to the profile).
+import { ChevronRight, Info } from "lucide-react";
+import { useState } from "react";
+import { BRANDS, CATEGORY_QUESTION, CATEGORY_VIEW, METRICS, METRIC_ABOUT, METRIC_LABEL, brandName, type Metric } from "../../../lib/domain.ts";
+import { api, pct, type FunnelItem } from "../api.ts";
 import { IndicatorBadge } from "../components/IndicatorBadge.tsx";
 import { periodOf, toFilterStrings, useView } from "../state.ts";
 import { useAsync } from "../useAsync.ts";
 
-const fmtPeople = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : `${Math.round(n / 1e3)}k`);
+const people = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : `${Math.round(n / 1e3)}k`);
 
-function Donut({ value }: { value: number }) {
-  const r = 52;
+function Disclosure({ label, children }: { label: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex items-center gap-1.5 text-left text-sm">
+        <ChevronRight className={`size-4 shrink-0 transition ${open ? "rotate-90" : ""}`} aria-hidden />
+        {label}
+      </button>
+      {open && <div className="mt-2 pl-5 text-left text-sm text-ink-soft">{children}</div>}
+    </div>
+  );
+}
+
+function Ring({ value }: { value: number }) {
+  const r = 54;
   const c = 2 * Math.PI * r;
   return (
     <svg viewBox="0 0 140 140" className="size-40" role="img" aria-label={`Category penetration ${pct(value)}`}>
-      <circle cx="70" cy="70" r={r} fill="none" stroke="#bfe5c8" strokeWidth="18" />
-      <circle
-        cx="70" cy="70" r={r} fill="none" stroke="#2f6b45" strokeWidth="18" strokeLinecap="round"
-        strokeDasharray={`${c * value} ${c}`} transform="rotate(-90 70 70)"
-      />
-      <circle cx="70" cy="70" r="38" fill="#5fae78" />
-      <text x="70" y="70" textAnchor="middle" className="fill-white text-[20px] font-bold">{pct(value)}</text>
-      <text x="70" y="86" textAnchor="middle" className="fill-white text-[8px]">Category</text>
-      <text x="70" y="96" textAnchor="middle" className="fill-white text-[8px]">penetration</text>
+      <circle cx="70" cy="70" r={r} fill="none" stroke="#cfe9d6" strokeWidth="16" />
+      <circle cx="70" cy="70" r={r} fill="none" stroke="#2f6b45" strokeWidth="16" strokeDasharray={`${c * value} ${c}`} transform="rotate(-90 70 70)" />
+      <text x="70" y="78" textAnchor="middle" className="fill-[#2f6b45] text-[26px] font-semibold">{pct(value)}</text>
     </svg>
+  );
+}
+
+/** One stage of the brand's funnel; expands to every brand on that metric. */
+function Stage({ metric, rows, accountId, hidden, onToggle }: {
+  metric: Metric; rows: FunnelItem[]; accountId: string; hidden: string[]; onToggle: (id: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const mine = rows.find((r) => r.brand_id === accountId);
+  const rivals = rows.filter((r) => r.brand_id !== accountId);
+  const avg = rivals.length ? rivals.reduce((s, r) => s + r.value.percent, 0) / rivals.length : null;
+  const shown = rows.filter((r) => r.brand_id === accountId || !hidden.includes(r.brand_id)).sort((a, b) => Number(b.brand_id === accountId) - Number(a.brand_id === accountId) || b.value.percent - a.value.percent);
+  const ch = mine?.change;
+
+  const bar = (v: number, tone: "mine" | "rival" | "avg", label?: string) => (
+    <div className="relative h-8 rounded-full bg-white/80">
+      <div
+        className={`flex h-8 items-center rounded-full px-3 text-xs font-semibold transition-[width] duration-500 ${
+          tone === "mine" ? "bg-lavender-500 text-white" : tone === "avg" ? "bg-lavender-300 text-white" : "bg-[#4f3f8a] text-white"
+        }`}
+        style={{ width: `${Math.max(v * 100, 8)}%` }}
+        title={label}
+      >
+        {pct(v)}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className={`rounded-2xl ${open ? "bg-white/50 p-3 -mx-3" : ""}`}>
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="mb-1.5 flex flex-wrap items-center gap-2 text-left text-sm">
+        <ChevronRight className={`size-4 transition ${open ? "rotate-90" : ""}`} aria-hidden />
+        <span className="font-medium">{METRIC_LABEL[metric]}</span>
+        {mine && <IndicatorBadge indicator={mine.sample.indicator} />}
+        {ch?.is_significant && (
+          <span className={`text-xs font-semibold ${ch.diff > 0 ? "text-mint-600" : "text-red-ok"}`} title="Statistically significant change vs the previous period">
+            {ch.diff > 0 ? "▲" : "▼"} {Math.round(Math.abs(ch.diff) * 100)} pts
+          </span>
+        )}
+      </button>
+
+      {!open ? (
+        mine ? bar(mine.value.percent, "mine") : <div className="h-8 rounded-full bg-white/60" />
+      ) : (
+        <div className="space-y-3 pl-6">
+          <p className="text-sm text-ink-soft">
+            The percentage of people in the <b className="text-ink">{CATEGORY_VIEW.category.name}</b> category {METRIC_ABOUT[metric].means}.
+          </p>
+          <div className="space-y-1.5">
+            {shown.map((r) => (
+              <div key={r.brand_id} className="grid grid-cols-[136px_1fr] items-center gap-3 text-sm">
+                <span className={`truncate ${r.brand_id === accountId ? "font-semibold" : ""}`}>{brandName(r.brand_id)}</span>
+                {bar(r.value.percent, r.brand_id === accountId ? "mine" : "rival", brandName(r.brand_id))}
+              </div>
+            ))}
+            {avg !== null && (
+              <div className="grid grid-cols-[136px_1fr] items-center gap-3 text-sm">
+                <span className="truncate">Competitor average</span>
+                {bar(avg, "avg")}
+              </div>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {rivals.map((r) => {
+              const off = hidden.includes(r.brand_id);
+              return (
+                <button
+                  key={r.brand_id}
+                  type="button"
+                  onClick={() => onToggle(r.brand_id)}
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] ${off ? "bg-white/60 text-ink-soft line-through decoration-ink-soft/50" : "bg-white text-ink"}`}
+                  title={off ? "Show" : "Hide"}
+                >
+                  {brandName(r.brand_id)} <span className="text-ink-soft">{off ? "show" : "hide"}</span>
+                </button>
+              );
+            })}
+          </div>
+          <Disclosure label="How is this asked in the survey?">
+            <p className="italic">“{METRIC_ABOUT[metric].question}”</p>
+          </Disclosure>
+        </div>
+      )}
+    </div>
   );
 }
 
 export function FunnelOverview() {
   const { state } = useView();
-  const brand = CATEGORY_VIEW.account_brand_id;
+  const accountId = CATEGORY_VIEW.account_brand_id;
+  const [hidden, setHidden] = useState<string[]>([]);
   const funnel = useAsync(
-    () => api.funnel(state.viewId, { ...periodOf(state), smoothing: `${state.smoothing}mo`, filters: toFilterStrings(state.filters), brand_ids: [brand], minimum_indicator: "INSUFFICIENT" }),
+    () =>
+      api.funnel(state.viewId, {
+        ...periodOf(state), smoothing: `${state.smoothing}mo`, filters: toFilterStrings(state.filters),
+        brand_ids: BRANDS.map((b) => b.id), minimum_indicator: "INSUFFICIENT",
+      }),
     [state.viewId, state.endWave, state.smoothing, JSON.stringify(state.filters)],
   );
   const latest = funnel.data?.filter((i) => i.period === periodOf(state).end_period) ?? [];
+  const toggle = (id: string) => setHidden((h) => (h.includes(id) ? h.filter((x) => x !== id) : [...h, id]));
+  const inCategory = CATEGORY_VIEW.adults * CATEGORY_VIEW.penetration;
 
   return (
     <div className="grid gap-4 md:grid-cols-[1.6fr_1fr]">
-      <section className="rounded-2xl bg-lavender-100 p-6">
-        <h2 className="mb-5 text-lg font-semibold">{brandName(brand)}'s funnel</h2>
+      <section className="rounded-3xl bg-lavender-100 p-6">
+        <h2 className="mb-5 text-lg">{brandName(accountId)}'s funnel</h2>
         <div className="space-y-5">
-          {METRICS.map((m) => {
-            const pt = latest.find((i) => i.metric === m);
-            return (
-              <div key={m}>
-                <div className="mb-1.5 flex items-center gap-2 text-sm font-medium">
-                  {METRIC_LABEL[m]}
-                  {pt && <IndicatorBadge indicator={pt.sample.indicator} />}
-                  {pt?.change?.is_significant && (
-                    <span className={`text-xs font-semibold ${pt.change.diff > 0 ? "text-mint-600" : "text-red-ok"}`}>
-                      {pt.change.diff > 0 ? "▲" : "▼"} {Math.abs(pt.change.diff * 100).toFixed(1)} pts
-                    </span>
-                  )}
-                </div>
-                <div className="relative h-8 rounded-full bg-white/70">
-                  {pt && pt.sample.indicator !== "RELIABLE" && (
-                    <div
-                      className="absolute inset-y-0 rounded-full bg-lavender-300/50"
-                      style={{ left: `${pt.precision.ci[0] * 100}%`, width: `${(pt.precision.ci[1] - pt.precision.ci[0]) * 100}%` }}
-                      title="Plausible range (95%)"
-                    />
-                  )}
-                  <div
-                    className="relative flex h-8 items-center rounded-full bg-lavender-500 px-3 text-xs font-semibold text-white transition-[width] duration-500"
-                    style={{ width: `${Math.max((pt?.value.percent ?? 0) * 100, 7)}%` }}
-                  >
-                    {pt ? pct(pt.value.percent) : "…"}
-                  </div>
-                </div>
-                {pt && pt.sample.indicator !== "RELIABLE" && (
-                  <p className="mt-1 text-[11px] text-ink-soft">Realistically {pct(pt.precision.ci[0])}–{pct(pt.precision.ci[1])}</p>
-                )}
-              </div>
-            );
-          })}
+          {METRICS.map((m) => (
+            <Stage key={m} metric={m} rows={latest.filter((i) => i.metric === m)} accountId={accountId} hidden={hidden} onToggle={toggle} />
+          ))}
         </div>
-        <p className="mt-5 text-[11px] text-ink-soft">▲▼ only appear when the change vs the previous period is statistically significant.</p>
+        <p className="mt-5 text-[11px] text-ink-soft">▲▼ only appear when the change against the previous period is statistically significant. Click a stage to compare brands.</p>
       </section>
 
-      <section className="flex flex-col items-center rounded-2xl bg-mint-100 p-6 text-center">
-        <h2 className="self-start text-lg font-semibold">{CATEGORY_VIEW.category.name}</h2>
-        <p className="mb-4 self-start text-xs text-ink-soft">{CATEGORY_VIEW.geography.name} market</p>
-        <p className="text-xs">People in your category</p>
-        <p className="mb-3 rounded-full bg-[#2f6b45] px-4 py-1 text-xl font-bold text-white">
-          {fmtPeople(CATEGORY_VIEW.adults * CATEGORY_VIEW.penetration)}
+      <section className="flex flex-col rounded-3xl bg-mint-100 p-6 text-center">
+        <h2 className="text-lg">{CATEGORY_VIEW.category.name}</h2>
+        <p className="text-xs text-ink-soft">{CATEGORY_VIEW.geography.name}</p>
+        <hr className="my-4 border-[#bfe5c8]" />
+        <p className="flex items-center justify-center gap-1 text-sm">
+          Category penetration
+          <Info className="size-3.5 text-ink-soft" aria-label="The share of adults who buy in the category" />
         </p>
-        <Donut value={CATEGORY_VIEW.penetration} />
-        <p className="mt-3 text-xs">Total adults in {CATEGORY_VIEW.geography.name}</p>
-        <p className="rounded-full bg-mint-300 px-4 py-1 text-xl font-bold text-[#2f6b45]">{fmtPeople(CATEGORY_VIEW.adults)}</p>
+        <div className="my-2 flex justify-center"><Ring value={CATEGORY_VIEW.penetration} /></div>
+        <p className="text-sm">{pct(CATEGORY_VIEW.penetration)} of people we surveyed have bought in this category.</p>
+        <p className="mt-2 text-sm text-ink-soft">
+          That's about {people(inCategory)} adults out of {people(CATEGORY_VIEW.adults)} in {CATEGORY_VIEW.geography.name} who are active in the category.
+        </p>
+        <hr className="my-4 border-[#bfe5c8]" />
+        <Disclosure label="How is this asked in the survey?">
+          <p className="mb-1.5 italic">“{CATEGORY_QUESTION.question}”</p>
+          <ul className="list-disc space-y-0.5 pl-4">
+            {CATEGORY_QUESTION.options.map((o) => <li key={o}>{o}</li>)}
+          </ul>
+        </Disclosure>
+        <a href="#/category/profile" className="mt-5 rounded-full bg-lavender-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-lavender-500">
+          Explore category profile
+        </a>
       </section>
     </div>
   );

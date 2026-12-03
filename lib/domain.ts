@@ -41,6 +41,30 @@ export const METRIC_LABEL: Record<Metric, string> = {
   USAGE: "Usage",
   PREFERENCE: "Preference",
 };
+/** What each funnel metric measures, and how the (synthetic) survey asks it. */
+export const METRIC_ABOUT: Record<Metric, { means: string; question: string }> = {
+  PROMPTED_AWARENESS: {
+    means: "who are aware of the brand when prompted",
+    question: "Which of these skincare brands have you heard of? (Brand logos are shown.)",
+  },
+  CONSIDERATION: {
+    means: "who would consider buying the brand",
+    question: "Which of these brands would you consider next time you buy skincare?",
+  },
+  INVESTIGATION: {
+    means: "who have looked into the brand",
+    question: "Which of these brands have you looked into, for example by reading reviews, checking ingredients or asking a pharmacist?",
+  },
+  USAGE: { means: "who have bought the brand recently", question: "Which of these brands have you bought in the last 12 months?" },
+  PREFERENCE: { means: "who prefer the brand over all others", question: "Which one of these brands would you most prefer to buy?" },
+};
+
+/** The screener that decides who is in the category (the base for category penetration). */
+export const CATEGORY_QUESTION = {
+  question: "In the past 12 months, have you bought any dermocosmetic skincare, for example from a pharmacy?",
+  options: ["Yes (qualifies)", "No", "Not yet, but likely in the next 12 months (qualifies)"],
+};
+
 /** Consecutive conversion pairs, named like the v2 `conversion_metrics` field. */
 export const CONVERSION_METRICS = [
   "PROMPTED_AWARENESS-CONSIDERATION", "CONSIDERATION-INVESTIGATION", "INVESTIGATION-USAGE", "USAGE-PREFERENCE",

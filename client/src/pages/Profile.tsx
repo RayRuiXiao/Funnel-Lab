@@ -2,11 +2,12 @@
 // audience (aware / considering / …) is, by gender, age, region and income, side by side with a
 // comparison: the whole category (default), the competitor average, or any other brand.
 // Brands whose audience is too small to read are disabled, as in Tracksuit.
-import { ChevronDown, Copy } from "lucide-react";
+import { Copy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { BRANDS, CATEGORY_VIEW, DIMENSION_NAMES, METRICS, METRIC_LABEL, brandName, waveLabel, type Dimension, type Metric } from "../../../lib/domain.ts";
 import { api2, type ProfileItem } from "../api.ts";
-import { Dropdown } from "../components/FilterBar.tsx";
+import { FilterBar } from "../components/FilterBar.tsx";
+import { Dropdown, MenuItem, MenuLabel, MenuNote, TitleDropdown } from "../components/Menu.tsx";
 import { periodOf, useView } from "../state.ts";
 import { useAsync } from "../useAsync.ts";
 
@@ -53,22 +54,13 @@ function buildSeries(rows: ProfileItem[]): Series[] {
 function Options({ series, selected, onPick, close, exclude }: { series: Series[]; selected: string; onPick: (id: string) => void; close: () => void; exclude: string }) {
   return (
     <>
-      <p className="mb-1 rounded-lg bg-lavender-50 px-3 py-2 text-[11px] leading-snug text-ink-soft">
-        Brands are disabled when too few people are in their audience. Try a longer date range to include more data.
-      </p>
+      <MenuNote>Brands are disabled when too few people are in their audience. Try a longer rolling period to include more data.</MenuNote>
       {series.filter((s) => s.id !== exclude).map((s) => {
         const off = s.audience < MIN_AUDIENCE;
         return (
-          <button
-            key={s.id}
-            type="button"
-            disabled={off}
-            onClick={() => { onPick(s.id); close(); }}
-            title={off ? `Only ${s.audience} people: too few to profile` : undefined}
-            className={`block w-full rounded-lg px-3 py-2 text-left text-sm ${s.id === selected ? "bg-lavender-100 font-semibold" : "hover:bg-lavender-50"} ${off ? "cursor-not-allowed text-ink-soft/50 hover:bg-transparent" : ""}`}
-          >
+          <MenuItem key={s.id} selected={s.id === selected} disabled={off} onClick={() => { onPick(s.id); close(); }} title={off ? `Only ${s.audience} people: too few to profile` : undefined}>
             {s.name}
-          </button>
+          </MenuItem>
         );
       })}
     </>
@@ -211,37 +203,40 @@ export function Profile() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-baseline gap-x-2 text-2xl font-medium">
-        <span>Comparing category breakdowns for:</span>
-        <span className="relative inline-flex items-center text-lavender-500">
-          <select
-            value={focus}
-            onChange={(e) => setFocus(e.target.value as Dimension | "all")}
-            className="cursor-pointer appearance-none bg-transparent pr-7 focus:outline-none"
-            aria-label="Which breakdown"
-          >
-            <option value="all">All demographics</option>
-            {DIMENSION_NAMES.map((d) => <option key={d} value={d}>{d}</option>)}
-          </select>
-          <ChevronDown className="pointer-events-none absolute right-0 size-5" aria-hidden />
-        </span>
-      </div>
+      <h1 className="flex flex-wrap items-baseline gap-x-2 text-2xl font-medium">
+        Comparing category breakdowns for:
+        <TitleDropdown value={focus === "all" ? "All demographics" : focus}>
+          {(close) => (
+            <>
+              <MenuItem selected={focus === "all"} onClick={() => { setFocus("all"); close(); }}>All demographics</MenuItem>
+              <MenuLabel>Select demographic</MenuLabel>
+              {DIMENSION_NAMES.map((d) => (
+                <MenuItem key={d} selected={focus === d} onClick={() => { setFocus(d); close(); }}>{d}</MenuItem>
+              ))}
+            </>
+          )}
+        </TitleDropdown>
+      </h1>
 
-      <div className="flex flex-wrap gap-3">
-        <Dropdown label="Metric" value={METRIC_LABEL[metric]} width="w-56">
-          {(close) => METRICS.map((m) => (
-            <button key={m} type="button" onClick={() => { setMetric(m); close(); }} className={`block w-full rounded-lg px-3 py-2 text-left text-sm ${m === metric ? "bg-lavender-100 font-semibold" : "hover:bg-lavender-50"}`}>
-              {METRIC_LABEL[m]}
-            </button>
-          ))}
-        </Dropdown>
-        <Dropdown label="Brand" value={brand?.name ?? "…"} width="w-72">
-          {(close) => <Options series={brandSeries} selected={brand?.id ?? ""} onPick={setBrandId} close={close} exclude="" />}
-        </Dropdown>
-        <Dropdown label="Compare with" value={base?.name ?? "Category"} width="w-72">
-          {(close) => <Options series={series} selected={base?.id ?? CATEGORY} onPick={setBaseId} close={close} exclude={brand?.id ?? ""} />}
-        </Dropdown>
-      </div>
+      <FilterBar
+        showBrands={false}
+        showDemographics={false}
+        extra={
+          <>
+            <Dropdown label="Metric" value={METRIC_LABEL[metric]} width="w-56">
+              {(close) => METRICS.map((m) => (
+                <MenuItem key={m} selected={m === metric} onClick={() => { setMetric(m); close(); }}>{METRIC_LABEL[m]}</MenuItem>
+              ))}
+            </Dropdown>
+            <Dropdown label="Brand" value={brand?.name ?? "…"} width="w-72">
+              {(close) => <Options series={brandSeries} selected={brand?.id ?? ""} onPick={setBrandId} close={close} exclude="" />}
+            </Dropdown>
+            <Dropdown label="Compare with" value={base?.name ?? "Category"} width="w-72">
+              {(close) => <Options series={series} selected={base?.id ?? CATEGORY} onPick={setBaseId} close={close} exclude={brand?.id ?? ""} />}
+            </Dropdown>
+          </>
+        }
+      />
 
       <section className="rounded-3xl bg-lavender-100 p-4 sm:p-6">
         <p className="mb-5 text-lg">

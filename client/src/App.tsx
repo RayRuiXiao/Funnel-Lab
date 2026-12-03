@@ -5,7 +5,6 @@ import { FilterBar } from "./components/FilterBar.tsx";
 import { Navbar } from "./components/Navbar.tsx";
 import { ReliabilityMeter } from "./components/ReliabilityMeter.tsx";
 import { Conversion } from "./pages/Conversion.tsx";
-import { Diagnose } from "./pages/Diagnose.tsx";
 import { FunnelOverview } from "./pages/FunnelOverview.tsx";
 import { Profile } from "./pages/Profile.tsx";
 import { Statements } from "./pages/Statements.tsx";
@@ -13,15 +12,14 @@ import { Timeline } from "./pages/Timeline.tsx";
 import { ViewContext, initialState, type ViewState } from "./state.ts";
 import { API_ERROR, API_OK, RETRY, useAsync } from "./useAsync.ts";
 
-interface Route { path: string; section: string; tab: string; render: () => ReactNode; brandsFilter?: boolean; demographicsFilter?: boolean }
+// ownFilters: the page puts its own title above the filter row (Tracksuit's layout), so App doesn't render one.
+interface Route { path: string; section: string; tab: string; render: () => ReactNode; brandsFilter?: boolean; demographicsFilter?: boolean; ownFilters?: boolean }
 const ROUTES: Route[] = [
   { path: "funnel/overview", section: "Funnel", tab: "Overview", render: () => <FunnelOverview />, brandsFilter: false },
-  { path: "funnel/timeline", section: "Funnel", tab: "Timeline", render: () => <Timeline /> },
+  { path: "funnel/timeline", section: "Funnel", tab: "Timeline", render: () => <Timeline />, ownFilters: true },
   { path: "conversion", section: "Conversion", tab: "Overview", render: () => <Conversion /> },
-  { path: "statements", section: "Statements", tab: "Overview", render: () => <Statements /> },
-  { path: "category/profile", section: "Category", tab: "Profile", render: () => <Profile />, brandsFilter: false, demographicsFilter: false },
-  // Funnel Lab twist: root-cause diagnosis (not in Tracksuit's dashboard).
-  { path: "diagnose", section: "Why? ✦", tab: "Diagnose", render: () => <Diagnose />, brandsFilter: false },
+  { path: "statements", section: "Statements", tab: "Overview", render: () => <Statements />, ownFilters: true },
+  { path: "category/profile", section: "Category", tab: "Profile", render: () => <Profile />, ownFilters: true },
 ];
 
 function useHashRoute() {
@@ -106,11 +104,13 @@ export function App() {
         )}
         {ctx && (
           <>
-            <FilterBar
-              showBrands={route.brandsFilter !== false}
-              showDemographics={route.demographicsFilter !== false}
-              right={route.demographicsFilter !== false ? <ReliabilityMeter /> : undefined}
-            />
+            {!route.ownFilters && (
+              <FilterBar
+                showBrands={route.brandsFilter !== false}
+                showDemographics={route.demographicsFilter !== false}
+                right={route.demographicsFilter !== false ? <ReliabilityMeter /> : undefined}
+              />
+            )}
             {route.render()}
           </>
         )}

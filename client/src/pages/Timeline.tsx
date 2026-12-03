@@ -1,119 +1,196 @@
+// Funnel → Timeline, laid out like Tracksuit's: "Show trends for: <metric>" above the filters,
+// an "<Metric> over time" card, value pills at the start and end of each highlighted line with a
+// change badge (filled = statistically significant), and a legend you click to highlight brands.
 import { useMemo, useState } from "react";
-import { BRANDS, METRICS, METRIC_LABEL, WAVES, waveLabel, type Metric } from "../../../lib/domain.ts";
+import { BRANDS, CATEGORY_VIEW, METRICS, METRIC_LABEL, WAVES, waveLabel, type Metric } from "../../../lib/domain.ts";
 import { api, pct, type FunnelItem } from "../api.ts";
+import { FilterBar } from "../components/FilterBar.tsx";
+import { MenuItem, MenuLabel, TitleDropdown } from "../components/Menu.tsx";
+import { ReliabilityMeter } from "../components/ReliabilityMeter.tsx";
 import { toFilterStrings, useView } from "../state.ts";
 import { useAsync } from "../useAsync.ts";
 
-const W = 760;
-const H = 340;
-const PAD = { l: 44, r: 70, t: 16, b: 34 };
+const W = 820;
+const H = 380;
+const PAD = { l: 92, r: 128, t: 18, b: 40 };
+const PILL_H = 20;
+const colorOf = (id: string) => BRANDS.find((b) => b.id === id)?.color ?? "#999";
 
-function LineChart({ items, waves, highlight }: { items: FunnelItem[]; waves: number[]; highlight: string }) {
+/** Spreads labels that would overlap (same y) so each stays readable, keeping their order. */
+function spread(ys: { id: string; y: number }[], gap = PILL_H + 4) {
+  const sorted = [...ys].sort((a, b) => a.y - b.y);
+  for (let i = 1; i < sorted.length; i++) sorted[i].y = Math.max(sorted[i].y, sorted[i - 1].y + gap);
+  return new Map(sorted.map((s) => [s.id, s.y]));
+}
+
+function ChangeBadge({ x, y, change }: { x: number; y: number; change: NonNullable<FunnelItem["change"]> }) {
+  const n = Math.round(Math.abs(change.diff) * 100);
+  const sig = change.is_significant;
+  const fill = !sig ? "white" : change.diff < 0 ? "#c8473d" : "#3f8f5b";
+  return (
+    <g transform={`translate(${x},${y})`}>
+      <rect x={0} y={-PILL_H / 2} width={44} height={PILL_H} rx={PILL_H / 2} fill="white" stroke={sig ? fill : "#cfc7de"} strokeDasharray={sig ? undefined : "3 2"} />
+      <circle cx={10} cy={0} r={6.5} fill={sig ? fill : "white"} stroke={sig ? fill : "#6b6185"} strokeWidth={sig ? 0 : 1} />
+      <path d={change.diff < 0 ? "M10,-3 L10,3 M7.5,0.5 L10,3 L12.5,0.5" : "M10,3 L10,-3 M7.5,-0.5 L10,-3 L12.5,-0.5"} stroke={sig ? "white" : "#6b6185"} strokeWidth={1.4} fill="none" strokeLinecap="round" strokeLinejoin="round" />
+      <text x={30} y={3.5} textAnchor="middle" className="fill-ink text-[10px] font-semibold">{n}%</text>
+    </g>
+  );
+}
+
+function LineChart({ items, waves, selected, smoothing }: { items: FunnelItem[]; waves: number[]; selected: string[]; smoothing: number }) {
   const [hover, setHover] = useState<number | null>(null);
   const byBrand = useMemo(() => {
     const m = new Map<string, FunnelItem[]>();
     for (const i of items) m.set(i.brand_id, [...(m.get(i.brand_id) ?? []), i]);
     return m;
   }, [items]);
-  const maxV = Math.min(1, Math.ceil((Math.max(0.1, ...items.map((i) => i.value.percent)) + 0.05) * 10) / 10);
   const x = (w: number) => PAD.l + ((w - waves[0]) / Math.max(1, waves.at(-1)! - waves[0])) * (W - PAD.l - PAD.r);
-  const y = (v: number) => PAD.t + (1 - v / maxV) * (H - PAD.t - PAD.b);
-  const ticks = Array.from({ length: Math.round(maxV * 10) + 1 }, (_, i) => i / 10);
+  const y = (v: number) => PAD.t + (1 - v) * (H - PAD.t - PAD.b);
+  const ticks = Array.from({ length: 11 }, (_, i) => i / 10);
+  const first = waves[0];
+  const last = waves.at(-1)!;
+  const sel = selected.filter((id) => byBrand.has(id));
+  const pointAt = (id: string, w: number) => byBrand.get(id)?.find((p) => WAVES.indexOf(p.period) === w);
+  const startY = spread(sel.map((id) => ({ id, y: y(pointAt(id, first)?.value.percent ?? 0) })));
+  const endY = spread(sel.map((id) => ({ id, y: y(pointAt(id, last)?.value.percent ?? 0) })));
 
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Metric over time by brand" onMouseLeave={() => setHover(null)}>
       {ticks.map((t) => (
         <g key={t}>
-          <line x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} stroke="#ece8f6" />
-          <text x={PAD.l - 8} y={y(t) + 3} textAnchor="end" className="fill-ink-soft text-[10px]">{Math.round(t * 100)}%</text>
+          <line x1={PAD.l - 28} x2={PAD.l - 24} y1={y(t)} y2={y(t)} stroke="#3b2f5c" />
+          <text x={PAD.l - 32} y={y(t) + 3} textAnchor="end" className="fill-ink-soft text-[10px]">{Math.round(t * 100)}%</text>
         </g>
       ))}
+      <line x1={PAD.l - 24} x2={PAD.l - 24} y1={y(1)} y2={y(0)} stroke="#3b2f5c" />
+      <line x1={PAD.l - 24} x2={W - PAD.r + 8} y1={y(0)} y2={y(0)} stroke="#3b2f5c" />
       {waves.map((w) => (
         <g key={w} onMouseEnter={() => setHover(w)}>
-          <rect x={x(w) - 20} y={PAD.t} width={40} height={H - PAD.t - PAD.b} fill="transparent" />
-          <text x={x(w)} y={H - 12} textAnchor="middle" className="fill-ink-soft text-[10px]">{waveLabel(w)}</text>
+          <rect x={x(w) - 22} y={PAD.t} width={44} height={H - PAD.t - PAD.b} fill="transparent" />
+          <line x1={x(w)} x2={x(w)} y1={y(0)} y2={y(0) + 4} stroke="#3b2f5c" />
+          <text x={x(w)} y={y(0) + 16} textAnchor="middle" className="fill-ink-soft text-[10px]">{waveLabel(w)}</text>
         </g>
       ))}
-      {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={PAD.t} y2={H - PAD.b} stroke="#b9aae6" strokeDasharray="3 3" />}
-      {[...byBrand].map(([brand, pts]) => {
-        const color = BRANDS.find((b) => b.id === brand)?.color ?? "#999";
-        const isHi = brand === highlight;
+      {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={PAD.t} y2={y(0)} stroke="#b9aae6" strokeDasharray="3 3" />}
+
+      {/* Unselected brands first (thin), selected on top (thicker, with dots). */}
+      {[...byBrand].sort(([a], [b]) => Number(sel.includes(a)) - Number(sel.includes(b))).map(([brand, pts]) => {
+        const on = sel.includes(brand);
+        const color = colorOf(brand);
         const d = pts.map((p, i) => `${i ? "L" : "M"}${x(WAVES.indexOf(p.period))},${y(p.value.percent)}`).join(" ");
         return (
-          <g key={brand} opacity={isHi ? 1 : 0.75}>
-            <path d={d} fill="none" stroke={color} strokeWidth={isHi ? 3 : 1.8} />
-            {isHi && pts.map((p) => <circle key={p.period} cx={x(WAVES.indexOf(p.period))} cy={y(p.value.percent)} r="3.5" fill={color} />)}
-            {hover !== null &&
-              pts.filter((p) => WAVES.indexOf(p.period) === hover).map((p) => (
-                <g key={p.period}>
-                  <circle cx={x(hover)} cy={y(p.value.percent)} r="4" fill="white" stroke={color} strokeWidth="2" />
-                  <text x={x(hover) + 7} y={y(p.value.percent) - 6} className="fill-ink text-[10px] font-semibold">{pct(p.value.percent)}</text>
-                </g>
-              ))}
+          <g key={brand} opacity={on ? 1 : 0.55}>
+            <path d={d} fill="none" stroke={color} strokeWidth={on ? 2.6 : 1.6} />
+            {on && pts.map((p) => <circle key={p.period} cx={x(WAVES.indexOf(p.period))} cy={y(p.value.percent)} r="3.5" fill={color} />)}
+            {hover !== null && pts.filter((p) => WAVES.indexOf(p.period) === hover).map((p) => (
+              <g key={p.period}>
+                <circle cx={x(hover)} cy={y(p.value.percent)} r="4" fill="white" stroke={color} strokeWidth="2" />
+                {on && <text x={x(hover) + 7} y={y(p.value.percent) - 7} className="fill-ink text-[10px] font-semibold">{pct(p.value.percent)}</text>}
+              </g>
+            ))}
           </g>
         );
       })}
-      <text x={(W - PAD.r + PAD.l) / 2} y={H} textAnchor="middle" className="fill-ink-soft text-[10px]">rolling average</text>
+
+      {/* Start and end pills for highlighted brands, with the change badge at the end. */}
+      {sel.map((id) => {
+        const a = pointAt(id, first);
+        const b = pointAt(id, last);
+        const color = colorOf(id);
+        return (
+          <g key={id}>
+            {a && (
+              <g transform={`translate(${x(first) - 14},${startY.get(id)})`}>
+                <rect x={-34} y={-PILL_H / 2} width={34} height={PILL_H} rx={PILL_H / 2} fill={color} />
+                <text x={-17} y={3.5} textAnchor="middle" className="fill-white text-[10px] font-semibold">{pct(a.value.percent)}</text>
+              </g>
+            )}
+            {b && (
+              <g transform={`translate(${x(last) + 10},${endY.get(id)})`}>
+                <rect x={0} y={-PILL_H / 2} width={34} height={PILL_H} rx={PILL_H / 2} fill={color} />
+                <text x={17} y={3.5} textAnchor="middle" className="fill-white text-[10px] font-semibold">{pct(b.value.percent)}</text>
+                {b.change && <ChangeBadge x={38} y={0} change={b.change} />}
+              </g>
+            )}
+          </g>
+        );
+      })}
+      <text x={(W - PAD.r + PAD.l) / 2} y={H - 2} textAnchor="middle" className="fill-ink-soft text-[11px] underline decoration-dotted">
+        {smoothing === 1 ? "Monthly" : `${smoothing}-month rolling average`}
+      </text>
     </svg>
   );
 }
 
 export function Timeline() {
   const { state } = useView();
-  const [metric, setMetric] = useState<Metric>("CONSIDERATION");
+  const [metric, setMetric] = useState<Metric>("PROMPTED_AWARENESS");
+  const [picked, setPicked] = useState<string[]>([CATEGORY_VIEW.account_brand_id]);
   const firstWave = Math.min(state.smoothing - 1, state.endWave);
   const series = useAsync(
     () =>
       api.funnel(state.viewId, {
         start_period: WAVES[firstWave], end_period: WAVES[state.endWave], smoothing: `${state.smoothing}mo`,
-        filters: toFilterStrings(state.filters), brand_ids: state.brands, metrics: [metric],
+        filters: toFilterStrings(state.filters), brand_ids: state.brands, metrics: [metric], minimum_indicator: "INSUFFICIENT",
       }),
     [state.viewId, state.endWave, state.smoothing, JSON.stringify(state.filters), state.brands.join(), metric],
   );
   const waves = Array.from({ length: state.endWave - firstWave + 1 }, (_, i) => firstWave + i);
   const latest = (series.data ?? []).filter((i) => i.period === WAVES[state.endWave]).sort((a, b) => b.value.percent - a.value.percent);
+  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const f = toFilterStrings(state.filters).map((s) => s.split(":")[1]);
+  const filteredBy = [`${waveLabel(Math.max(0, state.endWave - state.smoothing + 1))} — ${waveLabel(state.endWave)}`, f.length ? f.join(", ") : "All demographics", CATEGORY_VIEW.category.name, CATEGORY_VIEW.geography.name];
 
   return (
-    <section className="rounded-2xl bg-lavender-100 p-5">
-      <div className="mb-3 flex items-center gap-2">
-        <h2 className="text-lg font-semibold">Show trends for:</h2>
-        <select
-          value={metric}
-          onChange={(e) => setMetric(e.target.value as Metric)}
-          className="rounded-md bg-transparent text-lg font-semibold text-lavender-700 underline decoration-dotted"
-        >
-          {METRICS.map((m) => <option key={m} value={m}>{METRIC_LABEL[m]}</option>)}
-        </select>
-      </div>
-      <div className="grid gap-4 rounded-xl bg-white p-4 lg:grid-cols-[1fr_220px]">
-        <LineChart items={series.data ?? []} waves={waves} highlight="la-roche-posay" />
-        <ul className="space-y-1.5 text-sm">
-          {latest.map((i) => {
-            const color = BRANDS.find((b) => b.id === i.brand_id)?.color;
-            const ch = i.change;
-            return (
-              <li key={i.brand_id} className={`flex items-center gap-2 rounded-lg px-2 py-1 ${i.is_account_brand ? "bg-lavender-50 font-semibold" : ""}`}>
-                <span className="size-2.5 shrink-0 rounded-full" style={{ background: color }} />
-                <span className="w-9 tabular-nums">{pct(i.value.percent)}</span>
-                <span className="flex-1 truncate">{i.brand_name}</span>
-                {ch && (
-                  <span
-                    title={ch.is_significant ? `Significant change vs ${ch.vs_period} (p = ${ch.p_value.toPrecision(2)})` : "Not statistically significant"}
-                    className={`rounded-full px-1.5 text-[11px] tabular-nums ${
-                      !ch.is_significant ? "bg-gray-100 text-gray-500" : ch.diff > 0 ? "bg-mint-100 text-mint-600" : "bg-red-100 text-red-ok"
-                    }`}
-                  >
-                    {ch.diff > 0 ? "▲" : "▼"}{Math.abs(ch.diff * 100).toFixed(0)}
-                  </span>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      </div>
-      <p className="mt-2 text-[11px] text-ink-soft">
-        Change badges compare the latest period with the previous non-overlapping period. Coloured = statistically significant; grey = within normal variation.
-      </p>
-    </section>
+    <div className="space-y-5">
+      <h1 className="flex flex-wrap items-baseline gap-x-2 text-2xl font-medium">
+        Show trends for:
+        <TitleDropdown value={METRIC_LABEL[metric]}>
+          {(close) => (
+            <>
+              <MenuLabel>View for all brands</MenuLabel>
+              {METRICS.map((m) => (
+                <MenuItem key={m} selected={m === metric} onClick={() => { setMetric(m); close(); }}>{METRIC_LABEL[m]}</MenuItem>
+              ))}
+            </>
+          )}
+        </TitleDropdown>
+      </h1>
+      <FilterBar right={<ReliabilityMeter />} />
+
+      <section className="rounded-3xl bg-lavender-100 p-4 sm:p-6">
+        <h2 className="mb-4 text-lg">{METRIC_LABEL[metric]} over time</h2>
+        <div className="rounded-2xl bg-[#fbf9f5] p-4 sm:p-5">
+          <p className="mb-3 text-[11px] text-ink-soft">Filtered by: {filteredBy.join("  |  ")}</p>
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_230px]">
+            <LineChart items={series.data ?? []} waves={waves} selected={picked} smoothing={state.smoothing} />
+            <div>
+              <ul className="space-y-1.5">
+                {latest.map((i) => {
+                  const on = picked.includes(i.brand_id);
+                  return (
+                    <li key={i.brand_id}>
+                      <button
+                        type="button"
+                        onClick={() => toggle(i.brand_id)}
+                        aria-pressed={on}
+                        className={`flex w-full items-center gap-2 rounded-full px-3 py-1 text-left text-sm transition ${on ? "bg-lavender-100" : "bg-white hover:bg-lavender-50"}`}
+                      >
+                        <span className="size-3 shrink-0 rounded-full" style={{ background: colorOf(i.brand_id) }} />
+                        <span className="w-9 shrink-0 text-[13px] font-semibold tabular-nums">{pct(i.value.percent)}</span>
+                        <span className="min-w-0 flex-1 truncate">{i.brand_name}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="mt-3 px-1 text-[11px] leading-snug text-ink-soft">
+                Click a brand to show its values. Filled arrows mark a statistically significant change against the previous {state.smoothing} months.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
   );
 }
