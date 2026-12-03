@@ -98,7 +98,8 @@ function requireView(c: Context) {
 // ---------- routes ----------
 export const app = new Hono();
 
-// Cross-origin access for a hosted dashboard (e.g. GitHub Pages calling this API on another host).
+// Cross-origin access for other websites calling this API from a browser. The built-in dashboard
+// is served from the same address, so it doesn't need this.
 // ALLOWED_ORIGINS is a comma-separated list; unset means same-origin only (local dev uses a proxy).
 app.use("/v2/*", async (c, next) => {
   const allowed = (process.env.ALLOWED_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean);

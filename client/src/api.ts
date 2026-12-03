@@ -5,8 +5,9 @@
 import type { BrandId, Indicator, Metric, MetricPoint } from "../../lib/domain.ts";
 
 /**
- * Where the API lives. Empty in development (Vite proxies /v2 to the local API). For a hosted
- * build, VITE_API_URL is the API's origin, e.g. https://funnel-lab-api.onrender.com.
+ * Where the API lives. Empty means the same address as the page: Vite's proxy in development, and
+ * the API itself in production (it serves the built dashboard). Set VITE_API_URL only when the
+ * dashboard is hosted separately from the API.
  */
 export const API_BASE = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
 

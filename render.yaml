@@ -1,21 +1,20 @@
-# Render blueprint for the API (https://render.com/docs/blueprint-spec).
-# In Render: New → Blueprint → pick this repo. It asks for OPENROUTER_API_KEY (stored as a secret).
+# Render blueprint: one web service serves the dashboard and the API from the same address.
+# https://render.com/docs/blueprint-spec. In Render: New → Blueprint → pick this repo.
+# It asks for OPENROUTER_API_KEY, which is stored as a secret and never in the repo.
 services:
   - type: web
-    name: funnel-lab-api
+    name: funnel-lab
     runtime: node
     plan: free            # sleeps after ~15 min idle; the first request then takes up to a minute
     region: singapore     # Render's closest region to New Zealand
-    buildCommand: npm ci && npm run seed
+    buildCommand: npm ci && npm run build && npm run seed
     startCommand: npm start
     healthCheckPath: /healthz
     envVars:
       - key: NODE_VERSION
         value: "22"
-      - key: ALLOWED_ORIGINS
-        value: https://rayruixiao.github.io
       - key: OPENROUTER_API_KEY
-        sync: false       # entered in Render's dashboard, never stored in the repo
+        sync: false
       - key: FUNNEL_LAB_TOKEN_SECRET
         generateValue: true
       - key: MODEL_CALLS_PER_VISITOR_PER_HOUR

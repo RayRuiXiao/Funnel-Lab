@@ -93,7 +93,7 @@ export function App() {
           <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl bg-red-100 px-4 py-3 text-sm text-red-ok">
             <span className="flex-1">
               Couldn't load data: {apiError}.{" "}
-              {API_BASE ? (
+              {API_BASE || import.meta.env.PROD ? (
                 "The API sleeps when nobody has used it for a while and takes up to a minute to wake. Retry shortly."
               ) : (
                 <>Check the API is running (<code>npm run dev</code>).</>
