@@ -3,7 +3,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BRANDS, DIMENSIONS, DIMENSION_NAMES, WAVES, waveLabel, type BrandId, type Dimension } from "../../../lib/domain.ts";
 import { useView } from "../state.ts";
 
-function Dropdown({ label, value, children, width = "w-64" }: { label: string; value: string; children: ReactNode; width?: string }) {
+/** Labelled dropdown used across the dashboard. Children can take `close` to shut it after a pick. */
+export function Dropdown({ label, value, children, width = "w-64" }: { label: string; value: string; children: ReactNode | ((close: () => void) => ReactNode); width?: string }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -25,7 +26,7 @@ function Dropdown({ label, value, children, width = "w-64" }: { label: string; v
         </span>
         <ChevronDown className="size-4 text-ink-soft" aria-hidden />
       </button>
-      {open && <div className={`absolute z-20 mt-1 ${width} rounded-xl border border-lavender-100 bg-white p-2 shadow-lg`}>{children}</div>}
+      {open && <div className={`absolute z-20 mt-1 ${width} rounded-xl border border-lavender-100 bg-white p-2 shadow-lg`}>{typeof children === "function" ? children(() => setOpen(false)) : children}</div>}
     </div>
   );
 }

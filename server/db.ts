@@ -90,6 +90,9 @@ export function getDb(): DatabaseSync {
     mkdirSync(path.dirname(DB_PATH), { recursive: true });
     db = new DatabaseSync(DB_PATH);
     db.exec("PRAGMA journal_mode = WAL;");
+    // Wait up to 5 s for a write lock instead of failing at once with "database is locked"
+    // (parallel test files, or two visitors filing a boost at the same moment).
+    db.exec("PRAGMA busy_timeout = 5000;");
     db.exec(SCHEMA);
     const cols = db.prepare("PRAGMA table_info(brand_responses)").all() as { name: string }[];
     if (!cols.some((c) => c.name === "investigate")) {
