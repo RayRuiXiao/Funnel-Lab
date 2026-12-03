@@ -67,7 +67,10 @@ describe("diagnosis", () => {
     const { body } = await diagnosis();
     expect(body.plain).toMatchObject({ real: true, verdict: "Consideration fell 7 points, from 43% to 36%", group: "18–34-year-olds in Auckland: 44% → 33%" });
     expect(body.hypotheses[0].plain.title).toBe('Fewer people see La Roche-Posay as "good value for money"');
-    const all = JSON.stringify([body.plain, body.hypotheses.map((h: any) => h.plain), body.ruled_out]);
+    // Wording only: `change` holds raw numbers for the page to format.
+    const all = JSON.stringify([body.plain, body.hypotheses.map(({ plain: { change: _c, ...words } }: any) => words), body.ruled_out]);
+    expect(body.plain.headline).toBe('Fewer people are considering La Roche-Posay (43% → 36%), most likely because fewer people see it as "good value for money".');
+    expect(body.hypotheses[0].plain).toMatchObject({ short: 'Seen as less "good value for money"', action: 'Strengthen your "good value for money" message' });
     expect(all).not.toMatch(/p [<=]|pts|\bbase\b|RELIABLE|DIRECTIONAL|fictional|\d\.\d/);
   });
 

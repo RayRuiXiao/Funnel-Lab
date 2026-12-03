@@ -24,6 +24,7 @@ import {
 } from "./metrics.ts";
 
 const pts = (x: number) => `${x >= 0 ? "+" : "−"}${Math.abs(x * 100).toFixed(1)} pts`;
+const VERBING: Record<Metric, string> = { PROMPTED_AWARENESS: "know", CONSIDERATION: "are considering", INVESTIGATION: "are looking into", USAGE: "are using", PREFERENCE: "prefer" };
 const VERB: Record<Metric, string> = { PROMPTED_AWARENESS: "know", CONSIDERATION: "consider", INVESTIGATION: "look into", USAGE: "use", PREFERENCE: "prefer" };
 const points = (x: number) => `${Math.round(Math.abs(x) * 100)} points`;
 const fmtP = (p: number) => (p < 0.001 ? "p < 0.001" : `p = ${p.toPrecision(2)}`);
@@ -41,7 +42,13 @@ export interface Hypothesis {
   caveats: string[];
   confirm_with: string[];
   /** The same finding for marketers: whole numbers, month names, no statistics terms. */
-  plain: { title: string; points: string[]; next_step: string };
+  plain: {
+    title: string; points: string[]; next_step: string;
+    /** Card heading of a few words, the number behind it, and one supporting line. */
+    short?: string; change?: { label: string; from: number; to: number }; note?: string;
+    /** The next step split for display: what to do, and how to check it worked. */
+    action?: string; confirm?: string;
+  };
 }
 
 export interface Diagnosis {
@@ -63,7 +70,7 @@ export interface Diagnosis {
   hypotheses: Hypothesis[];
   narrative: { text: string; source: "llm" | "template"; model?: string };
   /** Headline facts for marketers (see Hypothesis.plain). */
-  plain: { verdict: string; real: boolean; period: string; stage: string | null; group: string | null };
+  plain: { headline: string; verdict: string; real: boolean; period: string; stage: string | null; group: string | null };
 }
 
 /** Among people aware of the brand: metric rate for those who agree with a statement minus those who don't. */
@@ -224,6 +231,13 @@ export async function diagnose(input: DiagnoseInput, opts: { narrate?: boolean }
         title: `${dir < 0 ? "Fewer" : "More"} people see ${name} as "${top.statement.replace(/^Is /, "").toLowerCase()}"`,
         points: plainPoints,
         next_step: `Strengthen the "${top.statement.replace(/^Is /, "").toLowerCase()}" message, and ask "Why wouldn't you ${VERB[metric]} ${name}?" in the next survey to confirm the reason.`,
+        short: `Seen as ${dir < 0 ? "less" : "more"} "${top.statement.replace(/^Is /, "").toLowerCase()}"`,
+        action: `Strengthen your "${top.statement.replace(/^Is /, "").toLowerCase()}" message`,
+        confirm: `Ask "Why wouldn't you ${VERB[metric]} ${name}?" in the next survey.`,
+        change: { label: `Say "${top.statement.replace(/^Is /, "").toLowerCase()}"`, from: top.previous, to: top.current },
+        note: own
+          ? `Started after: ${eventName(own.label)} (${monthName(waveLabel(own.wave))}).`
+          : matching.length ? `AI assistants now call ${name} "${matching[0]}".` : undefined,
       },
     });
   }
@@ -257,6 +271,11 @@ export async function diagnose(input: DiagnoseInput, opts: { narrate?: boolean }
         title: `${winner.brand_name} is winning the people ${name} is losing`,
         points: plainPoints,
         next_step: `Compare ${name} with ${winner.brand_name} on the Statements page to see where ${winner.brand_name} now beats you.`,
+        short: `${winner.brand_name} ${winner.test.diff > 0 ? "gained" : "lost"} them`,
+        action: `Find where ${winner.brand_name} now beats you`,
+        confirm: `Compare the two brands on the Statements page.`,
+        change: { label: `${winner.brand_name} ${label.toLowerCase()}`, from: winner.test.from, to: winner.test.to },
+        note: ev ? `${eventName(ev.label)} (${monthName(waveLabel(ev.wave))}).` : undefined,
       },
     });
   }
@@ -270,6 +289,10 @@ export async function diagnose(input: DiagnoseInput, opts: { narrate?: boolean }
         title: `${aw.test.diff < 0 ? "Fewer" : "More"} people have heard of ${name}`,
         points: [`Awareness ${aw.test.diff < 0 ? "fell" : "rose"} ${points(aw.test.diff)} over the same months.`],
         next_step: "Check media spend and share of voice for those months.",
+        short: `${aw.test.diff < 0 ? "Fewer" : "More"} people know ${name}`,
+        action: "Review media spend and share of voice",
+        confirm: "Compare those months with the months before.",
+        change: { label: "Awareness", from: aw.test.from, to: aw.test.to },
       },
     });
   }
@@ -306,6 +329,11 @@ export async function diagnose(input: DiagnoseInput, opts: { narrate?: boolean }
     segments, concentration, statement_drivers, competitors, ai_signal,
     events: evts.map((e) => ({ period: e.period, brand_name: e.brand_name, kind: e.kind, label: e.label })),
     plain: {
+      headline: !head.test.significant
+        ? `${label} hasn't really changed (${whole(head.previous.value.percent)} → ${whole(head.current.value.percent)}): nothing to act on yet.`
+        : `${head.test.diff < 0 ? "Fewer" : "More"} people ${VERBING[metric]} ${name} (${whole(head.previous.value.percent)} → ${whole(head.current.value.percent)})` +
+          // Second mention of the brand reads as "it": "…see it as 'good value for money'".
+          (hypotheses[0] ? `, most likely because ${continueWith(hypotheses[0].plain.title).replace(name, "it")}.` : "."),
       real: head.test.significant,
       verdict: head.test.significant
         ? `${label} ${head.test.diff < 0 ? "fell" : "rose"} ${points(head.test.diff)}, from ${whole(head.previous.value.percent)} to ${whole(head.current.value.percent)}`

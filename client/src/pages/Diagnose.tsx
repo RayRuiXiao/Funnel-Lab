@@ -1,13 +1,13 @@
 // "Why did this move?" — root-cause diagnosis (Funnel Lab twist #1).
 // Evidence renders instantly from the deterministic engine (narrate=false); the
 // model-written summary is fetched second and swapped in when it arrives.
-import { ArrowRight, Bot, CheckCircle2, ChevronRight, CircleSlash, Info, Lightbulb, Sparkles } from "lucide-react";
-import { useState } from "react";
+import { ArrowRight, Bot, CheckCircle2, ChevronRight, CircleSlash, Lightbulb, Sparkles } from "lucide-react";
+import { Fragment, useState } from "react";
 import { BRANDS, METRICS, METRIC_LABEL, WAVES, waveLabel, type Metric } from "../../../lib/domain.ts";
 import { diagnosisApi, pct, type AiPerceptionItem, type Diagnosis, type Hypothesis } from "../api.ts";
 import { IndicatorBadge } from "../components/IndicatorBadge.tsx";
 import { periodOf, toFilterStrings, useView } from "../state.ts";
-import { useAsync } from "../useAsync.ts";
+import { ASK, useAsync } from "../useAsync.ts";
 
 const pts = (x: number, dp = 1) => `${x >= 0 ? "+" : "−"}${Math.abs(x * 100).toFixed(dp)} pts`;
 const CONF: Record<Hypothesis["confidence"], string> = {
@@ -192,24 +192,46 @@ function Evidence({ d, viewId }: { d: Diagnosis; viewId: string }) {
   );
 }
 
-/** One plain finding: a title, up to three points and (optionally) its next step. */
-function PlainCard({ icon, eyebrow, title, points, tone = "white", children }: {
-  icon: React.ReactNode; eyebrow: string; title: string; points?: string[]; tone?: "white" | "lavender" | "mint"; children?: React.ReactNode;
-}) {
-  const bg = tone === "mint" ? "bg-mint-100" : tone === "lavender" ? "bg-lavender-50" : "bg-white";
+const askAi = (text: string) => window.dispatchEvent(new CustomEvent(ASK, { detail: text }));
+
+function Change({ from, to, size = "lg" }: { from: number; to: number; size?: "lg" | "md" }) {
+  const diff = Math.round((to - from) * 100);
   return (
-    <article className={`flex flex-col rounded-xl p-4 ${bg}`}>
-      <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-ink-soft">{icon}{eyebrow}</p>
-      <h3 className="font-semibold leading-snug">{title}</h3>
-      {points && points.length > 0 && (
-        <ul className="mt-2 space-y-1.5 text-sm text-ink">
-          {points.slice(0, 3).map((p) => <li key={p} className="flex gap-2"><span className="mt-2 size-1 shrink-0 rounded-full bg-lavender-500" />{p}</li>)}
-        </ul>
+    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+      <span className={`font-bold tabular-nums ${size === "lg" ? "text-3xl" : "text-2xl"}`}>
+        {pct(from)} <span className="font-normal text-ink-soft">→</span> {pct(to)}
+      </span>
+      {diff !== 0 && (
+        <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${diff < 0 ? "bg-red-100 text-red-ok" : "bg-mint-100 text-mint-600"}`}>
+          {diff < 0 ? "▼" : "▲"} {Math.abs(diff)} pts
+        </span>
       )}
-      {children}
+    </div>
+  );
+}
+
+/** One link in the story: step label, the number, a short caption and one supporting line. */
+function Step({ n, label, title, change, note, tone = "white" }: {
+  n: number; label: string; title: string; change?: { from: number; to: number }; note?: string; tone?: "white" | "mint";
+}) {
+  return (
+    <article className={`flex min-w-0 flex-col rounded-2xl p-4 ${tone === "mint" ? "bg-mint-100" : "bg-white"}`}>
+      <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-ink-soft">
+        <span className="mr-1.5 inline-flex size-5 items-center justify-center rounded-full bg-lavender-100 text-lavender-700">{n}</span>
+        {label}
+      </p>
+      {change && <Change from={change.from} to={change.to} size="md" />}
+      <h3 className={`font-semibold leading-snug ${change ? "mt-2" : "text-lg"}`}>{title}</h3>
+      {note && <p className="mt-1.5 text-sm text-ink-soft">{note}</p>}
     </article>
   );
 }
+
+const Arrow = () => (
+  <div className="hidden items-center justify-center text-lavender-500 lg:flex" aria-hidden>
+    <ArrowRight className="size-5" />
+  </div>
+);
 
 export function Diagnose() {
   const { state } = useView();
@@ -217,16 +239,17 @@ export function Diagnose() {
   const [brand, setBrand] = useState<string>(BRANDS[0].id);
   const params = { metric, brand_id: brand, end_period: periodOf(state).end_period, filters: toFilterStrings(state.filters) };
   const deps = [state.viewId, metric, brand, params.end_period, JSON.stringify(params.filters)];
+  // Facts only: the page's wording comes from the engine, so no model call is needed here.
   const facts = useAsync(() => diagnosisApi.diagnose(state.viewId, { ...params, narrate: false }), deps);
-  const story = useAsync(() => diagnosisApi.diagnose(state.viewId, { ...params, narrate: true }), deps);
   const d = facts.data;
-  const narrative = story.data?.narrative ?? d?.narrative;
-  const [top, ...others] = d?.hypotheses ?? [];
-  const down = (d?.headline.diff ?? 0) < 0;
+  const [top] = d?.hypotheses ?? [];
+  const causes = (d?.hypotheses ?? []).filter((h) => h.id !== "noise").slice(0, 2);
+  const brandLabel = BRANDS.find((b) => b.id === brand)?.name ?? "";
+  const question = `Why did ${brandLabel}'s ${METRIC_LABEL[metric].toLowerCase()} change, and what should we do about it?`;
 
   return (
     <div className="space-y-4">
-      <section className="rounded-2xl bg-lavender-100 p-5">
+      <section className="rounded-2xl bg-lavender-100 p-5 sm:p-6">
         <div className="mb-4 flex flex-wrap items-center gap-2 text-lg font-semibold">
           <Lightbulb className="size-5 text-lavender-700" aria-hidden />
           Why did
@@ -242,61 +265,57 @@ export function Diagnose() {
         {facts.error && <p className="text-red-ok">{facts.error.message}</p>}
         {!d && !facts.error && <p className="text-sm text-ink-soft">Running the numbers…</p>}
         {d && (
-          <div className="grid gap-5 rounded-xl bg-white p-5 md:grid-cols-[200px_1fr]">
-            <div>
-              <p className="text-xs text-ink-soft">{d.plain.period.split(" vs ").reverse().join(" → ")}</p>
-              <p className="mt-1 text-3xl font-bold tabular-nums">
-                {pct(d.headline.from)} <span className="text-ink-soft">→</span> {pct(d.headline.to)}
-              </p>
-              <span
-                className={`mt-2 inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                  !d.plain.real ? "bg-gray-100 text-gray-600" : down ? "bg-red-100 text-red-ok" : "bg-mint-100 text-mint-600"
-                }`}
-              >
-                {d.plain.real ? `${down ? "▼" : "▲"} ${Math.round(Math.abs(d.headline.diff) * 100)} points · a real change` : "Normal ups and downs"}
-              </span>
-              {d.filters.length > 0 && <p className="mt-2 text-xs text-ink-soft">{d.filters_label}</p>}
-            </div>
-            <div>
-              <p className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-lavender-700">
-                <Sparkles className="size-3.5" aria-hidden />
-                {story.loading ? "Writing a summary…" : "In plain words"}
-              </p>
-              <p className="leading-relaxed">{narrative?.text}</p>
-              <p className="mt-2 text-[11px] text-ink-soft">
-                {narrative?.source === "llm" ? `Written by ${narrative.model ?? "AI"} from the findings below only.` : "Written from the findings below."} Survey data shows a link, not proof.
+          <div className="flex flex-wrap items-end justify-between gap-4 rounded-2xl bg-white p-5">
+            <div className="min-w-0 max-w-3xl">
+              <p className="text-2xl font-semibold leading-snug">{d.plain.headline}</p>
+              <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-soft">
+                <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${d.plain.real ? "bg-red-100 text-red-ok" : "bg-gray-100 text-gray-600"}`}>
+                  {d.plain.real ? "A real change" : "Normal ups and downs"}
+                </span>
+                <span>{d.plain.period.split(" vs ").reverse().join(" → ")}</span>
+                {d.plain.group && <span>Biggest among {d.plain.group.split(":")[0]}</span>}
+                {d.filters.length > 0 && <span>{d.filters_label}</span>}
               </p>
             </div>
+            <button
+              type="button"
+              onClick={() => askAi(question)}
+              className="flex shrink-0 items-center gap-1.5 rounded-full bg-lavender-700 px-4 py-2 text-sm font-semibold text-white hover:bg-lavender-500"
+            >
+              <Sparkles className="size-4" aria-hidden /> Ask AI about this
+            </button>
           </div>
         )}
       </section>
 
       {d && top && (
         <>
-          <div className={`grid gap-4 ${d.plain.real ? "md:grid-cols-3" : "md:grid-cols-2"}`}>
-            <PlainCard
-              icon={<Info className="size-3.5" aria-hidden />}
-              eyebrow="What happened"
-              title={d.plain.real ? `${d.plain.verdict}.` : `${d.plain.verdict}. ${top.plain.title.split(": ")[0]}.`}
-              points={[d.plain.stage, d.plain.group && `Biggest drop: ${d.plain.group}`].filter((x): x is string => !!x)}
-            />
-            {d.plain.real && (
-              <PlainCard icon={<Lightbulb className="size-3.5" aria-hidden />} eyebrow="Why, most likely" title={top.plain.title} points={top.plain.points} tone="lavender" />
-            )}
-            <PlainCard icon={<ArrowRight className="size-3.5" aria-hidden />} eyebrow="What to do next" title={top.plain.next_step} tone="mint" />
-          </div>
-
-          {d.plain.real && (others.length > 0 || d.ruled_out.length > 0) && (
-            <div className="grid gap-4 md:grid-cols-2">
-              {others.map((h) => (
-                <PlainCard key={h.id} icon={<Lightbulb className="size-3.5" aria-hidden />} eyebrow="Also playing a part" title={h.plain.title} points={h.plain.points}>
-                  <p className="mt-3 text-sm"><span className="font-semibold">Next: </span>{h.plain.next_step}</p>
-                </PlainCard>
+          {d.plain.real ? (
+            <div className="grid gap-3 lg:grid-cols-[1fr_auto_1fr_auto_1fr_auto_1fr]">
+              <Step n={1} label="What changed" change={{ from: d.headline.from, to: d.headline.to }} title={METRIC_LABEL[d.metric]} note={d.plain.stage ?? undefined} />
+              {causes.map((h, i) => (
+                <Fragment key={h.id}>
+                  <Arrow />
+                  <Step n={i + 2} label={i === 0 ? "Why" : "Who gained"} change={h.plain.change} title={h.plain.short ?? h.plain.title} note={h.plain.note} />
+                </Fragment>
               ))}
-              {d.ruled_out.length > 0 && (
-                <PlainCard icon={<CircleSlash className="size-3.5" aria-hidden />} eyebrow="Checked and ruled out" title="These don't explain it" points={d.ruled_out} />
-              )}
+              <Arrow />
+              <Step n={causes.length + 2} label="Do this" title={top.plain.action ?? top.plain.next_step} note={top.plain.confirm && `To check it worked: ${top.plain.confirm}`} tone="mint" />
             </div>
+          ) : (
+            <div className="grid gap-3 md:grid-cols-2">
+              <Step n={1} label="What changed" change={{ from: d.headline.from, to: d.headline.to }} title={top.plain.title} />
+              <Step n={2} label="Do this" title={top.plain.next_step} tone="mint" />
+            </div>
+          )}
+
+          {d.plain.real && d.ruled_out.length > 0 && (
+            <p className="flex flex-wrap items-center gap-2 text-sm text-ink-soft">
+              <CircleSlash className="size-4" aria-hidden /> Checked, not the cause:
+              {d.ruled_out.map((r) => (
+                <span key={r} title={r} className="rounded-full bg-white px-2.5 py-0.5 text-ink">{r.split(":")[0]}</span>
+              ))}
+            </p>
           )}
 
           <details className="group rounded-xl bg-white/60 p-4">
@@ -305,13 +324,13 @@ export function Diagnose() {
               Show the evidence <span className="font-normal text-ink-soft">(the statistics behind this, for analysts)</span>
             </summary>
             <div className="mt-4 space-y-4">
-              <p className="text-sm">{d.headline.verdict} The change is in {d.funnel_stage.locus}.</p>
+              <p className="text-sm">{d.headline.verdict} The change is in {d.funnel_stage.locus}. Survey data shows a link, not proof.</p>
               <section className="space-y-3">
                 {d.hypotheses.map((h, i) => <HypothesisCard key={h.id} h={h} rank={i + 1} />)}
               </section>
               {d.plain.real && <Evidence d={d} viewId={state.viewId} />}
               <p className="text-[11px] text-ink-soft">
-                Compares the latest 3 months with the 3 months before (no overlap). Statistics pick the explanations; AI only writes the summary.
+                Compares the latest 3 months with the 3 months before (no overlap). Statistics pick the explanations.
               </p>
             </div>
           </details>

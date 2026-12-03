@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiRequestError, chatApi, labs, type ChatReply, type ChatTurn, type PendingBoost } from "../api.ts";
 import { periodOf, toFilterStrings, useView } from "../state.ts";
 import { Markdown } from "./Markdown.tsx";
+import { ASK } from "../useAsync.ts";
 
 interface Shown { role: "user" | "assistant"; content: string; reply?: ChatReply }
 
@@ -107,6 +108,16 @@ export function AskPanel({ mode, onMode }: { mode: AskMode; onMode: (m: AskMode)
       setBusy(false);
     }
   };
+
+  // Other pages can open the chat with a question (e.g. "Ask AI about this" on Why?).
+  useEffect(() => {
+    const onAsk = (e: Event) => {
+      if (mode === "closed") onMode("float");
+      void ask((e as CustomEvent<string>).detail);
+    };
+    window.addEventListener(ASK, onAsk);
+    return () => window.removeEventListener(ASK, onAsk);
+  });
 
   // Closed: just the launcher. The component stays mounted, so the conversation is kept.
   if (mode === "closed") {

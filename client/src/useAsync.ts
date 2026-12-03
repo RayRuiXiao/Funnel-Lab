@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 export const API_ERROR = "funnel-lab:api-error";
 export const API_OK = "funnel-lab:api-ok";
 export const RETRY = "funnel-lab:retry";
+/** Opens Ask AI and sends a question (detail: the question text). */
+export const ASK = "funnel-lab:ask";
 
 /** Minimal data hook: re-runs when deps change or on Retry, ignores stale responses. */
 export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
