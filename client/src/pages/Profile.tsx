@@ -3,7 +3,7 @@
 // comparison: the whole category (default), the competitor average, or any other brand.
 // Brands whose audience is too small to read are disabled, as in Tracksuit.
 import { ChevronDown, Copy } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BRANDS, CATEGORY_VIEW, DIMENSION_NAMES, METRICS, METRIC_LABEL, brandName, waveLabel, type Dimension, type Metric } from "../../../lib/domain.ts";
 import { api2, type ProfileItem } from "../api.ts";
 import { Dropdown } from "../components/FilterBar.tsx";
@@ -80,6 +80,64 @@ function copyChart(title: string, values: readonly string[], a: Series, b: Serie
   void navigator.clipboard?.writeText(rows.map((r) => r.join("\t")).join("\n"));
 }
 
+const GROUP_MIN = 68; // px per category group: two readable bars plus a label that doesn't collide
+const BAR_AREA = 176; // px: every bar grows up from the same baseline at the bottom of this area
+
+/** Width of an element, kept current as the layout changes (window resize, docking Ask AI…). */
+function useWidth<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    if (!ref.current) return;
+    const ro = new ResizeObserver(([e]) => setWidth(e.contentRect.width));
+    ro.observe(ref.current);
+    return () => ro.disconnect();
+  }, []);
+  return { ref, width };
+}
+
+/**
+ * Paired bars on one shared baseline. Each group is a two-row grid (bars, then label), so bars
+ * always line up at the bottom and labels always start on the same line, however many lines a
+ * label wraps to. Groups share the width while each gets at least GROUP_MIN; below that the
+ * chart scrolls sideways instead of squashing bars and labels into each other.
+ */
+function PairedBars({ dim, values, series, max }: { dim: Dimension; values: readonly string[]; series: [Series, Series]; max: number }) {
+  const { ref, width } = useWidth<HTMLDivElement>();
+  const fits = width === 0 || width / Math.max(1, values.length) >= GROUP_MIN;
+  const compact = width > 0 && width / Math.max(1, values.length) < 96;
+  const styles = [
+    { bg: "bg-mint-300", text: "text-[#2f6b45]" },
+    { bg: "bg-lavender-500", text: "text-white" },
+  ];
+  return (
+    <div ref={ref} className={`mt-4 ${fits ? "" : "overflow-x-auto pb-2 [scrollbar-width:thin]"}`}>
+      <div className="flex" style={fits ? undefined : { width: values.length * GROUP_MIN }}>
+        {values.map((v) => (
+          <div key={v} className="grid min-w-0 flex-1 px-1" style={{ gridTemplateRows: `${BAR_AREA}px auto` }}>
+            <div className="flex items-end justify-center gap-1">
+              {series.map((s, i) => {
+                const share = s.shares[`${dim}:${v}`] ?? 0;
+                return (
+                  <div
+                    key={s.id}
+                    className={`flex w-[44%] min-w-6 max-w-12 items-end justify-center rounded-xl pb-1.5 font-semibold tabular-nums ${compact ? "text-[10px]" : "text-[11px]"} ${styles[i].bg} ${styles[i].text}`}
+                    style={{ height: Math.max((share / max) * BAR_AREA, 26) }}
+                    title={`${s.name}: ${whole(share)} ${v}`}
+                  >
+                    {whole(share)}
+                  </div>
+                );
+              })}
+            </div>
+            <span className={`hyphens-auto break-words pt-2 text-center leading-tight text-ink-soft ${compact ? "text-[10px]" : "text-[11px]"}`}>{v}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function BreakdownCard({ dim, values, base, brand, className = "" }: { dim: Dimension; values: readonly string[]; base: Series; brand: Series; className?: string }) {
   const shares = values.flatMap((v) => [base.shares[`${dim}:${v}`] ?? 0, brand.shares[`${dim}:${v}`] ?? 0]);
   const max = Math.max(0.05, ...shares);
@@ -95,32 +153,7 @@ function BreakdownCard({ dim, values, base, brand, className = "" }: { dim: Dime
       >
         <Copy className="size-4" aria-hidden />
       </button>
-      {/* Narrow screens: each group keeps a readable width and the chart scrolls sideways. */}
-      <div className="mt-4 flex items-end justify-around gap-2 overflow-x-auto pb-1 [scrollbar-width:thin] sm:gap-3">
-        {values.map((v) => (
-          <div key={v} className="flex min-w-16 flex-1 flex-col items-center">
-            <div className="flex h-44 w-full items-end justify-center gap-1">
-              {[
-                { s: base, bg: "bg-mint-300", text: "text-[#2f6b45]" },
-                { s: brand, bg: "bg-lavender-500", text: "text-white" },
-              ].map(({ s, bg, text }) => {
-                const share = s.shares[`${dim}:${v}`] ?? 0;
-                return (
-                  <div
-                    key={s.id}
-                    className={`flex w-1/2 max-w-12 items-end justify-center rounded-xl pb-2 text-[11px] font-semibold tabular-nums ${bg} ${text}`}
-                    style={{ height: `${Math.max((share / max) * 100, 16)}%` }}
-                    title={`${s.name}: ${whole(share)} ${v}`}
-                  >
-                    {whole(share)}
-                  </div>
-                );
-              })}
-            </div>
-            <span className="mt-2 line-clamp-2 text-center text-[11px] leading-tight text-ink-soft">{v}</span>
-          </div>
-        ))}
-      </div>
+      <PairedBars dim={dim} values={values} series={[base, brand]} max={max} />
       <div className="mt-4 flex justify-center gap-5 text-xs">
         <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-mint-300" />{base.name}</span>
         <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-lavender-500" />{brand.name}</span>
