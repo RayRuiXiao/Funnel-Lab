@@ -93,10 +93,11 @@ describe("chat via OpenRouter", () => {
       choice({ content: null, tool_calls: [call("c1", "request_sample_boost", { filters: ["Region:Otago"] })] }, "tool_calls"),
       choice({ content: "Click confirm to send it." }),
     ]);
-    const before = (await (await app.request(`${VIEW}/boost-leads`)).json()).items.length;
     const { body } = await post("Boost Otago");
     expect(body.pending_boost).toMatchObject({ filters: ["Region:Otago"] });
-    expect((await (await app.request(`${VIEW}/boost-leads`)).json()).items.length).toBe(before);
+    // Other test files add leads in parallel, so check provenance rather than a count.
+    const leads = (await (await app.request(`${VIEW}/boost-leads`)).json()).items;
+    expect(leads.some((l: any) => l.requested_via === "chat")).toBe(false);
   });
 
   it("maps provider errors to the API's error envelope", async () => {
