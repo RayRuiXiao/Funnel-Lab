@@ -4,6 +4,16 @@
 
 **Scenario:** La Roche-Posay (a French brand) tracks its position in the *New Zealand dermocosmetic skincare market* against CeraVe, Cetaphil, Avène, Bioderma, Aveeno and Neutrogena.
 
+## Live
+Hosted on: https://funnel-lab.onrender.com/
+<img width="1511" height="858" alt="Screenshot 2026-12-03 at 1 30 41 PM" src="https://github.com/user-attachments/assets/c56a100a-07cc-4bca-a594-ac59bc0a91c7" />
+<img width="1512" height="862" alt="Screenshot 2026-12-03 at 1 31 13 PM" src="https://github.com/user-attachments/assets/45993b23-cf8a-471b-ab82-62c1f3d79be3" />
+<img width="1511" height="862" alt="Screenshot 2026-12-03 at 1 31 22 PM" src="https://github.com/user-attachments/assets/45c2f044-f322-4a96-8367-04b3c517efc2" />
+<img width="1512" height="862" alt="Screenshot 2026-12-03 at 1 31 29 PM" src="https://github.com/user-attachments/assets/6ecf29b1-fda0-4a20-af7a-8b5ec6086672" />
+
+
+
+
 ## What's here
 
 | Layer                                                   | What it does                                                                                                                                                                                                                                                                                                                                                          |
