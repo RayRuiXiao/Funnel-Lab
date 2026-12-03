@@ -55,7 +55,13 @@ describe("diagnosis", () => {
   it("keeps the narrative to computed facts and says association is not proof", async () => {
     const { body } = await diagnosis();
     expect(body.narrative.source).toBe("template");
-    expect(body.narrative.text).toMatch(/association, not proof/);
+    expect(body.narrative.text).toMatch(/a link, not proof/);
+    // Written for marketers: whole numbers, no statistics jargon.
+    expect(body.narrative.text).toMatch(/fell 7 points, from 43% to 36%/);
+    expect(body.narrative.text).toMatch(/18–34-year-olds in Auckland/);
+    expect(body.narrative.text).toMatch(/Jun–Aug 2026 vs Sept–Nov 2026/);
+    expect(body.narrative.text).toMatch(/Also: CeraVe /);
+    expect(body.narrative.text).not.toMatch(/p [<=]|pts|base|RELIABLE|DIRECTIONAL|\d\.\d/);
     expect(body.notice).toMatch(/Synthetic/i);
   });
 
