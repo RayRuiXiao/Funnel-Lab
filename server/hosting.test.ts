@@ -5,7 +5,7 @@ import { app } from "./app.ts";
 import { resetLimits } from "./limits.ts";
 
 const VIEW = "/v2/labs/category-views/cv_dermo_skincare_nz";
-const PAGES = "https://rayruixiao.github.io";
+const OTHER_SITE = "https://example-dashboard.github.io";
 const from = (ip: string, init: RequestInit = {}) => ({ ...init, headers: { "x-forwarded-for": `${ip}, 10.0.0.1`, "content-type": "application/json", ...(init.headers ?? {}) } });
 
 describe("hosting", () => {
@@ -23,17 +23,17 @@ describe("hosting", () => {
   });
 
   it("allows CORS only for configured origins", async () => {
-    process.env.ALLOWED_ORIGINS = `${PAGES}, http://localhost:4173`;
-    const ok = await app.request("/v2/category-views", { headers: { origin: PAGES } });
-    expect(ok.headers.get("access-control-allow-origin")).toBe(PAGES);
-    const preflight = await app.request(`${VIEW}/chat`, { method: "OPTIONS", headers: { origin: PAGES, "access-control-request-method": "POST" } });
+    process.env.ALLOWED_ORIGINS = `${OTHER_SITE}, http://localhost:4173`;
+    const ok = await app.request("/v2/category-views", { headers: { origin: OTHER_SITE } });
+    expect(ok.headers.get("access-control-allow-origin")).toBe(OTHER_SITE);
+    const preflight = await app.request(`${VIEW}/chat`, { method: "OPTIONS", headers: { origin: OTHER_SITE, "access-control-request-method": "POST" } });
     expect(preflight.status).toBe(204);
     const other = await app.request("/v2/category-views", { headers: { origin: "https://evil.example" } });
     expect(other.headers.get("access-control-allow-origin")).toBeNull();
   });
 
   it("sends no CORS headers when no origins are configured", async () => {
-    const res = await app.request("/v2/category-views", { headers: { origin: PAGES } });
+    const res = await app.request("/v2/category-views", { headers: { origin: OTHER_SITE } });
     expect(res.headers.get("access-control-allow-origin")).toBeNull();
   });
 

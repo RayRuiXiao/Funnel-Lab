@@ -78,4 +78,4 @@ Then ask things like *"Why did La Roche-Posay's consideration drop?"* or *"Can I
 - Research and sources: [`docs/RESEARCH.md`](docs/RESEARCH.md).
 - Architecture, trade-offs and how it would scale: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 - API reference (every endpoint, parameter and error): [`docs/API.md`](docs/API.md).
-- Hosting (GitHub Pages + Render): [`docs/DEPLOY.md`](docs/DEPLOY.md).
+- Hosting (one Render service): [`docs/DEPLOY.md`](docs/DEPLOY.md).

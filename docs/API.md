@@ -244,7 +244,7 @@ Put these in `.env` (copy [`.env.example`](../.env.example)). It's gitignored, a
 | `FUNNEL_LAB_DISABLE_LLM` | unset | `1` turns the assistant off (chat returns `503 llm_disabled`). |
 | `FUNNEL_LAB_API_KEY` | unset | Requires a bearer token on every `/v2/*` request. |
 | `FUNNEL_LAB_TOKEN_SECRET` | dev value | Signs `next_token`. Set your own anywhere that isn't your machine. |
-| `ALLOWED_ORIGINS` | unset | Comma-separated origins allowed to call the API from a browser (CORS), e.g. `https://rayruixiao.github.io`. Unset allows same-origin only. |
+| `ALLOWED_ORIGINS` | unset | Comma-separated origins of *other* websites allowed to call the API from a browser (CORS). The built-in dashboard is served from the same address and doesn't need it. |
 | `MODEL_CALLS_PER_VISITOR_PER_HOUR` | `30` | Assistant answers and written summaries per visitor (by IP). Over it, chat returns `429` and diagnosis uses the template summary. |
 | `MODEL_CALLS_PER_DAY` | `300` | The same, for the whole server. |
 | `BOOSTS_PER_VISITOR_PER_HOUR` | `10` | Boost requests per visitor. |
