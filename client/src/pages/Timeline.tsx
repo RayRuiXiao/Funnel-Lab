@@ -162,7 +162,7 @@ function RangeTooltip({ points, wave, left }: { points: FunnelItem[]; wave: numb
           <tr className="text-[10px] text-ink-soft">
             <th className="pb-1.5 pr-4 text-left text-xs font-semibold text-ink">{waveLabel(wave)}</th>
             <th />
-            <th className="pb-1.5 pl-3 text-right font-normal">95% range</th>
+            <th className="pb-1.5 pl-3 text-right font-normal">Likely range</th>
           </tr>
         </thead>
         <tbody>
