@@ -52,7 +52,7 @@ cp .env.example .env   # then fill in OPENROUTER_API_KEY (or ANTHROPIC_API_KEY) 
 
 | Provider                                  | Key                  | Model                                                                                                                                                                            |
 | ----------------------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **OpenRouter** (used when its key is set) | `OPENROUTER_API_KEY` | `deepseek/deepseek-v4.1-flash` by default, which is cheap and supports tool calling. Set `OPENROUTER_MODEL` to any id from [openrouter.ai/models](https://openrouter.ai/models). |
+| **OpenRouter** (used when its key is set) | `OPENROUTER_API_KEY` | `deepseek/deepseek-v4.1-flash-1017` by default, which is cheap and supports tool calling. Set `OPENROUTER_MODEL` to any id from [openrouter.ai/models](https://openrouter.ai/models). |
 | Anthropic                                 | `ANTHROPIC_API_KEY`  | `claude-opus-5-5`.                                                                                                                                                               |
 
 `LLM_PROVIDER=openrouter|anthropic` forces one when both keys are set. Without any key, the chat says what's missing and the diagnosis uses a template summary built from the same evidence.

@@ -244,7 +244,7 @@ Put these in `.env` (copy [`.env.example`](../.env.example)). It's gitignored, a
 | `API_PORT` / `PORT` | `8787` | API port. `API_PORT` wins; hosts set `PORT`. The dashboard's dev proxy follows `API_PORT`. |
 | `WEB_PORT` | `5173` | Dashboard port. |
 | `OPENROUTER_API_KEY` | none | Turns on the chat and the written diagnosis summaries, via OpenRouter. |
-| `OPENROUTER_MODEL` | `deepseek/deepseek-v4.1-flash` | Any OpenRouter model id that supports tool calling. |
+| `OPENROUTER_MODEL` | `deepseek/deepseek-v4.1-flash-1017` | Any OpenRouter model id that supports tool calling. |
 | `ANTHROPIC_API_KEY` | none | The same features via Anthropic directly (`claude-opus-5-5`). |
 | `LLM_PROVIDER` | automatic | `openrouter` or `anthropic`. Automatic picks OpenRouter when its key is set. |
 | `FUNNEL_LAB_DISABLE_LLM` | unset | `1` turns the assistant off (chat returns `503 llm_disabled`). |
