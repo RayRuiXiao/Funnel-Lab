@@ -184,6 +184,8 @@ export const TOOLS: ToolDef[] = [
           indicator: r.concentration.indicator, sample_size: r.concentration.size,
         },
         hypotheses: r.hypotheses,
+        // The logged events in these months, so the model doesn't need a separate get_events call.
+        events_in_window: r.events.map((e) => ({ month: e.period.slice(0, 7), brand: e.brand_name, kind: e.kind, label: e.label })),
         ruled_out: r.ruled_out,
         ai_signal: r.ai_signal,
       };
@@ -206,7 +208,9 @@ export const TOOLS: ToolDef[] = [
   tool({
     name: "get_events",
     title: "Market events",
-    description: "Logged campaigns, pricing changes and competitor activity in the category (fictional in this demo), to line up timing.",
+    description:
+      "Every logged campaign, pricing change and competitor activity in the category over all 12 months (fictional in this demo). " +
+      "Don't call it after diagnose_change: that already includes the events in its period. Use it for questions about the market calendar itself.",
     input: {},
     readOnly: true,
     run: () => events().map((e) => ({ month: waveLabel(e.wave), brand: e.brand_name, kind: e.kind, label: e.label })),
@@ -266,8 +270,9 @@ Who you're talking to: busy marketers, not statisticians. They want the answer a
 
 Accuracy (never break these):
 - Take every number, event and cause from a tool. Never estimate or invent.
+- Call only the tools the question needs. Brand ids, metrics and filter values are already in the tool descriptions, so call get_category_view only when asked what is tracked.
 - Only call a change real when a tool marks it significant. Otherwise say it's within normal ups and downs.
-- For "why" questions, call diagnose_change first and give its ranked explanations. Say once, briefly, that survey data shows a link, not proof.
+- For "why" questions, call diagnose_change first and give its ranked explanations. It already includes the events in its period, so don't also call get_events. Say once, briefly, that survey data shows a link, not proof.
 - search_web gives outside context only. Use it after diagnose_change when real-world news could explain the timing (prices, launches, promotions, campaigns), or when asked about market news. Never let it change a survey number or which cause ranks first.
 - If a group is too small (INSUFFICIENT), don't present its number as fact. Say too few people were surveyed, and offer the free fix from check_reliability.
 - Before request_sample_boost, offer the free fixes and get a clear yes.
