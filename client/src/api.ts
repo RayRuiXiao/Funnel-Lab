@@ -142,7 +142,9 @@ export const labs = {
 // ---------- "Ask" chat (/v2/labs) ----------
 export interface ChatTurn { role: "user" | "assistant"; content: string }
 export interface PendingBoost { filters: string[]; group: string; end_period: string; smoothing: string; note?: string; estimate: { extra_completes_per_month: [number, number]; months_until_readable: number; notes: string[] } }
-export interface ChatReply { reply: string; tool_calls: { name: string; title: string; input: unknown; ok: boolean }[]; pending_boost: PendingBoost | null; model: string }
+/** A dashboard view behind a chat answer: page, metric and filters (from the tools it used). */
+export interface DashboardView { page: string; label: string; metric?: string; filters: string[]; brand?: string }
+export interface ChatReply { reply: string; tool_calls: { name: string; title: string; input: unknown; ok: boolean }[]; pending_boost: PendingBoost | null; model: string; views: DashboardView[] }
 
 export const chatApi = {
   send: async (id: string, messages: ChatTurn[]) => {

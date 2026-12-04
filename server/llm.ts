@@ -30,16 +30,20 @@ export type OrMessage =
   | { role: "assistant"; content: string | null; tool_calls?: OrToolCall[] }
   | { role: "tool"; tool_call_id: string; content: string };
 export interface OrTool { type: "function"; function: { name: string; description: string; parameters: object } }
+interface OrAnnotation { type: string; url_citation?: { url: string; title?: string } }
 interface OrResponse {
   model: string;
-  choices: { finish_reason: string | null; message: { content: string | null; tool_calls?: OrToolCall[] } }[];
+  choices: { finish_reason: string | null; message: { content: string | null; tool_calls?: OrToolCall[]; annotations?: OrAnnotation[] } }[];
 }
 
 /** Injectable for tests (scripted responses, no network). */
 let orFetch: typeof fetch = (...a) => fetch(...a);
 export const setOpenRouterFetch = (f: typeof fetch) => (orFetch = f);
 
-export async function openRouterComplete(body: { messages: OrMessage[]; tools?: OrTool[]; max_tokens: number }, timeoutMs = 90_000): Promise<OrResponse> {
+export async function openRouterComplete(
+  body: { messages: OrMessage[]; tools?: OrTool[]; max_tokens: number; plugins?: object[] },
+  timeoutMs = 90_000,
+): Promise<OrResponse> {
   const key = process.env.OPENROUTER_API_KEY;
   if (!key) throw new ApiError(503, "llm_not_configured", "The assistant needs a model key: set OPENROUTER_API_KEY (or ANTHROPIC_API_KEY) in .env and restart the API.");
   let res: Response;
@@ -97,4 +101,38 @@ export async function openRouterToolLoop(opts: {
     }
   }
   return { text: "", model, refused: false };
+}
+
+// ---------- Web search (OpenRouter's web plugin) ----------
+export interface WebResult { summary: string; sources: { title: string; url: string }[] }
+
+/**
+ * One web search: a short factual summary with its sources. Uses OpenRouter's web plugin on the
+ * configured model (about 1 US cent a search with DeepSeek). The caller decides how results may be
+ * used; in this app they are outside context only and never change a survey number.
+ */
+export async function openRouterWebSearch(query: string): Promise<WebResult> {
+  const res = await openRouterComplete(
+    {
+      messages: [
+        {
+          role: "system",
+          content:
+            "You research recent real-world news for a brand marketer. Reply with up to 4 short factual bullet points, newest first, " +
+            "each with its month and year if known and a markdown link to its source. Only state what the sources say. " +
+            "If nothing relevant is found, reply exactly: No relevant results.",
+        },
+        { role: "user", content: query },
+      ],
+      max_tokens: 2000,
+      plugins: [{ id: "web", max_results: 4 }],
+    },
+    60_000,
+  );
+  const msg = res.choices[0]?.message;
+  const seen = new Set<string>();
+  const sources = (msg?.annotations ?? [])
+    .flatMap((a) => (a.type === "url_citation" && a.url_citation?.url ? [{ title: a.url_citation.title || a.url_citation.url, url: a.url_citation.url }] : []))
+    .filter((x) => !seen.has(x.url) && seen.add(x.url));
+  return { summary: msg?.content?.trim() || "No relevant results.", sources };
 }

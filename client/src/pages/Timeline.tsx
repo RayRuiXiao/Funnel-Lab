@@ -1,14 +1,14 @@
 // Funnel → Timeline, laid out like Tracksuit's: "Show trends for: <metric>" above the filters,
 // an "<Metric> over time" card, value pills at the start and end of each highlighted line with a
 // change badge (filled = statistically significant), and a legend you click to highlight brands.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { BRANDS, CATEGORY_VIEW, METRICS, METRIC_LABEL, WAVES, waveLabel, type Metric } from "../../../lib/domain.ts";
 import { api, pct, type FunnelItem } from "../api.ts";
 import { FilterBar } from "../components/FilterBar.tsx";
 import { MenuItem, MenuLabel, TitleDropdown } from "../components/Menu.tsx";
 import { ReliabilityMeter } from "../components/ReliabilityMeter.tsx";
-import { toFilterStrings, useView } from "../state.ts";
-import { useAsync } from "../useAsync.ts";
+import { toFilterStrings, useHashParam, useView, whyQuestion } from "../state.ts";
+import { askAi, useAsync } from "../useAsync.ts";
 
 const W = 820;
 const H = 380;
@@ -23,12 +23,19 @@ function spread(ys: { id: string; y: number }[], gap = PILL_H + 4) {
   return new Map(sorted.map((s) => [s.id, s.y]));
 }
 
-function ChangeBadge({ x, y, change }: { x: number; y: number; change: NonNullable<FunnelItem["change"]> }) {
+function ChangeBadge({ x, y, change, onExplain }: { x: number; y: number; change: NonNullable<FunnelItem["change"]>; onExplain?: () => void }) {
   const n = Math.round(Math.abs(change.diff) * 100);
   const sig = change.is_significant;
   const fill = !sig ? "white" : change.diff < 0 ? "#c8473d" : "#3f8f5b";
   return (
-    <g transform={`translate(${x},${y})`}>
+    <g
+      transform={`translate(${x},${y})`}
+      onClick={sig ? onExplain : undefined}
+      className={sig && onExplain ? "cursor-pointer" : undefined}
+      role={sig && onExplain ? "button" : undefined}
+      aria-label={sig && onExplain ? "Ask AI why this changed" : undefined}
+    >
+      {sig && onExplain && <title>Statistically significant. Click to ask AI why.</title>}
       <rect x={0} y={-PILL_H / 2} width={44} height={PILL_H} rx={PILL_H / 2} fill="white" stroke={sig ? fill : "#cfc7de"} strokeDasharray={sig ? undefined : "3 2"} />
       <circle cx={10} cy={0} r={6.5} fill={sig ? fill : "white"} stroke={sig ? fill : "#6b6185"} strokeWidth={sig ? 0 : 1} />
       <path d={change.diff < 0 ? "M10,-3 L10,3 M7.5,0.5 L10,3 L12.5,0.5" : "M10,3 L10,-3 M7.5,-0.5 L10,-3 L12.5,-0.5"} stroke={sig ? "white" : "#6b6185"} strokeWidth={1.4} fill="none" strokeLinecap="round" strokeLinejoin="round" />
@@ -37,7 +44,7 @@ function ChangeBadge({ x, y, change }: { x: number; y: number; change: NonNullab
   );
 }
 
-function LineChart({ items, waves, selected, smoothing }: { items: FunnelItem[]; waves: number[]; selected: string[]; smoothing: number }) {
+function LineChart({ items, waves, selected, smoothing, onExplain }: { items: FunnelItem[]; waves: number[]; selected: string[]; smoothing: number; onExplain: (i: FunnelItem) => void }) {
   const [hover, setHover] = useState<number | null>(null);
   const byBrand = useMemo(() => {
     const m = new Map<string, FunnelItem[]>();
@@ -109,7 +116,7 @@ function LineChart({ items, waves, selected, smoothing }: { items: FunnelItem[];
               <g transform={`translate(${x(last) + 10},${endY.get(id)})`}>
                 <rect x={0} y={-PILL_H / 2} width={34} height={PILL_H} rx={PILL_H / 2} fill={color} />
                 <text x={17} y={3.5} textAnchor="middle" className="fill-white text-[10px] font-semibold">{pct(b.value.percent)}</text>
-                {b.change && <ChangeBadge x={38} y={0} change={b.change} />}
+                {b.change && <ChangeBadge x={38} y={0} change={b.change} onExplain={() => onExplain(b)} />}
               </g>
             )}
           </g>
@@ -126,6 +133,16 @@ export function Timeline() {
   const { state } = useView();
   const [metric, setMetric] = useState<Metric>("PROMPTED_AWARENESS");
   const [picked, setPicked] = useState<string[]>([CATEGORY_VIEW.account_brand_id]);
+  // Links from Ask AI: #/funnel/timeline?metric=CONSIDERATION&brand=cerave
+  const metricParam = useHashParam("metric");
+  const brandParam = useHashParam("brand");
+  useEffect(() => {
+    if (metricParam && (METRICS as readonly string[]).includes(metricParam)) setMetric(metricParam as Metric);
+  }, [metricParam]);
+  useEffect(() => {
+    if (brandParam && BRANDS.some((b) => b.id === brandParam)) setPicked((p) => (p.includes(brandParam) ? p : [...p, brandParam]));
+  }, [brandParam]);
+  const explain = (i: FunnelItem) => i.change && askAi(whyQuestion(i.brand_name, METRIC_LABEL[metric], i.change.diff, state.smoothing));
   const firstWave = Math.min(state.smoothing - 1, state.endWave);
   const series = useAsync(
     () =>
@@ -163,29 +180,35 @@ export function Timeline() {
         <div className="rounded-2xl bg-[#fbf9f5] p-4 sm:p-5">
           <p className="mb-3 text-[11px] text-ink-soft">Filtered by: {filteredBy.join("  |  ")}</p>
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_230px]">
-            <LineChart items={series.data ?? []} waves={waves} selected={picked} smoothing={state.smoothing} />
+            <LineChart items={series.data ?? []} waves={waves} selected={picked} smoothing={state.smoothing} onExplain={explain} />
             <div>
               <ul className="space-y-1.5">
                 {latest.map((i) => {
                   const on = picked.includes(i.brand_id);
+                  const sig = i.change?.is_significant;
                   return (
-                    <li key={i.brand_id}>
-                      <button
-                        type="button"
-                        onClick={() => toggle(i.brand_id)}
-                        aria-pressed={on}
-                        className={`flex w-full items-center gap-2 rounded-full px-3 py-1 text-left text-sm transition ${on ? "bg-lavender-100" : "bg-white hover:bg-lavender-50"}`}
-                      >
+                    <li key={i.brand_id} className={`flex items-center rounded-full transition ${on ? "bg-lavender-100" : "bg-white hover:bg-lavender-50"}`}>
+                      <button type="button" onClick={() => toggle(i.brand_id)} aria-pressed={on} className="flex min-w-0 flex-1 items-center gap-2 px-3 py-1 text-left text-sm">
                         <span className="size-3 shrink-0 rounded-full" style={{ background: colorOf(i.brand_id) }} />
                         <span className="w-9 shrink-0 text-[13px] font-semibold tabular-nums">{pct(i.value.percent)}</span>
                         <span className="min-w-0 flex-1 truncate">{i.brand_name}</span>
                       </button>
+                      {sig && i.change && (
+                        <button
+                          type="button"
+                          onClick={() => explain(i)}
+                          title="A statistically significant change. Ask AI why."
+                          className={`mr-1 shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold hover:bg-lavender-50 ${i.change.diff < 0 ? "text-red-ok" : "text-mint-600"}`}
+                        >
+                          {i.change.diff < 0 ? "▼" : "▲"}{Math.round(Math.abs(i.change.diff) * 100)} Why?
+                        </button>
+                      )}
                     </li>
                   );
                 })}
               </ul>
               <p className="mt-3 px-1 text-[11px] leading-snug text-ink-soft">
-                Click a brand to show its values. Filled arrows mark a statistically significant change against the previous {state.smoothing} months.
+                Click a brand to show its values. Filled arrows mark a statistically significant change against the previous {state.smoothing} months; click one, or "Why?", to ask AI what drove it.
               </p>
             </div>
           </div>

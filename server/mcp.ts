@@ -13,7 +13,7 @@ import { INSTRUCTIONS, TOOLS, runTool } from "./tools.ts";
 
 export function createMcpServer() {
   const server = new McpServer({ name: "funnel-lab", version: "0.1.0" }, { instructions: INSTRUCTIONS });
-  for (const def of TOOLS) {
+  for (const def of TOOLS.filter((t) => !t.surfaces || t.surfaces.includes("mcp"))) {
     server.registerTool(
       def.name,
       {

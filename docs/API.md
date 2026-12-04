@@ -226,8 +226,14 @@ The response is `{ reply, tool_calls, pending_boost, model }`:
 |---|---|
 | `tool_calls` | Each tool the model ran: `name`, `title`, `input` and `ok`. |
 | `pending_boost` | A boost the model proposed. It isn't sent until the user confirms (see `boost-leads`). |
+| `views` | Up to three dashboard views behind the answer, worked out from the tools it used: `{ page, label, metric?, filters, brand? }`. The chat shows them as "Open …" buttons. |
 
-The tools are the same ones the MCP server exposes ([`server/tools.ts`](../server/tools.ts)).
+The tools are the same ones the MCP server exposes ([`server/tools.ts`](../server/tools.ts)), plus one chat-only tool:
+
+- **`search_web`**: recent real-world news through OpenRouter's web plugin (about 1 US cent a search). It needs `OPENROUTER_API_KEY`.
+- **When it runs:** the model calls it when outside context could explain a change, at most twice per answer and up to `WEB_SEARCHES_PER_DAY` per server.
+- **How results are used:** they appear as a separate "Outside context" part of the answer, with links, labelled unverified. They never change a survey number or the ranked causes.
+- **MCP:** it isn't offered there, because clients such as Claude have their own web search.
 
 ## Environment variables
 
@@ -248,5 +254,6 @@ Put these in `.env` (copy [`.env.example`](../.env.example)). It's gitignored, a
 | `MODEL_CALLS_PER_VISITOR_PER_HOUR` | `30` | Assistant answers and written summaries per visitor (by IP). Over it, chat returns `429` and diagnosis uses the template summary. |
 | `MODEL_CALLS_PER_DAY` | `300` | The same, for the whole server. |
 | `BOOSTS_PER_VISITOR_PER_HOUR` | `10` | Boost requests per visitor. |
+| `WEB_SEARCHES_PER_DAY` | `100` | Web searches for the whole server per day (Ask AI only). |
 
 `GET /healthz` returns `{ "ok": true }` for a host's health check. Deployment steps are in [`DEPLOY.md`](DEPLOY.md).

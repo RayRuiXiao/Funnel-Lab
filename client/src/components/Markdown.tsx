@@ -3,10 +3,20 @@
 // can't inject markup. Headings are shown as bold lines; anything else stays plain text.
 import { Fragment, type ReactNode } from "react";
 
-const INLINE = /(\*\*[^*]+\*\*|__[^_]+__|\*[^*\s][^*]*\*|_[^_\s][^_]*_|`[^`]+`)/g;
+// Links first ([title](https://…), web sources), then bold, italics and code.
+const INLINE = /(\[[^\]]+\]\(https?:\/\/[^)\s]+\)|\*\*[^*]+\*\*|__[^_]+__|\*[^*\s][^*]*\*|_[^_\s][^_]*_|`[^`]+`)/g;
+const LINK = /^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/;
 
-function inline(text: string): ReactNode[] {
+export function inline(text: string): ReactNode[] {
   return text.split(INLINE).map((part, i) => {
+    const link = LINK.exec(part);
+    if (link) {
+      return (
+        <a key={i} href={link[2]} target="_blank" rel="noopener noreferrer nofollow" className="text-lavender-700 underline decoration-lavender-300 underline-offset-2 hover:decoration-lavender-700">
+          {link[1]}
+        </a>
+      );
+    }
     if (/^(\*\*|__).+\1$/.test(part)) return <strong key={i} className="font-semibold">{part.slice(2, -2)}</strong>;
     if (/^[*_].+[*_]$/.test(part)) return <em key={i}>{part.slice(1, -1)}</em>;
     if (/^`.+`$/.test(part)) return <code key={i} className="rounded bg-lavender-50 px-1 text-[0.9em]">{part.slice(1, -1)}</code>;

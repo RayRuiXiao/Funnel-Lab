@@ -121,4 +121,44 @@ describe("chat via OpenRouter", () => {
     const res = await (await app.request(`${VIEW}/diagnosis?narrate=true`)).json();
     expect(res.narrative.source).toBe("template");
   });
+
+  it("searches the web as outside context, with sources, and caps searches per answer", async () => {
+    const search = { model: "deepseek/deepseek-v4.1-flash", choices: [{ finish_reason: "stop", message: {
+      content: "- Price rise reported in August 2026 [The Post](https://example.com/a)",
+      annotations: [
+        { type: "url_citation", url_citation: { url: "https://example.com/a", title: "The Post" } },
+        { type: "url_citation", url_citation: { url: "https://example.com/a", title: "The Post" } },
+      ],
+    } }] };
+    const requests = script([
+      choice({ content: null, tool_calls: [call("c1", "diagnose_change", {}), call("c2", "search_web", { query: "La Roche-Posay New Zealand price 2026" })] }, "tool_calls"),
+      search,
+      choice({ content: null, tool_calls: [call("c3", "search_web", { query: "CeraVe New Zealand promotion 2026" }), call("c4", "search_web", { query: "one too many" })] }, "tool_calls"),
+      search,
+      choice({ content: "Consideration fell 7 points.\n\n**Outside context:** a price rise was reported [The Post](https://example.com/a)." }),
+    ]);
+    const { body } = await post("Why did our consideration drop?");
+    expect(body.reply).toMatch(/Outside context/);
+    // The search request uses OpenRouter's web plugin; the chat requests don't.
+    expect(requests[1].body.plugins).toEqual([{ id: "web", max_results: 4 }]);
+    expect(requests[0].body.plugins).toBeUndefined();
+    // Sources are de-duplicated and the tool result says how to use them.
+    const results = requests[4].body.messages.filter((m: any) => m.role === "tool").map((m: any) => JSON.parse(m.content));
+    const searches = results.filter((r: any) => "sources" in r);
+    expect(searches[0].sources).toEqual([{ title: "The Post", url: "https://example.com/a" }]);
+    expect(searches[0].how_to_use).toMatch(/never use it to change a survey number/i);
+    // Third search in one answer is refused.
+    expect(results.at(-1)).toMatchObject({ error: "search_limit" });
+    expect(body.tool_calls.map((t: any) => t.name)).toEqual(["diagnose_change", "search_web", "search_web", "search_web"]);
+    // The answer comes with a button for the view the diagnosis used.
+    expect(body.views).toEqual([expect.objectContaining({ page: "funnel/timeline", metric: "CONSIDERATION", label: "Open Timeline · Consideration" })]);
+  });
+
+  it("offers search_web in the chat with the rule that it is outside context only", async () => {
+    const requests = script([choice({ content: "Hi." })]);
+    await post("hi");
+    const names = requests[0].body.tools.map((t: any) => t.function.name);
+    expect(names).toContain("search_web");
+    expect(requests[0].body.messages[0].content).toMatch(/search_web gives outside context only/);
+  });
 });

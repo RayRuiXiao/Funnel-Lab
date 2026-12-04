@@ -67,10 +67,11 @@ describe("MCP server", () => {
     return client;
   }
 
-  it("lists every tool with read-only hints and instructions", async () => {
+  it("lists every MCP tool with read-only hints and instructions (web search is chat-only)", async () => {
     const client = await connect();
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(TOOLS.map((t) => t.name).sort());
+    expect(tools.map((t) => t.name).sort()).toEqual(TOOLS.filter((t) => !t.surfaces || t.surfaces.includes("mcp")).map((t) => t.name).sort());
+    expect(tools.map((t) => t.name)).not.toContain("search_web");
     expect(tools.find((t) => t.name === "get_funnel")!.annotations?.readOnlyHint).toBe(true);
     expect(tools.find((t) => t.name === "request_sample_boost")!.annotations?.readOnlyHint).toBe(false);
     expect(client.getInstructions()).toMatch(/reliability/);

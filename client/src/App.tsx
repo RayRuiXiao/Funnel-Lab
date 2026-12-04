@@ -23,7 +23,8 @@ const ROUTES: Route[] = [
 ];
 
 function useHashRoute() {
-  const read = () => window.location.hash.replace(/^#\/?/, "") || ROUTES[0].path;
+  // Strip "?metric=…" so links from Ask AI land on the right page.
+  const read = () => window.location.hash.replace(/^#\/?/, "").split("?")[0] || ROUTES[0].path;
   const [path, setPath] = useState(read);
   useEffect(() => {
     const on = () => setPath(read());
