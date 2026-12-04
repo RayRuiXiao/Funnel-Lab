@@ -65,7 +65,7 @@ function LineChart({ items, waves, selected, smoothing, onExplain }: { items: Fu
 
   return (
     <div className="relative" onMouseLeave={() => setHover(null)}>
-    {hover !== null && hovered.length > 0 && <RangeTooltip points={hovered} wave={hover} smoothing={smoothing} left={(x(hover) / W) * 100} />}
+    {hover !== null && hovered.length > 0 && <RangeTooltip points={hovered} wave={hover} left={(x(hover) / W) * 100} />}
     <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Metric over time by brand">
       {ticks.map((t) => (
         <g key={t}>
@@ -148,42 +148,42 @@ function LineChart({ items, waves, selected, smoothing, onExplain }: { items: Fu
 /** Fewer than 200 people behind the point (Directional or Insufficient), so its range is wide. */
 const isWeak = (p: FunnelItem) => p.sample.indicator !== "RELIABLE";
 
-/** Hover card for one month: each highlighted brand's value, its likely range and who it's based on. */
-function RangeTooltip({ points, wave, smoothing, left }: { points: FunnelItem[]; wave: number; smoothing: number; left: number }) {
+/** Hover card for one month: value and 95% range per highlighted brand. Hollow dot = under 200 people. */
+function RangeTooltip({ points, wave, left }: { points: FunnelItem[]; wave: number; left: number }) {
   const flip = left > 55; // keep the card inside the chart on the right-hand side
   return (
     <div
       role="tooltip"
-      className="pointer-events-none absolute top-2 z-20 w-64 rounded-xl bg-white p-3 text-xs shadow-lg ring-1 ring-[#e6e0f0]"
+      className="pointer-events-none absolute top-2 z-20 rounded-xl bg-white px-3 py-2.5 text-xs shadow-[0_8px_24px_rgba(59,47,92,0.12)] ring-1 ring-[#e4dfec]"
       style={flip ? { right: `${100 - left + 2}%` } : { left: `${left + 2}%` }}
     >
-      <p className="mb-2 font-semibold">
-        {waveLabel(wave)}
-        {smoothing > 1 && <span className="font-normal text-ink-soft"> · {smoothing}-month average</span>}
-      </p>
-      <ul className="space-y-1.5">
-        {points.map((p) => {
-          const [lo, hi] = p.precision.ci;
-          const weak = isWeak(p);
-          return (
-            <li key={p.brand_id} className="flex items-start gap-2">
-              <span className="mt-1 size-2.5 shrink-0 rounded-full" style={weak ? { border: `2px solid ${colorOf(p.brand_id)}` } : { background: colorOf(p.brand_id) }} />
-              <span className="min-w-0 flex-1">
-                <span className="flex items-baseline justify-between gap-2">
-                  <span className="truncate">{p.brand_name}</span>
-                  <span className="font-semibold tabular-nums">{pct(p.value.percent)}</span>
-                </span>
-                <span className={`block tabular-nums ${weak ? "text-amber-800" : "text-ink-soft"}`}>
-                  Likely {pct(lo)}–{pct(hi)} · {p.sample.size} people{weak && (p.sample.indicator === "INSUFFICIENT" ? " · too few" : " · directional")}
-                </span>
-              </span>
-            </li>
-          );
-        })}
-      </ul>
-      <p className="mt-2 border-t border-[#efeaf5] pt-2 text-[11px] leading-snug text-ink-soft">
-        "Likely" is the 95% range: where the true value almost certainly sits, given how many people answered.
-      </p>
+      <table className="tabular-nums">
+        <thead>
+          <tr className="text-[10px] text-ink-soft">
+            <th className="pb-1.5 pr-4 text-left text-xs font-semibold text-ink">{waveLabel(wave)}</th>
+            <th />
+            <th className="pb-1.5 pl-3 text-right font-normal">95% range</th>
+          </tr>
+        </thead>
+        <tbody>
+          {points.map((p) => {
+            const [lo, hi] = p.precision.ci;
+            const c = colorOf(p.brand_id);
+            return (
+              <tr key={p.brand_id}>
+                <td className="py-0.5 pr-4">
+                  <span className="flex items-center gap-2 whitespace-nowrap">
+                    <span className="size-2.5 shrink-0 rounded-full" style={isWeak(p) ? { border: `2px solid ${c}` } : { background: c }} />
+                    {p.brand_name}
+                  </span>
+                </td>
+                <td className="py-0.5 text-right font-semibold">{pct(p.value.percent)}</td>
+                <td className="py-0.5 pl-3 text-right text-ink-soft">{Math.round(lo * 100)}–{pct(hi)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -267,14 +267,14 @@ export function Timeline() {
                 })}
               </ul>
               <p className="mt-3 px-1 text-[11px] leading-snug text-ink-soft">
-                Click a brand to show its values. Filled arrows mark a statistically significant change against the previous {state.smoothing} months; click one, or "Why?", to ask AI what drove it.
+                Click a brand to highlight it. Filled arrows are real changes: click one to ask why.
               </p>
               <p className="mt-2 flex items-start gap-2 px-1 text-[11px] leading-snug text-ink-soft">
                 <svg viewBox="0 0 12 20" className="mt-0.5 h-4 w-2.5 shrink-0" aria-hidden>
                   <path d="M6 1V19M3 1H9M3 19H9" stroke="#6b6185" strokeWidth="1.4" />
                   <circle cx="6" cy="10" r="3.4" fill="#fbf9f5" stroke="#6b6185" strokeWidth="1.6" />
                 </svg>
-                Hollow dots are based on fewer than 200 people; the whisker shows the range the true value likely sits in. Hover any month for exact ranges.
+                Under 200 people: the bar shows the likely range.
               </p>
             </div>
           </div>
