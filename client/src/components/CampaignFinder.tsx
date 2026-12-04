@@ -10,7 +10,7 @@ import { MenuItem, MenuLabel, Panel, usePopover } from "./Menu.tsx";
 /** A marker on the chart: a market event, or a web find waiting for review. */
 export interface Mark {
   key: string; id: number; wave: number; brand_id: string; brand_name: string; kind: string; label: string;
-  status: "logged" | "web" | "pending"; url: string | null; retailer: string | null; detail: string | null; dates: string | null;
+  status: "logged" | "web" | "pending"; url: string | null; sources: string[]; retailer: string | null; detail: string | null; dates: string | null;
 }
 export interface ActiveMark { mark: Mark; left: number; top: number; pinned: boolean }
 
@@ -42,7 +42,7 @@ export function FindCampaigns({ viewId, onSearched }: { viewId: string; onSearch
   return (
     <div className="flex items-center gap-3">
       {busy ? (
-        <span className="text-xs text-ink-soft">Searching {busy}…</span>
+        <span className="text-xs text-ink-soft">Finding and checking {busy} campaigns…</span>
       ) : note && (
         <span className={`max-w-72 truncate text-xs ${note.error ? "text-red-700" : "text-ink-soft"}`} title={note.text}>{note.text}</span>
       )}
@@ -118,10 +118,15 @@ export function MarkCard({ viewId, active, onClose, onReviewed }: { viewId: stri
             {facts.map((f) => <span key={f} className="rounded-full bg-lavender-100 px-2 py-0.5 text-[11px]">{f}</span>)}
           </div>
           {m.detail && <p className="mt-2.5 text-[13px] leading-relaxed text-ink">{m.detail}</p>}
-          {m.url && (
-            <a href={m.url} target="_blank" rel="noopener noreferrer nofollow" className="mt-2.5 inline-flex items-center gap-1 text-ink-soft underline decoration-dotted hover:text-ink">
-              Source: {host(m.url)} <ExternalLink className="size-3" aria-hidden />
-            </a>
+          {m.sources.length > 0 && (
+            <p className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-ink-soft">
+              {m.sources.length > 1 ? "Sources:" : "Source:"}
+              {m.sources.map((u) => (
+                <a key={u} href={u} target="_blank" rel="noopener noreferrer nofollow" className="inline-flex items-center gap-0.5 underline decoration-dotted hover:text-ink">
+                  {host(u)} <ExternalLink className="size-3" aria-hidden />
+                </a>
+              ))}
+            </p>
           )}
           {m.status === "pending" && (
             <div className="mt-3 flex items-center gap-1.5 border-t border-[#efeaf5] pt-3">

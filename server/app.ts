@@ -18,7 +18,7 @@ import { ACCOUNT_BRAND, BRANDS, CATEGORY_VIEW, LATEST_WAVE, METRICS, SYNTHETIC_N
 import { ApiError } from "./errors.ts";
 import { chat } from "./chat.ts";
 import { diagnose } from "./diagnose.ts";
-import { findCampaigns, listSuggestions, reviewSuggestion } from "./campaigns.ts";
+import { SEARCHES_PER_FIND, findCampaigns, listSuggestions, reviewSuggestion } from "./campaigns.ts";
 import { takeBoost, takeCampaignEdit, takeModelCall, takeWebSearch, visitor } from "./limits.ts";
 import { createBoostLead, listBoostLeads, reliabilityReport } from "./reliability.ts";
 import {
@@ -262,9 +262,9 @@ app.post("/v2/labs/category-views/:id/campaign-suggestions/search", async (c) =>
   if (!process.env.OPENROUTER_API_KEY) throw new ApiError(503, "web_search_unavailable", "Finding campaigns needs web search: set OPENROUTER_API_KEY and restart the API.");
   const model = takeModelCall(visitor(c));
   if (!model.ok) throw new ApiError(429, "rate_limited", model.reason);
-  const web = takeWebSearch();
+  const web = takeWebSearch(SEARCHES_PER_FIND); // find + verify
   if (!web.ok) throw new ApiError(429, "rate_limited", web.reason);
-  return c.json({ ...(await findCampaigns(body.brand_id)), notice: "Found by web search. Check each source before keeping it." });
+  return c.json({ ...(await findCampaigns(body.brand_id)), notice: "Found and checked by web search. Check the sources before keeping it." });
 });
 app.post("/v2/labs/category-views/:id/campaign-suggestions/:sid/:action{keep|dismiss}", (c) => {
   requireView(c);
