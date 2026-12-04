@@ -126,12 +126,12 @@ export interface ReliabilityReport {
 }
 export interface BoostLead { id: number; status: string; group: string; next_step: string }
 /** A market event on the timeline: logged by the team, or found by web search and kept by a person. */
-export interface MarketEvent { id: number; period: string; brand_id: BrandId; brand_name: string; kind: string; label: string; source: "logged" | "web"; url: string | null; retailer: string | null; detail: string | null; dates: string | null }
+export interface MarketEvent { id: number; period: string; brand_id: BrandId; brand_name: string; kind: string; label: string; source: "logged" | "web"; url: string | null; sources: string[]; retailer: string | null; detail: string | null; dates: string | null }
 export interface CampaignSuggestion {
-  id: number; brand_id: BrandId; brand_name: string; period: string; kind: string; label: string; retailer: string; url: string; detail: string | null; dates: string | null;
+  id: number; brand_id: BrandId; brand_name: string; period: string; kind: string; label: string; retailer: string; url: string; sources: string[]; detail: string | null; dates: string | null;
   status: "pending" | "kept" | "dismissed"; found_at: string; event_id: number | null;
 }
-export interface CampaignSearch { found: CampaignSuggestion[]; dropped: { no_source: number; outside_survey: number; duplicate: number; unreadable: number }; query: string }
+export interface CampaignSearch { found: CampaignSuggestion[]; dropped: Record<string, number>; query: string }
 const postJson = async <T>(path: string, body: object = {}) =>
   readJson<T>(await fetch(`${API_BASE}/v2${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
 

@@ -51,9 +51,12 @@ export function takeBoost(who: string): Verdict {
   return take(`boost:${who}`, max, HOUR) ? { ok: true } : { ok: false, reason: `You've sent ${max} boost requests this hour. Try again later.` };
 }
 
-/** One web search, for the whole server per day (each costs about a cent on the host's key). */
-export function takeWebSearch(): Verdict {
-  return take("web:*", limits().webSearchesPerDay, DAY) ? { ok: true } : { ok: false, reason: "Web search has reached today's limit for this demo." };
+/** `n` web searches, for the whole server per day (each costs a few cents on the host's key). All or none. */
+export function takeWebSearch(n = 1, now = Date.now()): Verdict {
+  const recent = (hits.get("web:*") ?? []).filter((t) => now - t < DAY);
+  if (recent.length + n > limits().webSearchesPerDay) return { ok: false, reason: "Web search has reached today's limit for this demo." };
+  hits.set("web:*", [...recent, ...Array(n).fill(now)]);
+  return { ok: true };
 }
 
 /** Keeping or dismissing a found campaign writes to the shared timeline, so it's capped per visitor. */

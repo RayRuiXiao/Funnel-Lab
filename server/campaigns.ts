@@ -1,10 +1,15 @@
-// Campaign finder: searches the web for a brand's real promotions and campaigns in this market
-// (discounts at any retailer or online, price changes, ad campaigns, launches) and files them as
-// suggestions on the timeline. A person keeps or dismisses each one;
-// only kept ones become events, which the Timeline shows and "why" answers can line up against.
+// Campaign finder: finds a brand's real campaigns in this market (range or brand-wide promotions at
+// major retailers, price changes, advertising, launches) and files them as suggestions on the
+// timeline. A person keeps or dismisses each one; only kept ones become events, which the Timeline
+// shows and "why" answers can line up against.
 //
-// Guards against made-up results: every suggestion must cite a page the web search actually
-// returned, and must fall inside the survey's months. Anything else is dropped and counted.
+// Two web searches per click:
+//   1. Find: candidate campaigns, each with what, where, when and its sources.
+//   2. Verify: an independent search that checks each candidate really ran, in mainstream New
+//      Zealand channels, and collects at least two sources for it.
+// The server then enforces the rules rather than trusting the model: verified, a real campaign
+// (not a markdown on one product), a mainstream channel, 2+ sources on different sites that the
+// searches actually returned, and a month inside the survey. Everything else is dropped and counted.
 
 import { z } from "zod";
 import { BRANDS, WAVES, type BrandId } from "../lib/domain.ts";
@@ -13,7 +18,10 @@ import { ApiError } from "./errors.ts";
 import { openRouterComplete } from "./llm.ts";
 
 export const CAMPAIGN_KINDS = ["promotion", "pricing", "campaign", "product"] as const;
-const MAX_RESULTS = 6;
+const MAX_RESULTS = 10;
+export const MIN_SOURCES = 2;
+/** Web searches one "Find campaigns" click uses (find + verify). */
+export const SEARCHES_PER_FIND = 2;
 
 export interface Suggestion {
   id: number;
@@ -23,17 +31,20 @@ export interface Suggestion {
   kind: (typeof CAMPAIGN_KINDS)[number];
   label: string;
   retailer: string;
-  url: string;
+  url: string; // first source
+  sources: string[]; // every source, on different sites
   detail: string | null;
   dates: string | null;
   status: "pending" | "kept" | "dismissed";
   found_at: string;
   event_id: number | null;
 }
-type Row = Omit<Suggestion, "brand_name" | "period"> & { wave: number };
+type Row = Omit<Suggestion, "brand_name" | "period" | "sources"> & { wave: number; sources: string | null };
 
 const brandName = (id: string) => BRANDS.find((b) => b.id === id)?.name ?? id;
-const toSuggestion = ({ wave, ...r }: Row): Suggestion => ({ ...r, brand_name: brandName(r.brand_id), period: WAVES[wave] });
+const toSuggestion = ({ wave, sources, ...r }: Row): Suggestion => ({
+  ...r, sources: sources ? (JSON.parse(sources) as string[]) : [r.url], brand_name: brandName(r.brand_id), period: WAVES[wave],
+});
 
 /** host (without www) + path (without trailing slash): two links to the same page compare equal. */
 function pageKey(url: string): string | null {
@@ -45,33 +56,66 @@ function pageKey(url: string): string | null {
     return null;
   }
 }
+const hostOf = (url: string) => pageKey(url)?.split("/")[0] ?? null;
 
-const item = z.object({
+const CHANNELS = ["major retailer", "brand", "media", "small or overseas shop"] as const;
+const SCOPES = ["brand-wide", "range", "single product"] as const;
+const text = (max: number) => z.string().optional().transform((s) => s?.trim().slice(0, max) || null);
+
+const candidate = z.object({
   month: z.string().regex(/^\d{4}-\d{2}$/),
   kind: z.enum(CAMPAIGN_KINDS),
   label: z.string().min(3).transform((s) => s.trim().slice(0, 120)),
-  retailer: z.string().min(2).transform((s) => s.trim().slice(0, 40)),
-  url: z.string().url(),
-  detail: z.string().optional().transform((s) => s?.trim().slice(0, 300) || null),
-  dates: z.string().optional().transform((s) => s?.trim().slice(0, 40) || null),
+  retailer: z.string().min(2).transform((s) => s.trim().slice(0, 60)),
+  channel: z.enum(CHANNELS),
+  scope: z.enum(SCOPES),
+  detail: text(300),
+  dates: text(40),
+  sources: z.array(z.string()).default([]),
+});
+type Candidate = z.infer<typeof candidate>;
+
+const verdict = z.object({
+  index: z.number().int().min(0),
+  verified: z.boolean(),
+  channel: z.enum(CHANNELS).optional(),
+  scope: z.enum(SCOPES).optional(),
+  dates: text(40),
+  sources: z.array(z.string()).default([]),
 });
 
 /** Pulls a JSON array out of a reply that may wrap it in prose or a code fence. */
-export function parseItems(text: string): unknown[] {
-  const start = text.indexOf("[");
-  const end = text.lastIndexOf("]");
+export function parseItems(raw: string): unknown[] {
+  const start = raw.indexOf("[");
+  const end = raw.lastIndexOf("]");
   if (start < 0 || end <= start) return [];
   try {
-    const v = JSON.parse(text.slice(start, end + 1));
+    const v = JSON.parse(raw.slice(start, end + 1));
     return Array.isArray(v) ? v : [];
   } catch {
     return [];
   }
 }
 
+const RULES =
+  "A campaign is one of: a promotion across a product range or the whole brand (e.g. 30% off all Brand X, or a brand featured in a retailer's national sale); " +
+  "an advertising campaign; a product launch; or a lasting price change. A markdown on one product or one gift set is NOT a campaign. " +
+  "Mainstream channels are national New Zealand pharmacy chains, department stores and supermarkets, the brand's own NZ site or social accounts, and national media. " +
+  "Small shops, overseas sites that ship to NZ, marketplaces and coupon sites are NOT mainstream.";
+
+async function search(system: string, user: string) {
+  const res = await openRouterComplete(
+    { messages: [{ role: "system", content: system }, { role: "user", content: user }], max_tokens: 3000, plugins: [{ id: "web", max_results: MAX_RESULTS }] },
+    90_000,
+  );
+  const msg = res.choices[0]?.message;
+  const cited = (msg?.annotations ?? []).flatMap((a) => (a.url_citation?.url ? [a.url_citation.url] : []));
+  return { items: parseItems(msg?.content ?? ""), cited };
+}
+
 export interface SearchResult {
   found: Suggestion[];
-  dropped: { no_source: number; outside_survey: number; duplicate: number; unreadable: number };
+  dropped: { not_verified: number; not_a_campaign: number; too_few_sources: number; outside_survey: number; duplicate: number; unreadable: number };
   query: string;
 }
 
@@ -79,49 +123,75 @@ export async function findCampaigns(brandId: BrandId): Promise<SearchResult> {
   const name = brandName(brandId);
   const from = WAVES[0].slice(0, 7);
   const to = WAVES.at(-1)!.slice(0, 7);
-  const query = `${name} New Zealand promotions, discounts, sales, price changes and marketing campaigns ${from} to ${to}`;
-  const res = await openRouterComplete(
-    {
-      messages: [
-        {
-          role: "system",
-          content:
-            "You find real promotions and marketing campaigns for skincare brands in New Zealand, for a brand tracker's timeline. " +
-            "Search the web, then reply with ONLY a JSON array, no other text. Each item: " +
-            '{"month":"YYYY-MM","kind":"promotion|pricing|campaign|product","label":"what happened, under 90 characters","retailer":"where it ran: the store or site, or Media for advertising","detail":"what they did in one or two plain sentences: the offer or message, which products, which channels","dates":"when it ran as the source says, e.g. 3–16 Jul 2026","url":"the exact source page you used"}. ' +
-            `Only include items the sources state, that ran between ${from} and ${to}, in New Zealand. Use the month it ran. ` +
-            "promotion = a discount or sale at a retailer; pricing = a lasting price change; campaign = advertising; product = a launch or reformulation. " +
-            "At most 8 items. If nothing qualifies, reply [].",
-        },
-        { role: "user", content: query },
-      ],
-      max_tokens: 2500,
-      plugins: [{ id: "web", max_results: MAX_RESULTS }],
-    },
-    90_000,
-  );
-  const msg = res.choices[0]?.message;
-  const cited = new Set((msg?.annotations ?? []).flatMap((a) => (a.url_citation?.url ? [pageKey(a.url_citation.url)] : [])).filter(Boolean));
-  const dropped = { no_source: 0, outside_survey: 0, duplicate: 0, unreadable: 0 };
+  const query = `${name} New Zealand campaigns, sales and promotions at major retailers, advertising, launches and price changes ${from} to ${to}`;
+  const dropped: SearchResult["dropped"] = { not_verified: 0, not_a_campaign: 0, too_few_sources: 0, outside_survey: 0, duplicate: 0, unreadable: 0 };
 
+  // 1. Find candidates.
+  const find = await search(
+    "You find real marketing campaigns for skincare brands in New Zealand, for a brand tracker's timeline. " + RULES + " " +
+      "Search the web, then reply with ONLY a JSON array, no other text. Each item: " +
+      '{"month":"YYYY-MM when it started","kind":"promotion|pricing|campaign|product","label":"what happened, under 90 characters",' +
+      '"retailer":"where it ran","channel":"major retailer|brand|media|small or overseas shop","scope":"brand-wide|range|single product",' +
+      '"detail":"what they did in one or two plain sentences: the offer or message, which products, which channels","dates":"when it ran, e.g. 3–16 Jul 2026",' +
+      '"sources":["every page you used"]}. ' +
+      `Only campaigns that ran in New Zealand between ${from} and ${to}. Prefer ones reported by two or more sites. At most 8 items. If nothing qualifies, reply [].`,
+    query,
+  );
+  const candidates: Candidate[] = [];
+  for (const raw of find.items) {
+    const p = candidate.safeParse(raw);
+    if (p.success) candidates.push(p.data);
+    else dropped.unreadable++;
+  }
+  if (!candidates.length) return { found: [], dropped, query };
+
+  // 2. Verify each candidate with an independent search, collecting 2+ sources.
+  const verify = await search(
+    "You fact-check marketing campaigns for a brand tracker. " + RULES + " " +
+      "For each numbered campaign, search the web and decide whether it really ran in New Zealand, as described, in a mainstream channel. " +
+      `Find at least ${MIN_SOURCES} pages on different websites that confirm it (the retailer's page, the brand's page, news, a catalogue or a deals roundup). ` +
+      "Reply with ONLY a JSON array, no other text, one item per campaign: " +
+      '{"index":0,"verified":true|false,"channel":"major retailer|brand|media|small or overseas shop","scope":"brand-wide|range|single product","dates":"when it ran","sources":["each confirming page"]}. ' +
+      "Set verified to false if you can't confirm it, if it was only a markdown on one product, or if it only ran at small or overseas shops.",
+    candidates.map((c, i) => `${i}. ${name}: ${c.label} (${c.retailer}, ${c.dates ?? c.month})`).join("\n"),
+  );
+  const verdicts = new Map<number, z.infer<typeof verdict>>();
+  for (const raw of verify.items) {
+    const v = verdict.safeParse(raw);
+    if (v.success) verdicts.set(v.data.index, v.data);
+  }
+
+  // 3. Enforce the rules on the server.
+  const cited = new Map<string, string>(); // pageKey → url, for every page either search returned
+  for (const u of [...find.cited, ...verify.cited]) { const k = pageKey(u); if (k && !cited.has(k)) cited.set(k, u); }
   const db = getDb();
-  const exists = db.prepare("SELECT 1 FROM campaign_suggestions WHERE brand_id = ? AND wave = ? AND url = ?");
+  const exists = db.prepare("SELECT 1 FROM campaign_suggestions WHERE brand_id = ? AND wave = ? AND lower(label) = lower(?)");
   const insert = db.prepare(
-    "INSERT INTO campaign_suggestions (found_at, wave, brand_id, kind, label, retailer, url, detail, dates) VALUES (?,?,?,?,?,?,?,?,?) RETURNING *",
+    "INSERT INTO campaign_suggestions (found_at, wave, brand_id, kind, label, retailer, url, sources, detail, dates) VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING *",
   );
   const found: Suggestion[] = [];
   const now = new Date().toISOString();
-  for (const raw of parseItems(msg?.content ?? "")) {
-    const p = item.safeParse(raw);
-    if (!p.success) { dropped.unreadable++; continue; }
-    const { month, kind, label, retailer, url, detail, dates } = p.data;
-    const key = pageKey(url);
-    if (!key || !cited.has(key)) { dropped.no_source++; continue; }
-    const wave = WAVES.findIndex((w) => w.startsWith(month));
-    if (wave < 0) { dropped.outside_survey++; continue; }
-    if (exists.get(brandId, wave, url)) { dropped.duplicate++; continue; }
-    found.push(toSuggestion(insert.get(now, wave, brandId, kind, label, retailer, url, detail, dates) as unknown as Row));
-  }
+  candidates.forEach((c, i) => {
+    const v = verdicts.get(i);
+    if (!v?.verified) { dropped.not_verified++; return; }
+    const scope = v.scope ?? c.scope;
+    const channel = v.channel ?? c.channel;
+    if (scope === "single product" || channel === "small or overseas shop") { dropped.not_a_campaign++; return; }
+    // Sources: only pages a search actually returned, at most one per website.
+    const byHost = new Map<string, string>();
+    for (const s of [...v.sources, ...c.sources]) {
+      const k = pageKey(s);
+      const h = hostOf(s);
+      if (k && h && cited.has(k) && !byHost.has(h)) byHost.set(h, cited.get(k)!);
+    }
+    const sources = [...byHost.values()];
+    if (sources.length < MIN_SOURCES) { dropped.too_few_sources++; return; }
+    const wave = WAVES.findIndex((w) => w.startsWith(c.month));
+    if (wave < 0) { dropped.outside_survey++; return; }
+    if (exists.get(brandId, wave, c.label)) { dropped.duplicate++; return; }
+    const row = insert.get(now, wave, brandId, c.kind, c.label, c.retailer, sources[0], JSON.stringify(sources), c.detail, v.dates ?? c.dates);
+    found.push(toSuggestion(row as unknown as Row));
+  });
   return { found, dropped, query };
 }
 
@@ -142,8 +212,8 @@ export function reviewSuggestion(id: number, action: "keep" | "dismiss"): Sugges
     return toSuggestion({ ...row, status: "dismissed" });
   }
   const ev = db
-    .prepare("INSERT INTO events (wave, brand_id, kind, label, source, url, retailer, detail, dates) VALUES (?,?,?,?, 'web', ?,?,?,?) RETURNING id")
-    .get(row.wave, row.brand_id, row.kind, row.label, row.url, row.retailer, row.detail, row.dates) as { id: number };
+    .prepare("INSERT INTO events (wave, brand_id, kind, label, source, url, sources, retailer, detail, dates) VALUES (?,?,?,?, 'web', ?,?,?,?,?) RETURNING id")
+    .get(row.wave, row.brand_id, row.kind, row.label, row.url, row.sources ?? JSON.stringify([row.url]), row.retailer, row.detail, row.dates) as { id: number };
   db.prepare("UPDATE campaign_suggestions SET status = 'kept', event_id = ? WHERE id = ?").run(ev.id, id);
   return toSuggestion({ ...row, status: "kept", event_id: ev.id });
 }

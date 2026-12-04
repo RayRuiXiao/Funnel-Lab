@@ -65,7 +65,8 @@ CREATE TABLE IF NOT EXISTS events (
   kind TEXT NOT NULL,            -- seasonality | campaign | product | pricing | promotion
   label TEXT NOT NULL,
   source TEXT NOT NULL DEFAULT 'logged', -- logged | web (found by web search, kept by a person)
-  url TEXT,                       -- the source page, for web events
+  url TEXT,                       -- the first source page, for web events
+  sources TEXT,                   -- JSON array of every source page (web events)
   retailer TEXT,                  -- where it ran: a store, a site, or media
   detail TEXT,                    -- what they did, in a sentence or two
   dates TEXT                      -- when it ran, as written (e.g. "3–16 Jul 2026")
@@ -81,7 +82,8 @@ CREATE TABLE IF NOT EXISTS campaign_suggestions (
   kind TEXT NOT NULL,            -- promotion | pricing | campaign | product
   label TEXT NOT NULL,
   retailer TEXT NOT NULL,
-  url TEXT NOT NULL,
+  url TEXT NOT NULL,              -- first source
+  sources TEXT,                   -- JSON array: 2+ pages on different sites that confirm it
   detail TEXT,
   dates TEXT,
   status TEXT NOT NULL DEFAULT 'pending', -- pending | kept | dismissed
@@ -125,12 +127,17 @@ export function getDb(): DatabaseSync {
     // Databases made before web events existed: add the columns in place (no reseed needed).
     const evCols = db.prepare("PRAGMA table_info(events)").all() as { name: string }[];
     if (!evCols.some((c) => c.name === "source")) db.exec("ALTER TABLE events ADD COLUMN source TEXT NOT NULL DEFAULT 'logged'");
-    for (const col of ["url", "retailer", "detail", "dates"]) {
+    for (const col of ["url", "sources", "retailer", "detail", "dates"]) {
       if (!evCols.some((c) => c.name === col)) db.exec(`ALTER TABLE events ADD COLUMN ${col} TEXT`);
     }
     const sgCols = db.prepare("PRAGMA table_info(campaign_suggestions)").all() as { name: string }[];
     for (const col of ["detail", "dates"]) {
       if (!sgCols.some((c) => c.name === col)) db.exec(`ALTER TABLE campaign_suggestions ADD COLUMN ${col} TEXT`);
+    }
+    if (!sgCols.some((c) => c.name === "sources")) {
+      db.exec("ALTER TABLE campaign_suggestions ADD COLUMN sources TEXT");
+      // Finds from before verification don't meet the 2-source bar: drop the ones nobody reviewed.
+      db.exec("DELETE FROM campaign_suggestions WHERE status = 'pending'");
     }
   }
   return db;

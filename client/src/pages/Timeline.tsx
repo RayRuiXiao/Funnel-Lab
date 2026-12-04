@@ -261,8 +261,8 @@ export function Timeline() {
   const events = useAsync(() => labs.events(state.viewId), [state.viewId, rev]);
   const pending = useAsync(() => labs.campaignSuggestions(state.viewId), [state.viewId, rev]);
   const marks: Mark[] = [
-    ...(events.data ?? []).map((e) => ({ key: `e${e.id}`, id: e.id, wave: WAVES.indexOf(e.period), brand_id: e.brand_id, brand_name: e.brand_name, kind: e.kind, label: e.label, status: e.source, url: e.url, retailer: e.retailer, detail: e.detail, dates: e.dates })),
-    ...(pending.data ?? []).map((s) => ({ key: `s${s.id}`, id: s.id, wave: WAVES.indexOf(s.period), brand_id: s.brand_id, brand_name: s.brand_name, kind: s.kind, label: s.label, status: "pending" as const, url: s.url, retailer: s.retailer, detail: s.detail, dates: s.dates })),
+    ...(events.data ?? []).map((e) => ({ key: `e${e.id}`, id: e.id, wave: WAVES.indexOf(e.period), brand_id: e.brand_id, brand_name: e.brand_name, kind: e.kind, label: e.label, status: e.source, url: e.url, sources: e.sources, retailer: e.retailer, detail: e.detail, dates: e.dates })),
+    ...(pending.data ?? []).map((s) => ({ key: `s${s.id}`, id: s.id, wave: WAVES.indexOf(s.period), brand_id: s.brand_id, brand_name: s.brand_name, kind: s.kind, label: s.label, status: "pending" as const, url: s.url, sources: s.sources, retailer: s.retailer, detail: s.detail, dates: s.dates })),
   ];
   // Hovering a marker shows its card; clicking pins it (needed to click Keep / Dismiss).
   const [active, setActive] = useState<ActiveMark | null>(null);

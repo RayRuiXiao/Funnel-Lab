@@ -207,20 +207,29 @@ How AI assistants describe each brand, by month (synthetic): `mention_rate`, `se
 
 Logged market events (campaigns, pack changes, seasonality) used to line up timing in a diagnosis.
 
-Each event has `source`: `logged` (the team's own calendar; fictional in this demo) or `web` (found by the campaign finder below and kept by a person); `url`, the source page for web events; and, when known, `retailer` (where it ran), `detail` (what they did) and `dates` (when, as written). The Timeline shows them as diamonds; diagnosis and Ask AI line changes up against both kinds.
+Each event has `source`: `logged` (the team's own calendar; fictional in this demo) or `web` (found by the campaign finder below and kept by a person); `url` and `sources`, the source pages for web events; and, when known, `retailer` (where it ran), `detail` (what they did) and `dates` (when, as written). The Timeline shows them as diamonds; diagnosis and Ask AI line changes up against both kinds.
 
 ### `POST /v2/labs/category-views/{id}/campaign-suggestions/search`
 
-Body `{ "brand_id": "cerave" }`. Searches the web (OpenRouter's web plugin, 6 results) for that brand's real promotions (at any retailer or online), price changes, campaigns and launches in New Zealand during the survey months. Returns `{ found, dropped, query }`. `found` lists the new suggestions, all `pending`. `dropped` counts what was left out:
+Body `{ "brand_id": "cerave" }`. Finds that brand's real campaigns in New Zealand during the survey months, in two web searches (OpenRouter's web plugin, 10 results each):
+
+1. **Find:** candidate campaigns, each with what, where, when, and its sources.
+2. **Verify:** an independent search that checks each candidate really ran, in a mainstream channel, and collects at least 2 confirming pages.
+
+A campaign means a promotion across a range or the whole brand, advertising, a launch, or a lasting price change. A markdown on one product isn't one. Mainstream means national NZ pharmacy chains, department stores, supermarkets, the brand's own channels and national media; small or overseas shops don't count. The server enforces these rules itself rather than trusting the model.
+
+Returns `{ found, dropped, query }`. `found` lists the new suggestions, all `pending`, each with `sources` (2 or more pages on different sites). `dropped` counts what was left out:
 
 | Field | Why it was left out |
 |---|---|
-| `no_source` | Its link isn't a page the search actually returned, so it may be made up. |
-| `outside_survey` | Its month is outside the survey's 12 months. |
-| `duplicate` | The same brand, month and link was already found. |
+| `not_verified` | The verify search couldn't confirm it. |
+| `not_a_campaign` | One product only, or only at small or overseas shops. |
+| `too_few_sources` | Fewer than 2 confirming pages on different sites that the searches actually returned (made-up links don't count). |
+| `outside_survey` | It started outside the survey's 12 months. |
+| `duplicate` | The same brand, month and name was already found. |
 | `unreadable` | The model's item didn't match the expected shape. |
 
-Counts as one assistant call (per-visitor cap) and one web search (`WEB_SEARCHES_PER_DAY`). Returns `503 web_search_unavailable` without `OPENROUTER_API_KEY`.
+Counts as one assistant call (per-visitor cap) and two web searches (`WEB_SEARCHES_PER_DAY`). Returns `503 web_search_unavailable` without `OPENROUTER_API_KEY`.
 
 ### `GET /v2/labs/category-views/{id}/campaign-suggestions`
 
