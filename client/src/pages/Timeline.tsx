@@ -47,9 +47,11 @@ function ChangeBadge({ x, y, change, onExplain }: { x: number; y: number; change
   );
 }
 
-function LineChart({ items, waves, selected, smoothing, onExplain, marks = [], onMark }: {
+function LineChart({ items, waves, selected, smoothing, onExplain, marks = [], onMark, focus }: {
   items: FunnelItem[]; waves: number[]; selected: string[]; smoothing: number; onExplain: (i: FunnelItem) => void;
   marks?: Mark[]; onMark?: (m: ActiveMark | null) => void;
+  /** The one highlighted brand whose likely range is shaded. */
+  focus?: string;
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const byBrand = useMemo(() => {
@@ -66,6 +68,16 @@ function LineChart({ items, waves, selected, smoothing, onExplain, marks = [], o
   const pointAt = (id: string, w: number) => byBrand.get(id)?.find((p) => WAVES.indexOf(p.period) === w);
   const startY = spread(sel.map((id) => ({ id, y: y(pointAt(id, first)?.value.percent ?? 0) })));
   const endY = spread(sel.map((id) => ({ id, y: y(pointAt(id, last)?.value.percent ?? 0) })));
+
+  // One shaded band, for the focus brand only, when any of its points rest on under 200 people.
+  const focusPts = focus && sel.includes(focus) ? byBrand.get(focus) ?? [] : [];
+  const band = focusPts.some(isWeak)
+    ? [
+        ...focusPts.map((p, i) => `${i ? "L" : "M"}${x(WAVES.indexOf(p.period))},${y(p.precision.ci[1])}`),
+        ...[...focusPts].reverse().map((p) => `L${x(WAVES.indexOf(p.period))},${y(p.precision.ci[0])}`),
+        "Z",
+      ].join(" ")
+    : null;
 
   const hovered = hover === null ? [] : sel.map((id) => pointAt(id, hover)).filter((p): p is FunnelItem => !!p).sort((a, b) => b.value.percent - a.value.percent);
 
@@ -90,35 +102,33 @@ function LineChart({ items, waves, selected, smoothing, onExplain, marks = [], o
       ))}
       {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={PAD.t} y2={y(0)} stroke="#b9aae6" strokeDasharray="3 3" />}
 
-      {/* Unselected brands first (thin), selected on top (thicker, with dots). */}
-      {[...byBrand].sort(([a], [b]) => Number(sel.includes(a)) - Number(sel.includes(b))).map(([brand, pts]) => {
-        const on = sel.includes(brand);
+      {/* Background brands (thin, faded more while a band is shown), then the band, then highlighted brands on top. */}
+      {[...byBrand].filter(([b]) => !sel.includes(b)).map(([brand, pts]) => (
+        <path key={brand} d={linePath(pts, x, y)} fill="none" stroke={colorOf(brand)} strokeWidth={1.6} opacity={band ? 0.35 : 0.55} />
+      ))}
+      {band && focus && (
+        <path d={band} fill={colorOf(focus)} fillOpacity={0.16} stroke={colorOf(focus)} strokeOpacity={0.35} strokeWidth={1} aria-label="Likely range" />
+      )}
+      {sel.map((brand) => {
+        const pts = byBrand.get(brand)!;
         const color = colorOf(brand);
-        const d = pts.map((p, i) => `${i ? "L" : "M"}${x(WAVES.indexOf(p.period))},${y(p.value.percent)}`).join(" ");
         return (
-          <g key={brand} opacity={on ? 1 : 0.55}>
-            <path d={d} fill="none" stroke={color} strokeWidth={on ? 2.6 : 1.6} />
-            {on && pts.map((p) => {
+          <g key={brand}>
+            <path d={linePath(pts, x, y)} fill="none" stroke={color} strokeWidth={2.6} />
+            {pts.map((p) => {
               const cx = x(WAVES.indexOf(p.period));
               const cy = y(p.value.percent);
-              if (!isWeak(p)) return <circle key={p.period} cx={cx} cy={cy} r="3.5" fill={color} />;
-              // Weak sample: a whisker over the 95% range and a hollow dot, so it reads as "could be anywhere here".
-              const [lo, hi] = p.precision.ci;
-              return (
-                <g key={p.period} aria-label={`${pct(p.value.percent)}, likely ${pct(lo)} to ${pct(hi)}`}>
-                  <line x1={cx} x2={cx} y1={y(hi)} y2={y(lo)} stroke={color} strokeWidth={1.4} opacity={0.55} />
-                  <line x1={cx - 4} x2={cx + 4} y1={y(hi)} y2={y(hi)} stroke={color} strokeWidth={1.4} opacity={0.55} />
-                  <line x1={cx - 4} x2={cx + 4} y1={y(lo)} y2={y(lo)} stroke={color} strokeWidth={1.4} opacity={0.55} />
-                  <circle cx={cx} cy={cy} r="3.6" fill="#fbf9f5" stroke={color} strokeWidth={1.8} />
-                </g>
-              );
+              // Hollow dot: under 200 people behind this point.
+              return isWeak(p)
+                ? <circle key={p.period} cx={cx} cy={cy} r="3.6" fill="#fbf9f5" stroke={color} strokeWidth={1.8} />
+                : <circle key={p.period} cx={cx} cy={cy} r="3.5" fill={color} />;
             })}
-            {hover !== null && pts.filter((p) => WAVES.indexOf(p.period) === hover).map((p) => (
-              <circle key={p.period} cx={x(hover)} cy={y(p.value.percent)} r="4" fill="white" stroke={color} strokeWidth="2" />
-            ))}
           </g>
         );
       })}
+      {hover !== null && [...byBrand].map(([brand, pts]) => pts.filter((p) => WAVES.indexOf(p.period) === hover).map((p) => (
+        <circle key={brand} cx={x(hover)} cy={y(p.value.percent)} r="4" fill="white" stroke={colorOf(brand)} strokeWidth="2" opacity={sel.includes(brand) ? 1 : 0.55} />
+      )))}
 
       {/* Campaigns for highlighted brands: a dashed line through the month, markers on top. */}
       {waves.map((w) => {
@@ -188,6 +198,9 @@ function LineChart({ items, waves, selected, smoothing, onExplain, marks = [], o
     </div>
   );
 }
+
+const linePath = (pts: FunnelItem[], x: (w: number) => number, y: (v: number) => number) =>
+  pts.map((p, i) => `${i ? "L" : "M"}${x(WAVES.indexOf(p.period))},${y(p.value.percent)}`).join(" ");
 
 /** Fewer than 200 people behind the point (Directional or Insufficient), so its range is wide. */
 const isWeak = (p: FunnelItem) => p.sample.indicator !== "RELIABLE";
@@ -275,6 +288,9 @@ export function Timeline() {
     return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", close); };
   }, [active?.pinned]);
   const latest = (series.data ?? []).filter((i) => i.period === WAVES[state.endWave]).sort((a, b) => b.value.percent - a.value.percent);
+  const [hoverBrand, setHoverBrand] = useState<string | null>(null);
+  const focus = hoverBrand && picked.includes(hoverBrand) ? hoverBrand : picked.find((id) => (series.data ?? []).some((p) => p.brand_id === id));
+  const bandShown = !!focus && (series.data ?? []).some((p) => p.brand_id === focus && isWeak(p));
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const f = toFilterStrings(state.filters).map((s) => s.split(":")[1]);
   const filteredBy = [`${waveLabel(Math.max(0, state.endWave - state.smoothing + 1))} — ${waveLabel(state.endWave)}`, f.length ? f.join(", ") : "All demographics", CATEGORY_VIEW.category.name, CATEGORY_VIEW.geography.name];
@@ -308,7 +324,7 @@ export function Timeline() {
           <p className="mb-3 text-[11px] text-ink-soft">Filtered by: {filteredBy.join("  |  ")}</p>
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_230px]">
             <div className="relative">
-              <LineChart items={series.data ?? []} waves={waves} selected={picked} smoothing={state.smoothing} onExplain={explain} marks={marks} onMark={onMark} />
+              <LineChart items={series.data ?? []} waves={waves} selected={picked} smoothing={state.smoothing} onExplain={explain} marks={marks} onMark={onMark} focus={focus} />
               {active && <MarkCard key={active.mark.key} viewId={state.viewId} active={active} onClose={() => setActive(null)} onReviewed={() => { setActive(null); setRev((r) => r + 1); }} />}
             </div>
             <div>
@@ -317,7 +333,12 @@ export function Timeline() {
                   const on = picked.includes(i.brand_id);
                   const sig = i.change?.is_significant;
                   return (
-                    <li key={i.brand_id} className={`flex items-center rounded-full transition ${on ? "bg-lavender-100" : "bg-white hover:bg-lavender-50"}`}>
+                    <li
+                      key={i.brand_id}
+                      onMouseEnter={() => setHoverBrand(i.brand_id)}
+                      onMouseLeave={() => setHoverBrand(null)}
+                      className={`flex items-center rounded-full transition ${on ? "bg-lavender-100" : "bg-white hover:bg-lavender-50"} ${bandShown && i.brand_id === focus ? "ring-1 ring-lavender-300" : ""}`}
+                    >
                       <button type="button" onClick={() => toggle(i.brand_id)} aria-pressed={on} className="flex min-w-0 flex-1 items-center gap-2 px-3 py-1 text-left text-sm">
                         <span className="size-3 shrink-0 rounded-full" style={{ background: colorOf(i.brand_id) }} />
                         <span className="w-9 shrink-0 text-[13px] font-semibold tabular-nums">{pct(i.value.percent)}</span>
@@ -344,13 +365,12 @@ export function Timeline() {
               <p className="mt-3 px-1 text-[11px] leading-snug text-ink-soft">
                 Click a brand to highlight it. Filled arrows are real changes: click one to ask why.
               </p>
-              <p className="mt-2 flex items-start gap-2 px-1 text-[11px] leading-snug text-ink-soft">
-                <svg viewBox="0 0 12 20" className="mt-0.5 h-4 w-2.5 shrink-0" aria-hidden>
-                  <path d="M6 1V19M3 1H9M3 19H9" stroke="#6b6185" strokeWidth="1.4" />
-                  <circle cx="6" cy="10" r="3.4" fill="#fbf9f5" stroke="#6b6185" strokeWidth="1.6" />
-                </svg>
-                Under 200 people: the bar shows the likely range.
-              </p>
+              {bandShown && focus && (
+                <p className="mt-2 flex items-start gap-2 px-1 text-[11px] leading-snug text-ink-soft">
+                  <span className="mt-0.5 h-3 w-4 shrink-0 rounded-sm" style={{ background: colorOf(focus), opacity: 0.25 }} aria-hidden />
+                  <span>Shaded: {BRANDS.find((b) => b.id === focus)?.name}'s likely range. Hollow dots: under 200 people. Hover a brand to switch.</span>
+                </p>
+              )}
             </div>
           </div>
         </div>
