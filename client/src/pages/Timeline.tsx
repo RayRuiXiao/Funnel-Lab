@@ -61,8 +61,12 @@ function LineChart({ items, waves, selected, smoothing, onExplain }: { items: Fu
   const startY = spread(sel.map((id) => ({ id, y: y(pointAt(id, first)?.value.percent ?? 0) })));
   const endY = spread(sel.map((id) => ({ id, y: y(pointAt(id, last)?.value.percent ?? 0) })));
 
+  const hovered = hover === null ? [] : sel.map((id) => pointAt(id, hover)).filter((p): p is FunnelItem => !!p).sort((a, b) => b.value.percent - a.value.percent);
+
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Metric over time by brand" onMouseLeave={() => setHover(null)}>
+    <div className="relative" onMouseLeave={() => setHover(null)}>
+    {hover !== null && hovered.length > 0 && <RangeTooltip points={hovered} wave={hover} left={(x(hover) / W) * 100} />}
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Metric over time by brand">
       {ticks.map((t) => (
         <g key={t}>
           <line x1={PAD.l - 28} x2={PAD.l - 24} y1={y(t)} y2={y(t)} stroke="#3b2f5c" />
@@ -88,12 +92,23 @@ function LineChart({ items, waves, selected, smoothing, onExplain }: { items: Fu
         return (
           <g key={brand} opacity={on ? 1 : 0.55}>
             <path d={d} fill="none" stroke={color} strokeWidth={on ? 2.6 : 1.6} />
-            {on && pts.map((p) => <circle key={p.period} cx={x(WAVES.indexOf(p.period))} cy={y(p.value.percent)} r="3.5" fill={color} />)}
+            {on && pts.map((p) => {
+              const cx = x(WAVES.indexOf(p.period));
+              const cy = y(p.value.percent);
+              if (!isWeak(p)) return <circle key={p.period} cx={cx} cy={cy} r="3.5" fill={color} />;
+              // Weak sample: a whisker over the 95% range and a hollow dot, so it reads as "could be anywhere here".
+              const [lo, hi] = p.precision.ci;
+              return (
+                <g key={p.period} aria-label={`${pct(p.value.percent)}, likely ${pct(lo)} to ${pct(hi)}`}>
+                  <line x1={cx} x2={cx} y1={y(hi)} y2={y(lo)} stroke={color} strokeWidth={1.4} opacity={0.55} />
+                  <line x1={cx - 4} x2={cx + 4} y1={y(hi)} y2={y(hi)} stroke={color} strokeWidth={1.4} opacity={0.55} />
+                  <line x1={cx - 4} x2={cx + 4} y1={y(lo)} y2={y(lo)} stroke={color} strokeWidth={1.4} opacity={0.55} />
+                  <circle cx={cx} cy={cy} r="3.6" fill="#fbf9f5" stroke={color} strokeWidth={1.8} />
+                </g>
+              );
+            })}
             {hover !== null && pts.filter((p) => WAVES.indexOf(p.period) === hover).map((p) => (
-              <g key={p.period}>
-                <circle cx={x(hover)} cy={y(p.value.percent)} r="4" fill="white" stroke={color} strokeWidth="2" />
-                {on && <text x={x(hover) + 7} y={y(p.value.percent) - 7} className="fill-ink text-[10px] font-semibold">{pct(p.value.percent)}</text>}
-              </g>
+              <circle key={p.period} cx={x(hover)} cy={y(p.value.percent)} r="4" fill="white" stroke={color} strokeWidth="2" />
             ))}
           </g>
         );
@@ -126,6 +141,50 @@ function LineChart({ items, waves, selected, smoothing, onExplain }: { items: Fu
         {smoothing === 1 ? "Monthly" : `${smoothing}-month rolling average`}
       </text>
     </svg>
+    </div>
+  );
+}
+
+/** Fewer than 200 people behind the point (Directional or Insufficient), so its range is wide. */
+const isWeak = (p: FunnelItem) => p.sample.indicator !== "RELIABLE";
+
+/** Hover card for one month: value and 95% range per highlighted brand. Hollow dot = under 200 people. */
+function RangeTooltip({ points, wave, left }: { points: FunnelItem[]; wave: number; left: number }) {
+  const flip = left > 55; // keep the card inside the chart on the right-hand side
+  return (
+    <div
+      role="tooltip"
+      className="pointer-events-none absolute top-2 z-20 rounded-xl bg-white px-3 py-2.5 text-xs shadow-[0_8px_24px_rgba(59,47,92,0.12)] ring-1 ring-[#e4dfec]"
+      style={flip ? { right: `${100 - left + 2}%` } : { left: `${left + 2}%` }}
+    >
+      <table className="tabular-nums">
+        <thead>
+          <tr className="text-[10px] text-ink-soft">
+            <th className="pb-1.5 pr-4 text-left text-xs font-semibold text-ink">{waveLabel(wave)}</th>
+            <th />
+            <th className="pb-1.5 pl-3 text-right font-normal">Likely range</th>
+          </tr>
+        </thead>
+        <tbody>
+          {points.map((p) => {
+            const [lo, hi] = p.precision.ci;
+            const c = colorOf(p.brand_id);
+            return (
+              <tr key={p.brand_id}>
+                <td className="py-0.5 pr-4">
+                  <span className="flex items-center gap-2 whitespace-nowrap">
+                    <span className="size-2.5 shrink-0 rounded-full" style={isWeak(p) ? { border: `2px solid ${c}` } : { background: c }} />
+                    {p.brand_name}
+                  </span>
+                </td>
+                <td className="py-0.5 text-right font-semibold">{pct(p.value.percent)}</td>
+                <td className="py-0.5 pl-3 text-right text-ink-soft">{Math.round(lo * 100)}–{pct(hi)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -208,7 +267,14 @@ export function Timeline() {
                 })}
               </ul>
               <p className="mt-3 px-1 text-[11px] leading-snug text-ink-soft">
-                Click a brand to show its values. Filled arrows mark a statistically significant change against the previous {state.smoothing} months; click one, or "Why?", to ask AI what drove it.
+                Click a brand to highlight it. Filled arrows are real changes: click one to ask why.
+              </p>
+              <p className="mt-2 flex items-start gap-2 px-1 text-[11px] leading-snug text-ink-soft">
+                <svg viewBox="0 0 12 20" className="mt-0.5 h-4 w-2.5 shrink-0" aria-hidden>
+                  <path d="M6 1V19M3 1H9M3 19H9" stroke="#6b6185" strokeWidth="1.4" />
+                  <circle cx="6" cy="10" r="3.4" fill="#fbf9f5" stroke="#6b6185" strokeWidth="1.6" />
+                </svg>
+                Under 200 people: the bar shows the likely range.
               </p>
             </div>
           </div>
