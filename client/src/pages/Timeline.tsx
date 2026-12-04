@@ -61,8 +61,12 @@ function LineChart({ items, waves, selected, smoothing, onExplain }: { items: Fu
   const startY = spread(sel.map((id) => ({ id, y: y(pointAt(id, first)?.value.percent ?? 0) })));
   const endY = spread(sel.map((id) => ({ id, y: y(pointAt(id, last)?.value.percent ?? 0) })));
 
+  const hovered = hover === null ? [] : sel.map((id) => pointAt(id, hover)).filter((p): p is FunnelItem => !!p).sort((a, b) => b.value.percent - a.value.percent);
+
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Metric over time by brand" onMouseLeave={() => setHover(null)}>
+    <div className="relative" onMouseLeave={() => setHover(null)}>
+    {hover !== null && hovered.length > 0 && <RangeTooltip points={hovered} wave={hover} smoothing={smoothing} left={(x(hover) / W) * 100} />}
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Metric over time by brand">
       {ticks.map((t) => (
         <g key={t}>
           <line x1={PAD.l - 28} x2={PAD.l - 24} y1={y(t)} y2={y(t)} stroke="#3b2f5c" />
@@ -88,12 +92,23 @@ function LineChart({ items, waves, selected, smoothing, onExplain }: { items: Fu
         return (
           <g key={brand} opacity={on ? 1 : 0.55}>
             <path d={d} fill="none" stroke={color} strokeWidth={on ? 2.6 : 1.6} />
-            {on && pts.map((p) => <circle key={p.period} cx={x(WAVES.indexOf(p.period))} cy={y(p.value.percent)} r="3.5" fill={color} />)}
+            {on && pts.map((p) => {
+              const cx = x(WAVES.indexOf(p.period));
+              const cy = y(p.value.percent);
+              if (!isWeak(p)) return <circle key={p.period} cx={cx} cy={cy} r="3.5" fill={color} />;
+              // Weak sample: a whisker over the 95% range and a hollow dot, so it reads as "could be anywhere here".
+              const [lo, hi] = p.precision.ci;
+              return (
+                <g key={p.period} aria-label={`${pct(p.value.percent)}, likely ${pct(lo)} to ${pct(hi)}`}>
+                  <line x1={cx} x2={cx} y1={y(hi)} y2={y(lo)} stroke={color} strokeWidth={1.4} opacity={0.55} />
+                  <line x1={cx - 4} x2={cx + 4} y1={y(hi)} y2={y(hi)} stroke={color} strokeWidth={1.4} opacity={0.55} />
+                  <line x1={cx - 4} x2={cx + 4} y1={y(lo)} y2={y(lo)} stroke={color} strokeWidth={1.4} opacity={0.55} />
+                  <circle cx={cx} cy={cy} r="3.6" fill="#fbf9f5" stroke={color} strokeWidth={1.8} />
+                </g>
+              );
+            })}
             {hover !== null && pts.filter((p) => WAVES.indexOf(p.period) === hover).map((p) => (
-              <g key={p.period}>
-                <circle cx={x(hover)} cy={y(p.value.percent)} r="4" fill="white" stroke={color} strokeWidth="2" />
-                {on && <text x={x(hover) + 7} y={y(p.value.percent) - 7} className="fill-ink text-[10px] font-semibold">{pct(p.value.percent)}</text>}
-              </g>
+              <circle key={p.period} cx={x(hover)} cy={y(p.value.percent)} r="4" fill="white" stroke={color} strokeWidth="2" />
             ))}
           </g>
         );
@@ -126,6 +141,50 @@ function LineChart({ items, waves, selected, smoothing, onExplain }: { items: Fu
         {smoothing === 1 ? "Monthly" : `${smoothing}-month rolling average`}
       </text>
     </svg>
+    </div>
+  );
+}
+
+/** Fewer than 200 people behind the point (Directional or Insufficient), so its range is wide. */
+const isWeak = (p: FunnelItem) => p.sample.indicator !== "RELIABLE";
+
+/** Hover card for one month: each highlighted brand's value, its likely range and who it's based on. */
+function RangeTooltip({ points, wave, smoothing, left }: { points: FunnelItem[]; wave: number; smoothing: number; left: number }) {
+  const flip = left > 55; // keep the card inside the chart on the right-hand side
+  return (
+    <div
+      role="tooltip"
+      className="pointer-events-none absolute top-2 z-20 w-64 rounded-xl bg-white p-3 text-xs shadow-lg ring-1 ring-[#e6e0f0]"
+      style={flip ? { right: `${100 - left + 2}%` } : { left: `${left + 2}%` }}
+    >
+      <p className="mb-2 font-semibold">
+        {waveLabel(wave)}
+        {smoothing > 1 && <span className="font-normal text-ink-soft"> · {smoothing}-month average</span>}
+      </p>
+      <ul className="space-y-1.5">
+        {points.map((p) => {
+          const [lo, hi] = p.precision.ci;
+          const weak = isWeak(p);
+          return (
+            <li key={p.brand_id} className="flex items-start gap-2">
+              <span className="mt-1 size-2.5 shrink-0 rounded-full" style={weak ? { border: `2px solid ${colorOf(p.brand_id)}` } : { background: colorOf(p.brand_id) }} />
+              <span className="min-w-0 flex-1">
+                <span className="flex items-baseline justify-between gap-2">
+                  <span className="truncate">{p.brand_name}</span>
+                  <span className="font-semibold tabular-nums">{pct(p.value.percent)}</span>
+                </span>
+                <span className={`block tabular-nums ${weak ? "text-amber-800" : "text-ink-soft"}`}>
+                  Likely {pct(lo)}–{pct(hi)} · {p.sample.size} people{weak && (p.sample.indicator === "INSUFFICIENT" ? " · too few" : " · directional")}
+                </span>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-2 border-t border-[#efeaf5] pt-2 text-[11px] leading-snug text-ink-soft">
+        "Likely" is the 95% range: where the true value almost certainly sits, given how many people answered.
+      </p>
+    </div>
   );
 }
 
@@ -209,6 +268,13 @@ export function Timeline() {
               </ul>
               <p className="mt-3 px-1 text-[11px] leading-snug text-ink-soft">
                 Click a brand to show its values. Filled arrows mark a statistically significant change against the previous {state.smoothing} months; click one, or "Why?", to ask AI what drove it.
+              </p>
+              <p className="mt-2 flex items-start gap-2 px-1 text-[11px] leading-snug text-ink-soft">
+                <svg viewBox="0 0 12 20" className="mt-0.5 h-4 w-2.5 shrink-0" aria-hidden>
+                  <path d="M6 1V19M3 1H9M3 19H9" stroke="#6b6185" strokeWidth="1.4" />
+                  <circle cx="6" cy="10" r="3.4" fill="#fbf9f5" stroke="#6b6185" strokeWidth="1.6" />
+                </svg>
+                Hollow dots are based on fewer than 200 people; the whisker shows the range the true value likely sits in. Hover any month for exact ranges.
               </p>
             </div>
           </div>
