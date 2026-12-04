@@ -1,9 +1,12 @@
 // Funnel → Timeline, laid out like Tracksuit's: "Show trends for: <metric>" above the filters,
 // an "<Metric> over time" card, value pills at the start and end of each highlighted line with a
 // change badge (filled = statistically significant), and a legend you click to highlight brands.
+// Diamonds along the bottom mark market events for highlighted brands: solid for logged or kept
+// ones, dashed for web-found campaigns still waiting for review (see CampaignFinder below the chart).
 import { useEffect, useMemo, useState } from "react";
 import { BRANDS, CATEGORY_VIEW, METRICS, METRIC_LABEL, WAVES, waveLabel, type Metric } from "../../../lib/domain.ts";
-import { api, pct, type FunnelItem } from "../api.ts";
+import { api, labs, pct, type FunnelItem } from "../api.ts";
+import { CampaignFinder, kindLabel } from "../components/CampaignFinder.tsx";
 import { FilterBar } from "../components/FilterBar.tsx";
 import { MenuItem, MenuLabel, TitleDropdown } from "../components/Menu.tsx";
 import { ReliabilityMeter } from "../components/ReliabilityMeter.tsx";
@@ -15,6 +18,14 @@ const H = 380;
 const PAD = { l: 92, r: 128, t: 18, b: 40 };
 const PILL_H = 20;
 const colorOf = (id: string) => BRANDS.find((b) => b.id === id)?.color ?? "#999";
+
+/** A diamond on the chart: a market event, or a web-found campaign waiting for review. */
+interface Mark { key: string; wave: number; brand_id: string; brand_name: string; kind: string; label: string; status: "logged" | "web" | "pending" }
+const MARK_SOURCE: Record<Mark["status"], string> = {
+  logged: "Logged by your team",
+  web: "Found on the web, kept by your team",
+  pending: "Found on the web: review it below the chart",
+};
 
 /** Spreads labels that would overlap (same y) so each stays readable, keeping their order. */
 function spread(ys: { id: string; y: number }[], gap = PILL_H + 4) {
@@ -44,7 +55,10 @@ function ChangeBadge({ x, y, change, onExplain }: { x: number; y: number; change
   );
 }
 
-function LineChart({ items, waves, selected, smoothing, onExplain }: { items: FunnelItem[]; waves: number[]; selected: string[]; smoothing: number; onExplain: (i: FunnelItem) => void }) {
+function LineChart({ items, waves, selected, smoothing, onExplain, marks = [], onMark }: {
+  items: FunnelItem[]; waves: number[]; selected: string[]; smoothing: number; onExplain: (i: FunnelItem) => void;
+  marks?: Mark[]; onMark?: (m: { mark: Mark; left: number; top: number } | null) => void;
+}) {
   const [hover, setHover] = useState<number | null>(null);
   const byBrand = useMemo(() => {
     const m = new Map<string, FunnelItem[]>();
@@ -98,6 +112,34 @@ function LineChart({ items, waves, selected, smoothing, onExplain }: { items: Fu
           </g>
         );
       })}
+
+      {/* Market events for highlighted brands, stacked upwards from the axis. */}
+      {waves.flatMap((w) =>
+        marks.filter((m) => m.wave === w && sel.includes(m.brand_id)).map((m, i) => {
+          const cx = x(w);
+          const cy = y(0) - 9 - i * 13;
+          const color = colorOf(m.brand_id);
+          return (
+            <g
+              key={m.key}
+              transform={`translate(${cx},${cy}) rotate(45)`}
+              className="cursor-default"
+              onMouseEnter={() => onMark?.({ mark: m, left: (cx / W) * 100, top: (cy / H) * 100 })}
+              onMouseLeave={() => onMark?.(null)}
+              aria-label={`${m.brand_name}: ${m.label}`}
+            >
+              <rect x={-8} y={-8} width={16} height={16} fill="transparent" />
+              <rect
+                x={-4.5} y={-4.5} width={9} height={9} rx={1.5}
+                fill={m.status === "pending" ? "#fbf9f5" : color}
+                stroke={m.status === "pending" ? color : "#fbf9f5"}
+                strokeWidth={1.5}
+                strokeDasharray={m.status === "pending" ? "2 1.5" : undefined}
+              />
+            </g>
+          );
+        }),
+      )}
 
       {/* Start and end pills for highlighted brands, with the change badge at the end. */}
       {sel.map((id) => {
@@ -153,6 +195,15 @@ export function Timeline() {
     [state.viewId, state.endWave, state.smoothing, JSON.stringify(state.filters), state.brands.join(), metric],
   );
   const waves = Array.from({ length: state.endWave - firstWave + 1 }, (_, i) => firstWave + i);
+  // Market events and web-found campaigns; `rev` reloads them after a search or a review.
+  const [rev, setRev] = useState(0);
+  const events = useAsync(() => labs.events(state.viewId), [state.viewId, rev]);
+  const pending = useAsync(() => labs.campaignSuggestions(state.viewId), [state.viewId, rev]);
+  const marks: Mark[] = [
+    ...(events.data ?? []).map((e) => ({ key: `e${e.id}`, wave: WAVES.indexOf(e.period), brand_id: e.brand_id, brand_name: e.brand_name, kind: e.kind, label: e.label, status: e.source })),
+    ...(pending.data ?? []).map((s) => ({ key: `s${s.id}`, wave: WAVES.indexOf(s.period), brand_id: s.brand_id, brand_name: s.brand_name, kind: s.kind, label: `${s.label} (${s.retailer})`, status: "pending" as const })),
+  ];
+  const [markHover, setMarkHover] = useState<{ mark: Mark; left: number; top: number } | null>(null);
   const latest = (series.data ?? []).filter((i) => i.period === WAVES[state.endWave]).sort((a, b) => b.value.percent - a.value.percent);
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const f = toFilterStrings(state.filters).map((s) => s.split(":")[1]);
@@ -180,7 +231,10 @@ export function Timeline() {
         <div className="rounded-2xl bg-[#fbf9f5] p-4 sm:p-5">
           <p className="mb-3 text-[11px] text-ink-soft">Filtered by: {filteredBy.join("  |  ")}</p>
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_230px]">
-            <LineChart items={series.data ?? []} waves={waves} selected={picked} smoothing={state.smoothing} onExplain={explain} />
+            <div className="relative">
+              <LineChart items={series.data ?? []} waves={waves} selected={picked} smoothing={state.smoothing} onExplain={explain} marks={marks} onMark={setMarkHover} />
+              {markHover && <MarkCard {...markHover} />}
+            </div>
             <div>
               <ul className="space-y-1.5">
                 {latest.map((i) => {
@@ -207,6 +261,10 @@ export function Timeline() {
                   );
                 })}
               </ul>
+              <p className="mt-2 flex items-start gap-2 px-1 text-[11px] leading-snug text-ink-soft">
+                <svg viewBox="0 0 12 12" className="mt-0.5 size-3 shrink-0" aria-hidden><rect x="2.5" y="2.5" width="7" height="7" rx="1" transform="rotate(45 6 6)" fill="#6b6185" /></svg>
+                Diamonds mark campaigns and promotions for highlighted brands; dashed ones are web finds waiting for review. Hover one for details.
+              </p>
               <p className="mt-3 px-1 text-[11px] leading-snug text-ink-soft">
                 Click a brand to show its values. Filled arrows mark a statistically significant change against the previous {state.smoothing} months; click one, or "Why?", to ask AI what drove it.
               </p>
@@ -214,6 +272,32 @@ export function Timeline() {
           </div>
         </div>
       </section>
+
+      <CampaignFinder
+        viewId={state.viewId}
+        pending={pending.data ?? []}
+        onSearched={(id) => setPicked((p) => (p.includes(id) ? p : [...p, id]))}
+        onChanged={() => setRev((r) => r + 1)}
+      />
+    </div>
+  );
+}
+
+/** Hover card for an event diamond. */
+function MarkCard({ mark, left, top }: { mark: Mark; left: number; top: number }) {
+  const flip = left > 60;
+  return (
+    <div
+      role="tooltip"
+      className="pointer-events-none absolute z-20 w-64 -translate-y-full rounded-xl bg-white p-3 text-xs shadow-lg ring-1 ring-[#e6e0f0]"
+      style={{ top: `calc(${top}% - 10px)`, ...(flip ? { right: `${100 - left - 2}%` } : { left: `${left - 2}%` }) }}
+    >
+      <p className="mb-1 flex items-center gap-1.5 font-semibold">
+        <span className="size-2.5 rounded-full" style={{ background: colorOf(mark.brand_id) }} />
+        {mark.brand_name} · {waveLabel(mark.wave)}
+      </p>
+      <p className="text-sm leading-snug">{mark.label}</p>
+      <p className="mt-1.5 text-[11px] text-ink-soft">{kindLabel(mark.kind)} · {MARK_SOURCE[mark.status]}</p>
     </div>
   );
 }

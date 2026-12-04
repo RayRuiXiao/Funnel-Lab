@@ -125,6 +125,15 @@ export interface ReliabilityReport {
   value: number; range: [number, number]; smallest_detectable_change: number; plain_language: string; fixes: Fix[];
 }
 export interface BoostLead { id: number; status: string; group: string; next_step: string }
+/** A market event on the timeline: logged by the team, or found by web search and kept by a person. */
+export interface MarketEvent { id: number; period: string; brand_id: BrandId; brand_name: string; kind: string; label: string; source: "logged" | "web"; url: string | null }
+export interface CampaignSuggestion {
+  id: number; brand_id: BrandId; brand_name: string; period: string; kind: string; label: string; retailer: string; url: string;
+  status: "pending" | "kept" | "dismissed"; found_at: string; event_id: number | null;
+}
+export interface CampaignSearch { found: CampaignSuggestion[]; dropped: { no_source: number; outside_survey: number; duplicate: number; unreadable: number }; query: string }
+const postJson = async <T>(path: string, body: object = {}) =>
+  readJson<T>(await fetch(`${API_BASE}/v2${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
 
 export const labs = {
   reliability: (id: string, p: { filters: string[]; metric: Metric; end_period: string; smoothing: string }) =>
@@ -137,6 +146,11 @@ export const labs = {
     });
     return readJson<BoostLead>(res);
   },
+  events: (id: string) => getAll<MarketEvent>(`/labs/category-views/${id}/events`, {}),
+  campaignSuggestions: (id: string) => getAll<CampaignSuggestion>(`/labs/category-views/${id}/campaign-suggestions`, { status: "pending" }),
+  findCampaigns: (id: string, brand_id: string) => postJson<CampaignSearch>(`/labs/category-views/${id}/campaign-suggestions/search`, { brand_id }),
+  reviewCampaign: (id: string, suggestionId: number, action: "keep" | "dismiss") =>
+    postJson<CampaignSuggestion>(`/labs/category-views/${id}/campaign-suggestions/${suggestionId}/${action}`),
 };
 
 // ---------- "Ask" chat (/v2/labs) ----------

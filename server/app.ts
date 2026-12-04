@@ -18,7 +18,8 @@ import { ACCOUNT_BRAND, BRANDS, CATEGORY_VIEW, LATEST_WAVE, METRICS, SYNTHETIC_N
 import { ApiError } from "./errors.ts";
 import { chat } from "./chat.ts";
 import { diagnose } from "./diagnose.ts";
-import { takeBoost, takeModelCall, visitor } from "./limits.ts";
+import { findCampaigns, listSuggestions, reviewSuggestion } from "./campaigns.ts";
+import { takeBoost, takeCampaignEdit, takeModelCall, takeWebSearch, visitor } from "./limits.ts";
 import { createBoostLead, listBoostLeads, reliabilityReport } from "./reliability.ts";
 import {
   aiPerception, categoryViewMetadata, categoryViewSummary, events, conversion, funnelSeries, parseFilters, parseSmoothing, profile, statements, waveIndex, windowEnding,
@@ -243,10 +244,34 @@ app.post("/v2/labs/category-views/:id/chat", async (c) => {
   return c.json({ ...(await chat(body.messages)), notice: SYNTHETIC_NOTICE });
 });
 
-// Logged market events (fictional) used to line up timing.
+// Market events used to line up timing: the fictional logged ones, plus web-found campaigns a person kept.
 app.get("/v2/labs/category-views/:id/events", (c) => {
   requireView(c);
   return paginate(c, events().map(({ wave: _w, ...e }) => e));
+});
+
+// Campaign finder: web search for a brand's promotions and campaigns, reviewed before they reach the timeline.
+app.get("/v2/labs/category-views/:id/campaign-suggestions", (c) => {
+  requireView(c);
+  const q = validate(z.object({ status: z.enum(["pending", "kept", "dismissed"]).optional() }), c.req.query());
+  return paginate(c, listSuggestions(q.status));
+});
+app.post("/v2/labs/category-views/:id/campaign-suggestions/search", async (c) => {
+  requireView(c);
+  const body = validate(z.object({ brand_id: brandEnum }), await c.req.json().catch(() => ({})));
+  if (!process.env.OPENROUTER_API_KEY) throw new ApiError(503, "web_search_unavailable", "Finding campaigns needs web search: set OPENROUTER_API_KEY and restart the API.");
+  const model = takeModelCall(visitor(c));
+  if (!model.ok) throw new ApiError(429, "rate_limited", model.reason);
+  const web = takeWebSearch();
+  if (!web.ok) throw new ApiError(429, "rate_limited", web.reason);
+  return c.json({ ...(await findCampaigns(body.brand_id)), notice: "Found by web search. Check each source before keeping it." });
+});
+app.post("/v2/labs/category-views/:id/campaign-suggestions/:sid/:action{keep|dismiss}", (c) => {
+  requireView(c);
+  const id = validate(z.coerce.number().int().positive(), c.req.param("sid"));
+  const allowed = takeCampaignEdit(visitor(c));
+  if (!allowed.ok) throw new ApiError(429, "rate_limited", allowed.reason);
+  return c.json(reviewSuggestion(id, c.req.param("action") as "keep" | "dismiss"));
 });
 
 app.notFound((c) => c.json(new ApiError(404, "not_found", `No route for ${c.req.method} ${c.req.path}`).toBody(), 404));
