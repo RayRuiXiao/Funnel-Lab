@@ -55,13 +55,17 @@ export function estimateBoost(filters: Filters, end: number, smoothing: number):
   // Upper bound allows for responses removed by quality checks and for boosted
   // respondents being weighted back to the population (less precision per complete).
   const high = Math.ceil(low * 1.35);
-  const notes = [
-    `Results are ${months}-month rolling averages, so a boost is a monthly commitment and the first fully boosted read lands after ${months} month${months > 1 ? "s" : ""}.`,
-  ];
+  // Three short notes: timing, the one thing that matters most about this group, and cost.
   const hard = incidence < 0.03;
-  if (hard) notes.push(`Hard to reach: this group is only ${(incidence * 100).toFixed(1)}% of category buyers, so panel supply is limited and each complete costs more.`);
-  if (Object.keys(filters).length >= 3) notes.push("Three or more stacked groups — check whether a slightly broader group answers the same question.");
-  notes.push("This is a feasibility estimate. Your Brand Champion confirms panel supply and pricing.");
+  const notes = [
+    months > 1 ? `Runs monthly. The first full read lands after ${months} months.` : "Runs monthly. The first read lands next month.",
+    hard
+      ? `Hard to reach (${(incidence * 100).toFixed(1)}% of buyers), so each extra person costs more.`
+      : Object.keys(filters).length >= 3
+        ? "Several groups stacked: a broader group may answer the same question for less."
+        : "A standard group to reach.",
+    "A request, not an order: no cost until you agree a quote with your Brand Champion.",
+  ];
   return { target_indicator: "RELIABLE", extra_completes_per_month: [low, high], months_until_readable: months, incidence, feasibility: hard ? "hard-to-reach" : "standard", notes };
 }
 

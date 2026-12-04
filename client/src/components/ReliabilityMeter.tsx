@@ -27,6 +27,14 @@ function RangeBar({ value, range, tone }: { value: number; range: [number, numbe
   );
 }
 
+/** "Household income:$100,000 - $149,999" → "Income $100k–$149k", so it never reads as a price. Other filters show their value. */
+function groupChip(filter: string) {
+  const [dim, value] = filter.split(":");
+  if (dim !== "Household income") return value;
+  const short = value.replace(/\$(\d{1,3}),\d{3}/g, "$$$1k").replace(" - ", "–").replace("Less than", "Under");
+  return `Income ${short}`;
+}
+
 function BoostDialog({ report, onClose }: { report: ReliabilityReport; onClose: () => void }) {
   const { state } = useView();
   const fix = report.fixes.find((f) => f.kind === "boost")!;
@@ -51,33 +59,34 @@ function BoostDialog({ report, onClose }: { report: ReliabilityReport; onClose: 
   return (
     <div className="fixed inset-0 z-40 grid place-items-center bg-ink/30 p-4" role="dialog" aria-modal="true" aria-labelledby="boost-title">
       <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
-        <div className="mb-3 flex items-start justify-between">
-          <h3 id="boost-title" className="text-lg font-semibold">Boost: {report.group}</h3>
+        <div className="mb-1 flex items-start justify-between">
+          <h3 id="boost-title" className="text-xl">Request a boost</h3>
           <button type="button" onClick={onClose} aria-label="Close" className="rounded-md p-1 hover:bg-lavender-50"><X className="size-4" /></button>
+        </div>
+        <div className="mb-4 flex flex-wrap gap-1.5">
+          {report.filters.map((f) => <span key={f} className="rounded-full bg-lavender-100 px-2.5 py-0.5 text-xs">{groupChip(f)}</span>)}
         </div>
         {lead ? (
           <div className="space-y-3 text-sm">
             <p className="flex items-center gap-2 font-semibold text-emerald-700"><CheckCircle2 className="size-5" /> Request #{lead.id} sent</p>
-            <p>{lead.next_step}</p>
-            <p className="text-xs text-ink-soft">Nothing has been purchased. Your Brand Champion confirms panel supply and pricing before anything changes in your survey.</p>
-            <button type="button" onClick={onClose} className="w-full rounded-lg bg-lavender-500 py-2 font-semibold text-white">Done</button>
+            <p className="text-ink-soft">{lead.next_step}</p>
+            <button type="button" onClick={onClose} className="w-full rounded-full bg-lavender-500 py-2.5 font-semibold text-white">Done</button>
           </div>
         ) : (
           <div className="space-y-3 text-sm">
-            <div className="rounded-xl bg-lavender-50 p-3">
-              <p className="text-2xl font-semibold">~{b.extra_completes_per_month[0]}–{b.extra_completes_per_month[1]} <span className="text-sm font-normal">extra people / month</span></p>
-              <p className="text-ink-soft">for {b.months_until_readable} months → this cut reads <b>Solid</b></p>
+            <div className="rounded-xl bg-lavender-50 px-4 py-3">
+              <p className="text-2xl font-semibold">{b.extra_completes_per_month[0]}–{b.extra_completes_per_month[1]} <span className="text-sm font-normal">extra people a month</span></p>
+              <p className="text-ink-soft">to read <b>Solid</b> in {b.months_until_readable} months</p>
             </div>
-            <ul className="list-disc space-y-1 pl-5 text-xs text-ink-soft">{b.notes.map((n) => <li key={n}>{n}</li>)}</ul>
-            <label className="block text-xs font-medium">
-              What decision is this for? (optional)
-              <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={2} className="mt-1 w-full rounded-lg border border-lavender-100 p-2 text-sm" placeholder="e.g. Planning an Auckland student campaign for Q1" />
+            <ul className="list-disc space-y-1 pl-5 text-[13px] text-ink-soft">{b.notes.map((n) => <li key={n}>{n}</li>)}</ul>
+            <label className="block text-xs text-ink-soft">
+              What's it for? (optional)
+              <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={2} className="mt-1 w-full rounded-xl border border-[#e4dfec] p-2.5 text-sm text-ink" placeholder="e.g. Q1 Auckland student campaign" />
             </label>
             {error && <p className="text-xs text-red-ok">{error}</p>}
-            <button type="button" disabled={busy} onClick={send} className="w-full rounded-lg bg-lavender-500 py-2 font-semibold text-white disabled:opacity-60">
-              {busy ? "Sending…" : "Send to my Brand Champion"}
+            <button type="button" disabled={busy} onClick={send} className="w-full rounded-full bg-lavender-500 py-2.5 font-semibold text-white disabled:opacity-60">
+              {busy ? "Sending…" : "Request boost"}
             </button>
-            <p className="text-center text-[11px] text-ink-soft">Sends a request, not an order. No cost until you agree a quote.</p>
           </div>
         )}
       </div>
