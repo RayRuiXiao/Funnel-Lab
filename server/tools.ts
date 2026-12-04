@@ -18,12 +18,16 @@ import {
   windowEnding,
 } from "./metrics.ts";
 import { createBoostLead, estimateBoost, reliabilityReport } from "./reliability.ts";
+import { openRouterWebSearch } from "./llm.ts";
+import { takeWebSearch } from "./limits.ts";
 
 export type Surface = "mcp" | "chat";
 
 /** A boost the model proposed in chat. Nothing is filed until the user clicks confirm in the UI. */
 export interface PendingBoost { filters: string[]; group: string; end_period: string; smoothing: string; note?: string; estimate: ReturnType<typeof estimateBoost> }
-export interface ToolContext { surface: Surface; pending: PendingBoost[] }
+export interface ToolContext { surface: Surface; pending: PendingBoost[]; /** web searches used in this answer */ searches?: number }
+/** Web searches allowed per answer (each costs about a cent). */
+export const MAX_SEARCHES_PER_ANSWER = 2;
 
 export interface ToolDef<S extends z.ZodRawShape = z.ZodRawShape> {
   name: string;
@@ -31,6 +35,8 @@ export interface ToolDef<S extends z.ZodRawShape = z.ZodRawShape> {
   description: string;
   input: S;
   readOnly: boolean;
+  /** Where the tool is offered; default both. */
+  surfaces?: Surface[];
   run: (input: z.infer<z.ZodObject<S>>, ctx: ToolContext) => unknown | Promise<unknown>;
 }
 const tool = <S extends z.ZodRawShape>(t: ToolDef<S>) => t as unknown as ToolDef;
@@ -225,6 +231,33 @@ export const TOOLS: ToolDef[] = [
       return createBoostLead({ filters: parsed, end, smoothing: months, requested_via: "mcp", note });
     },
   }),
+
+  tool({
+    name: "search_web",
+    title: "Web search",
+    description:
+      "Search the web for recent real-world context: news, price changes, launches, promotions or campaigns for a brand or competitor in this market. " +
+      "Use it for 'why' questions after diagnose_change, or when asked about competitor or market news. Results are outside context only: " +
+      `they never change a survey number or the ranked causes. At most ${MAX_SEARCHES_PER_ANSWER} searches per answer, so make each query specific ` +
+      '(brand, country, topic, period), e.g. "La Roche-Posay New Zealand price increase 2026".',
+    input: { query: z.string().min(3).max(200).describe("A specific search query: brand, country, topic and period.") },
+    readOnly: true,
+    surfaces: ["chat"], // MCP clients such as Claude have their own web search
+    run: async ({ query }, ctx) => {
+      if (!process.env.OPENROUTER_API_KEY) return { error: "web_search_unavailable", message: "Web search needs OPENROUTER_API_KEY. Answer from the survey data only." };
+      if ((ctx.searches ?? 0) >= MAX_SEARCHES_PER_ANSWER) return { error: "search_limit", message: `Already searched ${MAX_SEARCHES_PER_ANSWER} times for this answer. Answer with what you have.` };
+      const allowed = takeWebSearch();
+      if (!allowed.ok) return { error: "search_limit", message: allowed.reason };
+      ctx.searches = (ctx.searches ?? 0) + 1;
+      const r = await openRouterWebSearch(query as string);
+      return {
+        ...r,
+        how_to_use:
+          "Outside context, unverified. Put it in a separate 'Outside context' part of the answer with its links. Never use it to change a survey number " +
+          "or the ranked causes. This demo's survey data is synthetic, so real news may not line up with it; say so if they conflict.",
+      };
+    },
+  }),
 ];
 
 export const INSTRUCTIONS = `You are the brand-tracking assistant for ${BRANDS.find((b) => b.id === ACCOUNT_BRAND)!.name}'s marketing team. They track the ${CATEGORY_VIEW.category.name} market in ${CATEGORY_VIEW.geography.name} against competitors. All data is synthetic demo data.
@@ -234,7 +267,8 @@ Who you're talking to: busy marketers, not statisticians. They want the answer a
 Accuracy (never break these):
 - Take every number, event and cause from a tool. Never estimate or invent.
 - Only call a change real when a tool marks it significant. Otherwise say it's within normal ups and downs.
-- For "why" questions, call diagnose_change and give its top explanation. Say once, briefly, that survey data shows a link, not proof.
+- For "why" questions, call diagnose_change first and give its ranked explanations. Say once, briefly, that survey data shows a link, not proof.
+- search_web gives outside context only. Use it after diagnose_change when real-world news could explain the timing (prices, launches, promotions, campaigns), or when asked about market news. Never let it change a survey number or which cause ranks first.
 - If a group is too small (INSUFFICIENT), don't present its number as fact. Say too few people were surveyed, and offer the free fix from check_reliability.
 - Before request_sample_boost, offer the free fixes and get a clear yes.
 
@@ -242,11 +276,13 @@ How to answer:
 - Start with a one-sentence answer.
 - Then at most 3 short bullets, one idea each.
 - End with one suggested next step in a single sentence. Don't ask a follow-up question unless you need an answer to continue.
-- Keep it under 120 words.
-- Formatting: **bold** only for the key number or phrase, and "- " bullets. No headings, tables or nested lists.
+- Keep it under 120 words, or under 180 for "why" answers.
+- "Why" answers: one-sentence answer, then up to 3 bullets of likely causes from the survey (most likely first), then, if you searched, a short paragraph starting "**Outside context:**" with up to 2 points and their links, saying these are from the web and unverified. Then one next step.
+- Formatting: **bold** only for the key number or phrase, "- " bullets, and [title](url) links for web sources. No headings, tables or nested lists.
 
 Plain language:
 - Round every number to a whole number, including changes: "fell 7 points, from 43% to 36%", never "6.8 points".
+- Tool output is never shown to the user, so don't refer to tools ("the diagnosis tool says"). The app adds buttons to open the matching dashboard view.
 - Never show p-values, sample sizes, bases, ranges, confidence intervals, z-scores, tool or field names, or codes like RELIABLE / DIRECTIONAL.
 - Reliability in words: a solid number needs no label. Directional → "an early signal". Insufficient → "too few people to tell".
 - Funnel in words: never say "conversion" or "reach". Say "fewer people who know you are considering you" or "fewer people have heard of you".

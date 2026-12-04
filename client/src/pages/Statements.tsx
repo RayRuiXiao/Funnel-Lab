@@ -2,13 +2,13 @@
 // asked ("Those who are aware of the brand believe it…", expandable), each statement is a dot
 // strip, and clicking brands in the legend turns their dots into labelled pills.
 import { ChevronRight } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BRANDS, CATEGORY_VIEW, STATEMENTS, waveLabel } from "../../../lib/domain.ts";
 import { api2, pct } from "../api.ts";
 import { FilterBar } from "../components/FilterBar.tsx";
 import { Dropdown, MenuItem } from "../components/Menu.tsx";
 import { ReliabilityMeter } from "../components/ReliabilityMeter.tsx";
-import { periodOf, toFilterStrings, useView } from "../state.ts";
+import { periodOf, toFilterStrings, useHashParam, useView } from "../state.ts";
 import { useAsync } from "../useAsync.ts";
 
 const GATES = [
@@ -23,6 +23,10 @@ const GATES = [
 export function Statements() {
   const { state } = useView();
   const [gate, setGate] = useState("PROMPTED_AWARENESS");
+  const metricParam = useHashParam("metric"); // links from Ask AI
+  useEffect(() => {
+    if (metricParam && GATES.some((g) => g.id === metricParam)) setGate(metricParam);
+  }, [metricParam]);
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<string[]>([CATEGORY_VIEW.account_brand_id]);
   const data = useAsync(

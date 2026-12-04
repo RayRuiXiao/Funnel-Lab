@@ -1,0 +1,33 @@
+import { describe, expect, it } from "vitest";
+import { viewsFor } from "./views.ts";
+
+describe("dashboard buttons for a chat answer", () => {
+  it("maps the tools an answer used to the matching page, metric and filters", () => {
+    const views = viewsFor([
+      { name: "diagnose_change", input: { metric: "CONSIDERATION", filters: ["Age:18 to 24 years", "Region:Auckland"] }, ok: true },
+      { name: "get_statements", input: { metric: "PROMPTED_AWARENESS" }, ok: true },
+      { name: "search_web", input: { query: "x" }, ok: true },
+    ]);
+    expect(views).toEqual([
+      { page: "funnel/timeline", metric: "CONSIDERATION", filters: ["Age:18 to 24 years", "Region:Auckland"], brand: undefined, label: "Open Timeline · Consideration · 18 to 24 years, Auckland" },
+      { page: "statements", metric: "PROMPTED_AWARENESS", filters: [], label: "Open Statements · Awareness" },
+    ]);
+  });
+
+  it("skips failed calls, removes duplicates and keeps at most three", () => {
+    const calls = [
+      { name: "get_trend", input: { metric: "USAGE" }, ok: false },
+      { name: "get_trend", input: { metric: "USAGE" }, ok: true },
+      { name: "get_trend", input: { metric: "USAGE" }, ok: true },
+      { name: "get_funnel", input: {}, ok: true },
+      { name: "get_trend", input: { metric: "PREFERENCE" }, ok: true },
+      { name: "get_trend", input: { metric: "CONSIDERATION" }, ok: true },
+    ];
+    expect(viewsFor(calls).map((v) => v.label)).toEqual(["Open Timeline · Usage", "Open Funnel", "Open Timeline · Preference"]);
+  });
+
+  it("ignores unknown metrics and brands from the model", () => {
+    const [v] = viewsFor([{ name: "get_trend", input: { metric: "NOPE", brand_id: "nope", filters: [1, "Gender:Female"] }, ok: true }]);
+    expect(v).toMatchObject({ metric: "CONSIDERATION", brand: undefined, filters: ["Gender:Female"] });
+  });
+});

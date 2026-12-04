@@ -1,9 +1,10 @@
 // "Ask AI" sidebar — in-app chat with a model (OpenRouter or Claude) over the same tools as the MCP server.
 // Shows its working (which tools ran) and never files a boost without the user's click.
-import { Check, Loader2, PanelRight, PictureInPicture2, Send, Sparkles, SquarePen, Wrench, X } from "lucide-react";
+import { ArrowUpRight, Check, Globe, Loader2, PanelRight, PictureInPicture2, Send, Sparkles, SquarePen, Wrench, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { ApiRequestError, chatApi, labs, type ChatReply, type ChatTurn, type PendingBoost } from "../api.ts";
-import { periodOf, toFilterStrings, useView } from "../state.ts";
+import { ApiRequestError, chatApi, labs, type ChatReply, type ChatTurn, type DashboardView, type PendingBoost } from "../api.ts";
+import { fromFilterStrings, periodOf, toFilterStrings, useView } from "../state.ts";
+import { ASK } from "../useAsync.ts";
 import { Markdown } from "./Markdown.tsx";
 
 interface Shown { role: "user" | "assistant"; content: string; reply?: ChatReply }
@@ -52,6 +53,32 @@ function BoostConfirm({ boost }: { boost: PendingBoost }) {
   );
 }
 
+/** Applies an answer's view: filters into the dashboard state, then the page (with metric/brand in the hash). */
+function ViewButtons({ views }: { views: DashboardView[] }) {
+  const { set } = useView();
+  const open = (v: DashboardView) => {
+    set({ filters: fromFilterStrings(v.filters) });
+    const q = new URLSearchParams();
+    if (v.metric) q.set("metric", v.metric);
+    if (v.brand) q.set("brand", v.brand);
+    window.location.hash = `#/${v.page}${q.size ? `?${q}` : ""}`;
+  };
+  return (
+    <div className="mt-1.5 flex flex-wrap gap-1.5">
+      {views.map((v) => (
+        <button
+          key={v.label}
+          type="button"
+          onClick={() => open(v)}
+          className="flex items-center gap-1 rounded-full border border-lavender-300 bg-white px-2.5 py-1 text-[11px] font-medium text-lavender-700 hover:bg-lavender-50"
+        >
+          {v.label} <ArrowUpRight className="size-3" aria-hidden />
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function Message({ m }: { m: Shown }) {
   if (m.role === "user") return <div className="ml-8 self-end rounded-2xl rounded-br-sm bg-lavender-700 px-3 py-2 text-sm text-white">{m.content}</div>;
   return (
@@ -60,12 +87,13 @@ function Message({ m }: { m: Shown }) {
         <div className="mb-1 flex flex-wrap gap-1">
           {m.reply.tool_calls.map((t, i) => (
             <span key={i} title={JSON.stringify(t.input)} className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] ${t.ok ? "bg-lavender-100 text-lavender-700" : "bg-red-100 text-red-ok"}`}>
-              <Wrench className="size-3" aria-hidden />{t.title}
+              {t.name === "search_web" ? <Globe className="size-3" aria-hidden /> : <Wrench className="size-3" aria-hidden />}{t.title}
             </span>
           ))}
         </div>
       )}
       <div className="rounded-2xl rounded-bl-sm bg-white px-3.5 py-2.5 text-sm"><Markdown text={m.content} /></div>
+      {m.reply && m.reply.views?.length > 0 && <ViewButtons views={m.reply.views} />}
       {m.reply?.pending_boost && <BoostConfirm boost={m.reply.pending_boost} />}
     </div>
   );
@@ -107,6 +135,16 @@ export function AskPanel({ mode, onMode }: { mode: AskMode; onMode: (m: AskMode)
       setBusy(false);
     }
   };
+
+  // Other pages open the chat with a question ("Why?" next to a significant change).
+  useEffect(() => {
+    const onAsk = (e: Event) => {
+      if (mode === "closed") onMode("float");
+      void ask((e as CustomEvent<string>).detail);
+    };
+    window.addEventListener(ASK, onAsk);
+    return () => window.removeEventListener(ASK, onAsk);
+  });
 
   // Closed: just the launcher. The component stays mounted, so the conversation is kept.
   if (mode === "closed") {

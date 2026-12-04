@@ -9,11 +9,15 @@ import { z } from "zod";
 import { ApiError } from "./errors.ts";
 import { ANTHROPIC_MODEL, llmProvider, openRouterToolLoop, type OrTool } from "./llm.ts";
 import { INSTRUCTIONS, TOOLS, runTool, type PendingBoost, type ToolContext, type ToolDef } from "./tools.ts";
+import { viewsFor, type DashboardView } from "./views.ts";
+
+/** Tools offered in the chat (search_web is chat-only). */
+const CHAT_TOOLS = TOOLS.filter((t) => !t.surfaces || t.surfaces.includes("chat"));
 
 export const MODEL = ANTHROPIC_MODEL;
 export interface ChatTurn { role: "user" | "assistant"; content: string }
 export interface ToolCallLog { name: string; title: string; input: unknown; ok: boolean }
-export interface ChatReply { reply: string; tool_calls: ToolCallLog[]; pending_boost: PendingBoost | null; model: string }
+export interface ChatReply { reply: string; tool_calls: ToolCallLog[]; pending_boost: PendingBoost | null; model: string; views: DashboardView[] }
 
 const REFUSAL = "I can't help with that one. Try asking about the funnel, a change, or whether a group is big enough to act on.";
 const EMPTY = "I couldn't put together an answer. Try rephrasing the question.";
@@ -38,7 +42,7 @@ async function execute(def: ToolDef, input: unknown, ctx: ToolContext, log: Tool
 }
 
 export function buildTools(ctx: ToolContext, log: ToolCallLog[]) {
-  return TOOLS.map((def) =>
+  return CHAT_TOOLS.map((def) =>
     betaTool({ name: def.name, description: def.description, inputSchema: inputSchema(def.input), run: (input: unknown) => execute(def, input, ctx, log) }),
   );
 }
@@ -48,17 +52,17 @@ export async function chat(history: ChatTurn[]): Promise<ChatReply> {
   const ctx: ToolContext = { surface: "chat", pending: [] };
   const log: ToolCallLog[] = [];
   const { reply, model } = llmProvider() === "openrouter" ? await viaOpenRouter(history, ctx, log) : await viaAnthropic(history, ctx, log);
-  return { reply, tool_calls: log, pending_boost: ctx.pending.at(-1) ?? null, model };
+  return { reply, tool_calls: log, pending_boost: ctx.pending.at(-1) ?? null, model, views: viewsFor(log) };
 }
 
 async function viaOpenRouter(history: ChatTurn[], ctx: ToolContext, log: ToolCallLog[]) {
-  const tools: OrTool[] = TOOLS.map((def) => ({ type: "function", function: { name: def.name, description: def.description, parameters: inputSchema(def.input) } }));
+  const tools: OrTool[] = CHAT_TOOLS.map((def) => ({ type: "function", function: { name: def.name, description: def.description, parameters: inputSchema(def.input) } }));
   const out = await openRouterToolLoop({
     system: INSTRUCTIONS,
     messages: history.map((t) => ({ role: t.role, content: t.content })),
     tools,
     run: async (name, input) => {
-      const def = TOOLS.find((d) => d.name === name);
+      const def = CHAT_TOOLS.find((d) => d.name === name);
       return def ? execute(def, input, ctx, log) : JSON.stringify({ error: "unknown_tool", message: `No tool named ${name}.` });
     },
   });

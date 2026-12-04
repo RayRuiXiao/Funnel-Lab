@@ -6,8 +6,8 @@ import { useState } from "react";
 import { BRANDS, CATEGORY_QUESTION, CATEGORY_VIEW, METRICS, METRIC_ABOUT, METRIC_LABEL, brandName, type Metric } from "../../../lib/domain.ts";
 import { api, pct, type FunnelItem } from "../api.ts";
 import { IndicatorBadge } from "../components/IndicatorBadge.tsx";
-import { periodOf, toFilterStrings, useView } from "../state.ts";
-import { useAsync } from "../useAsync.ts";
+import { periodOf, toFilterStrings, useView, whyQuestion } from "../state.ts";
+import { askAi, useAsync } from "../useAsync.ts";
 
 const people = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : `${Math.round(n / 1e3)}k`);
 
@@ -37,8 +37,8 @@ function Ring({ value }: { value: number }) {
 }
 
 /** One stage of the brand's funnel; expands to every brand on that metric. */
-function Stage({ metric, rows, accountId, hidden, onToggle }: {
-  metric: Metric; rows: FunnelItem[]; accountId: string; hidden: string[]; onToggle: (id: string) => void;
+function Stage({ metric, rows, accountId, hidden, onToggle, months }: {
+  metric: Metric; rows: FunnelItem[]; accountId: string; hidden: string[]; onToggle: (id: string) => void; months: number;
 }) {
   const [open, setOpen] = useState(false);
   const mine = rows.find((r) => r.brand_id === accountId);
@@ -63,16 +63,24 @@ function Stage({ metric, rows, accountId, hidden, onToggle }: {
 
   return (
     <div className={`rounded-2xl ${open ? "bg-white/50 p-3 -mx-3" : ""}`}>
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="mb-1.5 flex flex-wrap items-center gap-2 text-left text-sm">
-        <ChevronRight className={`size-4 transition ${open ? "rotate-90" : ""}`} aria-hidden />
-        <span className="font-medium">{METRIC_LABEL[metric]}</span>
+      <div className="mb-1.5 flex flex-wrap items-center gap-2 text-sm">
+        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex items-center gap-2 text-left">
+          <ChevronRight className={`size-4 transition ${open ? "rotate-90" : ""}`} aria-hidden />
+          <span className="font-medium">{METRIC_LABEL[metric]}</span>
+        </button>
         {mine && <IndicatorBadge indicator={mine.sample.indicator} />}
         {ch?.is_significant && (
-          <span className={`text-xs font-semibold ${ch.diff > 0 ? "text-mint-600" : "text-red-ok"}`} title="Statistically significant change vs the previous period">
+          <button
+            type="button"
+            onClick={() => askAi(whyQuestion(brandName(accountId), METRIC_LABEL[metric], ch.diff, months))}
+            className={`group flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold hover:bg-white ${ch.diff > 0 ? "text-mint-600" : "text-red-ok"}`}
+            title="A statistically significant change. Ask AI why."
+          >
             {ch.diff > 0 ? "▲" : "▼"} {Math.round(Math.abs(ch.diff) * 100)} pts
-          </span>
+            <span className="rounded-full bg-white px-1.5 text-[10px] text-lavender-700 group-hover:bg-lavender-100">Why?</span>
+          </button>
         )}
-      </button>
+      </div>
 
       {!open ? (
         mine ? bar(mine.value.percent, "mine") : <div className="h-8 rounded-full bg-white/60" />
@@ -142,10 +150,10 @@ export function FunnelOverview() {
         <h2 className="mb-5 text-lg">{brandName(accountId)}'s funnel</h2>
         <div className="space-y-5">
           {METRICS.map((m) => (
-            <Stage key={m} metric={m} rows={latest.filter((i) => i.metric === m)} accountId={accountId} hidden={hidden} onToggle={toggle} />
+            <Stage key={m} metric={m} rows={latest.filter((i) => i.metric === m)} accountId={accountId} hidden={hidden} onToggle={toggle} months={state.smoothing} />
           ))}
         </div>
-        <p className="mt-5 text-[11px] text-ink-soft">▲▼ only appear when the change against the previous period is statistically significant. Click a stage to compare brands.</p>
+        <p className="mt-5 text-[11px] text-ink-soft">▲▼ only appear when the change against the previous period is statistically significant. Click a stage to compare brands, or "Why?" to ask what drove a change.</p>
       </section>
 
       <section className="flex flex-col rounded-3xl bg-mint-100 p-6 text-center">

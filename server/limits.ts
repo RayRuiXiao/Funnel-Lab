@@ -13,6 +13,7 @@ export const limits = () => ({
   modelPerVisitorPerHour: num(process.env.MODEL_CALLS_PER_VISITOR_PER_HOUR, 30),
   modelPerDay: num(process.env.MODEL_CALLS_PER_DAY, 300),
   boostsPerVisitorPerHour: num(process.env.BOOSTS_PER_VISITOR_PER_HOUR, 10),
+  webSearchesPerDay: num(process.env.WEB_SEARCHES_PER_DAY, 100),
 });
 
 const hits = new Map<string, number[]>();
@@ -48,6 +49,11 @@ export function takeModelCall(who: string): Verdict {
 export function takeBoost(who: string): Verdict {
   const max = limits().boostsPerVisitorPerHour;
   return take(`boost:${who}`, max, HOUR) ? { ok: true } : { ok: false, reason: `You've sent ${max} boost requests this hour. Try again later.` };
+}
+
+/** One web search, for the whole server per day (each costs about a cent on the host's key). */
+export function takeWebSearch(): Verdict {
+  return take("web:*", limits().webSearchesPerDay, DAY) ? { ok: true } : { ok: false, reason: "Web search has reached today's limit for this demo." };
 }
 
 /** Tests only. */
