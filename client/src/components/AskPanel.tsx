@@ -33,9 +33,9 @@ function BoostConfirm({ boost }: { boost: PendingBoost }) {
   };
   return (
     <div className="mt-2 rounded-lg border border-lavender-300 bg-white p-3 text-xs">
-      <p className="font-semibold">Send a boost request for {boost.group}?</p>
+      <p className="font-semibold">Request a boost for {boost.group}?</p>
       <p className="mt-1 text-ink-soft">
-        Roughly {low}–{high} extra people a month for {boost.estimate.months_until_readable} months. This goes to your Brand Champion as a request; nothing is bought.
+        About {low}–{high} extra people a month for {boost.estimate.months_until_readable} months. No cost until you agree a quote.
       </p>
       {status === "sent" ? (
         <p className="mt-2 flex items-center gap-1 font-semibold text-mint-600"><Check className="size-4" aria-hidden /> Sent (request #{lead})</p>
@@ -45,7 +45,7 @@ function BoostConfirm({ boost }: { boost: PendingBoost }) {
           disabled={status === "sending"}
           className="mt-2 rounded-full bg-lavender-700 px-3 py-1 font-semibold text-white disabled:opacity-60"
         >
-          {status === "sending" ? "Sending…" : "Send to my Brand Champion"}
+          {status === "sending" ? "Sending…" : "Request boost"}
         </button>
       )}
       {status === "error" && <p className="mt-1 text-red-ok">Couldn't send. Try again.</p>}
