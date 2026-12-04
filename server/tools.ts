@@ -40,7 +40,11 @@ export interface ToolDef<S extends z.ZodRawShape = z.ZodRawShape> {
   run: (input: z.infer<z.ZodObject<S>>, ctx: ToolContext) => unknown | Promise<unknown>;
 }
 /** Web-found events say so and carry their link, so answers can cite them as outside context. */
-const webSource = (e: { source: string; url: string | null }) => (e.source === "web" ? { source: "web search, kept by the team", url: e.url } : {});
+const webSource = (e: { source: string; url: string | null; retailer?: string | null; detail?: string | null }) => ({
+  ...(e.retailer ? { where: e.retailer } : {}),
+  ...(e.detail ? { detail: e.detail } : {}),
+  ...(e.source === "web" ? { source: "web search, kept by the team", url: e.url } : {}),
+});
 const tool = <S extends z.ZodRawShape>(t: ToolDef<S>) => t as unknown as ToolDef;
 
 // ---------- shared inputs (Tracksuit API v2 naming) ----------

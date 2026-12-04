@@ -10,7 +10,7 @@ import { MenuItem, MenuLabel, Panel, usePopover } from "./Menu.tsx";
 /** A marker on the chart: a market event, or a web find waiting for review. */
 export interface Mark {
   key: string; id: number; wave: number; brand_id: string; brand_name: string; kind: string; label: string;
-  status: "logged" | "web" | "pending"; url: string | null;
+  status: "logged" | "web" | "pending"; url: string | null; retailer: string | null; detail: string | null; dates: string | null;
 }
 export interface ActiveMark { mark: Mark; left: number; top: number; pinned: boolean }
 
@@ -73,7 +73,10 @@ export function FindCampaigns({ viewId, onSearched }: { viewId: string; onSearch
   );
 }
 
-/** Card under a marker. Hover shows it; click pins it, and a pending find gets Keep / Dismiss. */
+/**
+ * Card under a marker. Hover: the name and when. Click: the full story (what they did, where,
+ * when, source), plus Keep / Dismiss for a web find.
+ */
 export function MarkCard({ viewId, active, onClose, onReviewed }: { viewId: string; active: ActiveMark; onClose: () => void; onReviewed: () => void }) {
   const { mark: m, left, top, pinned } = active;
   const [busy, setBusy] = useState(false);
@@ -88,33 +91,46 @@ export function MarkCard({ viewId, active, onClose, onReviewed }: { viewId: stri
       setBusy(false);
     }
   };
-  const flip = left > 60;
+  const flip = left > 55;
+  const when = m.dates ?? waveLabel(m.wave);
+  const facts = [KIND[m.kind] ?? m.kind, m.retailer, when].filter(Boolean) as string[];
+
   return (
     <div
       role={pinned ? "dialog" : "tooltip"}
-      className={`absolute z-20 w-64 rounded-xl bg-white p-3 text-xs shadow-[0_8px_24px_rgba(59,47,92,0.12)] ring-1 ring-[#e4dfec] ${pinned ? "" : "pointer-events-none"}`}
+      aria-label={pinned ? m.label : undefined}
+      className={`absolute z-20 rounded-xl bg-white text-xs shadow-[0_8px_24px_rgba(59,47,92,0.12)] ring-1 ring-[#e4dfec] ${pinned ? "w-80 p-4" : "pointer-events-none w-60 p-3"}`}
       style={{ top: `calc(${top}% + 12px)`, ...(flip ? { right: `${100 - left - 3}%` } : { left: `${left - 3}%` }) }}
       onMouseDown={(e) => e.stopPropagation()}
     >
-      <div className="mb-1 flex items-center gap-1.5 text-ink-soft">
+      <div className="mb-1.5 flex items-center gap-1.5 text-ink-soft">
         <span className="size-2.5 rounded-full" style={{ background: colorOf(m.brand_id) }} />
-        <span className="flex-1">{m.brand_name} · {waveLabel(m.wave)} · {KIND[m.kind] ?? m.kind}</span>
+        <span className="flex-1">{m.brand_name}</span>
         {pinned && <button type="button" onClick={onClose} aria-label="Close" className="-m-1 rounded p-1 hover:bg-lavender-50"><X className="size-3.5" /></button>}
       </div>
-      <p className="text-sm leading-snug">{m.label}</p>
-      {m.url && (
-        <a href={m.url} target="_blank" rel="noopener noreferrer nofollow" className="mt-1.5 inline-flex items-center gap-1 text-ink-soft underline decoration-dotted hover:text-ink">
-          {host(m.url)} <ExternalLink className="size-3" aria-hidden />
-        </a>
-      )}
-      {m.status === "pending" && (
-        pinned ? (
-          <div className="mt-2.5 flex items-center gap-1.5">
-            <button type="button" disabled={busy} onClick={() => review("keep")} className="rounded-full bg-ink px-3 py-1 font-medium text-white hover:bg-ink/90 disabled:opacity-60">Keep</button>
-            <button type="button" disabled={busy} onClick={() => review("dismiss")} className="rounded-full px-3 py-1 font-medium ring-1 ring-[#e4dfec] hover:bg-lavender-50 disabled:opacity-60">Dismiss</button>          </div>
-        ) : (
-          <p className="mt-1.5 text-[11px] text-ink-soft">Web find · click to review</p>
-        )
+      <p className={`leading-snug ${pinned ? "text-base" : "text-sm"}`}>{m.label}</p>
+
+      {!pinned ? (
+        <p className="mt-1 text-ink-soft">{when} · click for details</p>
+      ) : (
+        <>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {facts.map((f) => <span key={f} className="rounded-full bg-lavender-100 px-2 py-0.5 text-[11px]">{f}</span>)}
+          </div>
+          {m.detail && <p className="mt-2.5 text-[13px] leading-relaxed text-ink">{m.detail}</p>}
+          {m.url && (
+            <a href={m.url} target="_blank" rel="noopener noreferrer nofollow" className="mt-2.5 inline-flex items-center gap-1 text-ink-soft underline decoration-dotted hover:text-ink">
+              Source: {host(m.url)} <ExternalLink className="size-3" aria-hidden />
+            </a>
+          )}
+          {m.status === "pending" && (
+            <div className="mt-3 flex items-center gap-1.5 border-t border-[#efeaf5] pt-3">
+              <button type="button" disabled={busy} onClick={() => review("keep")} className="rounded-full bg-ink px-3 py-1 font-medium text-white hover:bg-ink/90 disabled:opacity-60">Keep</button>
+              <button type="button" disabled={busy} onClick={() => review("dismiss")} className="rounded-full px-3 py-1 font-medium ring-1 ring-[#e4dfec] hover:bg-lavender-50 disabled:opacity-60">Dismiss</button>
+              <span className="ml-auto text-[11px] text-ink-soft">Found on the web</span>
+            </div>
+          )}
+        </>
       )}
       {error && <p className="mt-1.5 text-red-700">{error}</p>}
     </div>

@@ -35,7 +35,10 @@ const req = async (path: string, init?: { method: string; body?: object }) => {
 };
 const search = () => req("/campaign-suggestions/search", { method: "POST", body: { brand_id: BRAND } });
 
-const GOOD = { month: "2025-12", kind: "promotion", label: "Avène 30% off sun care", retailer: "Chemist Warehouse", url: "https://www.chemistwarehouse.co.nz/avene-sale/" };
+const GOOD = {
+  month: "2025-12", kind: "promotion", label: "Avène 30% off sun care", retailer: "Chemist Warehouse", url: "https://www.chemistwarehouse.co.nz/avene-sale/",
+  detail: "30% off the Avène sun care range in store and online.", dates: "1–14 Dec 2025",
+};
 const RESULTS = [
   GOOD,
   { ...GOOD, label: "Made-up deal", url: "https://example.com/not-in-the-search" }, // not a page the search returned
@@ -58,7 +61,7 @@ describe("campaign finder", () => {
     expect(requests[0].plugins).toEqual([{ id: "web", max_results: 6 }]);
     expect(requests[0].messages[1].content).toMatch(/^Avène New Zealand promotions/);
     expect(body.found).toHaveLength(1);
-    expect(body.found[0]).toMatchObject({ brand_name: "Avène", period: "2025-12-01", kind: "promotion", status: "pending", retailer: "Chemist Warehouse" });
+    expect(body.found[0]).toMatchObject({ brand_name: "Avène", period: "2025-12-01", kind: "promotion", status: "pending", retailer: "Chemist Warehouse", detail: GOOD.detail, dates: GOOD.dates });
     expect(body.dropped).toEqual({ no_source: 1, outside_survey: 1, duplicate: 0, unreadable: 1 });
 
     // The same search again finds nothing new.
@@ -77,7 +80,7 @@ describe("campaign finder", () => {
     expect(kept.body).toMatchObject({ status: "kept", event_id: expect.any(Number) });
     const after = (await req("/events")).body.items;
     expect(after).toContainEqual(expect.objectContaining({
-      brand_id: BRAND, source: "web", url: GOOD.url, label: "Avène 30% off sun care (Chemist Warehouse)", period: "2025-12-01",
+      brand_id: BRAND, source: "web", url: GOOD.url, label: "Avène 30% off sun care", retailer: "Chemist Warehouse", detail: GOOD.detail, dates: GOOD.dates, period: "2025-12-01",
     }));
 
     // Reviewing twice is refused.

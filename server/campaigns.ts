@@ -24,6 +24,8 @@ export interface Suggestion {
   label: string;
   retailer: string;
   url: string;
+  detail: string | null;
+  dates: string | null;
   status: "pending" | "kept" | "dismissed";
   found_at: string;
   event_id: number | null;
@@ -50,6 +52,8 @@ const item = z.object({
   label: z.string().min(3).transform((s) => s.trim().slice(0, 120)),
   retailer: z.string().min(2).transform((s) => s.trim().slice(0, 40)),
   url: z.string().url(),
+  detail: z.string().optional().transform((s) => s?.trim().slice(0, 300) || null),
+  dates: z.string().optional().transform((s) => s?.trim().slice(0, 40) || null),
 });
 
 /** Pulls a JSON array out of a reply that may wrap it in prose or a code fence. */
@@ -84,7 +88,7 @@ export async function findCampaigns(brandId: BrandId): Promise<SearchResult> {
           content:
             "You find real promotions and marketing campaigns for skincare brands in New Zealand, for a brand tracker's timeline. " +
             "Search the web, then reply with ONLY a JSON array, no other text. Each item: " +
-            '{"month":"YYYY-MM","kind":"promotion|pricing|campaign|product","label":"what happened, under 90 characters","retailer":"where it ran: the store or site, or Media for advertising","url":"the exact source page you used"}. ' +
+            '{"month":"YYYY-MM","kind":"promotion|pricing|campaign|product","label":"what happened, under 90 characters","retailer":"where it ran: the store or site, or Media for advertising","detail":"what they did in one or two plain sentences: the offer or message, which products, which channels","dates":"when it ran as the source says, e.g. 3–16 Jul 2026","url":"the exact source page you used"}. ' +
             `Only include items the sources state, that ran between ${from} and ${to}, in New Zealand. Use the month it ran. ` +
             "promotion = a discount or sale at a retailer; pricing = a lasting price change; campaign = advertising; product = a launch or reformulation. " +
             "At most 8 items. If nothing qualifies, reply [].",
@@ -103,20 +107,20 @@ export async function findCampaigns(brandId: BrandId): Promise<SearchResult> {
   const db = getDb();
   const exists = db.prepare("SELECT 1 FROM campaign_suggestions WHERE brand_id = ? AND wave = ? AND url = ?");
   const insert = db.prepare(
-    "INSERT INTO campaign_suggestions (found_at, wave, brand_id, kind, label, retailer, url) VALUES (?,?,?,?,?,?,?) RETURNING *",
+    "INSERT INTO campaign_suggestions (found_at, wave, brand_id, kind, label, retailer, url, detail, dates) VALUES (?,?,?,?,?,?,?,?,?) RETURNING *",
   );
   const found: Suggestion[] = [];
   const now = new Date().toISOString();
   for (const raw of parseItems(msg?.content ?? "")) {
     const p = item.safeParse(raw);
     if (!p.success) { dropped.unreadable++; continue; }
-    const { month, kind, label, retailer, url } = p.data;
+    const { month, kind, label, retailer, url, detail, dates } = p.data;
     const key = pageKey(url);
     if (!key || !cited.has(key)) { dropped.no_source++; continue; }
     const wave = WAVES.findIndex((w) => w.startsWith(month));
     if (wave < 0) { dropped.outside_survey++; continue; }
     if (exists.get(brandId, wave, url)) { dropped.duplicate++; continue; }
-    found.push(toSuggestion(insert.get(now, wave, brandId, kind, label, retailer, url) as unknown as Row));
+    found.push(toSuggestion(insert.get(now, wave, brandId, kind, label, retailer, url, detail, dates) as unknown as Row));
   }
   return { found, dropped, query };
 }
@@ -137,8 +141,9 @@ export function reviewSuggestion(id: number, action: "keep" | "dismiss"): Sugges
     db.prepare("UPDATE campaign_suggestions SET status = 'dismissed' WHERE id = ?").run(id);
     return toSuggestion({ ...row, status: "dismissed" });
   }
-  const label = `${row.label} (${row.retailer})`;
-  const ev = db.prepare("INSERT INTO events (wave, brand_id, kind, label, source, url) VALUES (?,?,?,?, 'web', ?) RETURNING id").get(row.wave, row.brand_id, row.kind, label, row.url) as { id: number };
+  const ev = db
+    .prepare("INSERT INTO events (wave, brand_id, kind, label, source, url, retailer, detail, dates) VALUES (?,?,?,?, 'web', ?,?,?,?) RETURNING id")
+    .get(row.wave, row.brand_id, row.kind, row.label, row.url, row.retailer, row.detail, row.dates) as { id: number };
   db.prepare("UPDATE campaign_suggestions SET status = 'kept', event_id = ? WHERE id = ?").run(ev.id, id);
   return toSuggestion({ ...row, status: "kept", event_id: ev.id });
 }

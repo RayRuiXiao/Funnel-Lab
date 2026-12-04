@@ -207,7 +207,7 @@ How AI assistants describe each brand, by month (synthetic): `mention_rate`, `se
 
 Logged market events (campaigns, pack changes, seasonality) used to line up timing in a diagnosis.
 
-Each event has `source`: `logged` (the team's own calendar; fictional in this demo) or `web` (found by the campaign finder below and kept by a person), and `url`, the source page for web events. The Timeline shows them as diamonds; diagnosis and Ask AI line changes up against both kinds.
+Each event has `source`: `logged` (the team's own calendar; fictional in this demo) or `web` (found by the campaign finder below and kept by a person); `url`, the source page for web events; and, when known, `retailer` (where it ran), `detail` (what they did) and `dates` (when, as written). The Timeline shows them as diamonds; diagnosis and Ask AI line changes up against both kinds.
 
 ### `POST /v2/labs/category-views/{id}/campaign-suggestions/search`
 
@@ -228,7 +228,7 @@ Paginated suggestions. `status=pending|kept|dismissed` filters them.
 
 ### `POST /v2/labs/category-views/{id}/campaign-suggestions/{sid}/keep` · `…/dismiss`
 
-Keep copies the suggestion into events (`source: "web"`, label `"<what happened> (<retailer>)"`), so it shows on the Timeline and in "why" answers. Dismiss hides it. Each suggestion can be reviewed once (`409 already_reviewed` after that). Capped at 60 reviews per visitor per hour. Nothing found on the web reaches the timeline without this step.
+Keep copies the suggestion into events (`source: "web"`, with its retailer, detail, dates and link), so it shows on the Timeline and in "why" answers. Dismiss hides it. Each suggestion can be reviewed once (`409 already_reviewed` after that). Capped at 60 reviews per visitor per hour. Nothing found on the web reaches the timeline without this step.
 
 ### `POST /v2/labs/category-views/{id}/chat`
 

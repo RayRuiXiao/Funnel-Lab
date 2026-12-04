@@ -65,7 +65,10 @@ CREATE TABLE IF NOT EXISTS events (
   kind TEXT NOT NULL,            -- seasonality | campaign | product | pricing | promotion
   label TEXT NOT NULL,
   source TEXT NOT NULL DEFAULT 'logged', -- logged | web (found by web search, kept by a person)
-  url TEXT                        -- the source page, for web events
+  url TEXT,                       -- the source page, for web events
+  retailer TEXT,                  -- where it ran: a store, a site, or media
+  detail TEXT,                    -- what they did, in a sentence or two
+  dates TEXT                      -- when it ran, as written (e.g. "3–16 Jul 2026")
 );
 
 -- Campaigns and promotions found by web search, waiting for a person to keep or dismiss them.
@@ -79,6 +82,8 @@ CREATE TABLE IF NOT EXISTS campaign_suggestions (
   label TEXT NOT NULL,
   retailer TEXT NOT NULL,
   url TEXT NOT NULL,
+  detail TEXT,
+  dates TEXT,
   status TEXT NOT NULL DEFAULT 'pending', -- pending | kept | dismissed
   event_id INTEGER
 );
@@ -120,7 +125,13 @@ export function getDb(): DatabaseSync {
     // Databases made before web events existed: add the columns in place (no reseed needed).
     const evCols = db.prepare("PRAGMA table_info(events)").all() as { name: string }[];
     if (!evCols.some((c) => c.name === "source")) db.exec("ALTER TABLE events ADD COLUMN source TEXT NOT NULL DEFAULT 'logged'");
-    if (!evCols.some((c) => c.name === "url")) db.exec("ALTER TABLE events ADD COLUMN url TEXT");
+    for (const col of ["url", "retailer", "detail", "dates"]) {
+      if (!evCols.some((c) => c.name === col)) db.exec(`ALTER TABLE events ADD COLUMN ${col} TEXT`);
+    }
+    const sgCols = db.prepare("PRAGMA table_info(campaign_suggestions)").all() as { name: string }[];
+    for (const col of ["detail", "dates"]) {
+      if (!sgCols.some((c) => c.name === col)) db.exec(`ALTER TABLE campaign_suggestions ADD COLUMN ${col} TEXT`);
+    }
   }
   return db;
 }
