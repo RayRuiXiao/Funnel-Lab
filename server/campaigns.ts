@@ -1,6 +1,6 @@
 // Campaign finder: searches the web for a brand's real promotions and campaigns in this market
-// (retailer discounts at Chemist Warehouse, Life Pharmacy, Farmers…, price changes, ad campaigns,
-// launches) and files them as suggestions on the timeline. A person keeps or dismisses each one;
+// (discounts at any retailer or online, price changes, ad campaigns, launches) and files them as
+// suggestions on the timeline. A person keeps or dismisses each one;
 // only kept ones become events, which the Timeline shows and "why" answers can line up against.
 //
 // Guards against made-up results: every suggestion must cite a page the web search actually
@@ -13,7 +13,6 @@ import { ApiError } from "./errors.ts";
 import { openRouterComplete } from "./llm.ts";
 
 export const CAMPAIGN_KINDS = ["promotion", "pricing", "campaign", "product"] as const;
-export const RETAILERS = ["Chemist Warehouse", "Life Pharmacy", "Bargain Chemist", "Unichem", "Farmers"];
 const MAX_RESULTS = 6;
 
 export interface Suggestion {
@@ -76,7 +75,7 @@ export async function findCampaigns(brandId: BrandId): Promise<SearchResult> {
   const name = brandName(brandId);
   const from = WAVES[0].slice(0, 7);
   const to = WAVES.at(-1)!.slice(0, 7);
-  const query = `${name} New Zealand promotions, discounts, sales, price changes and marketing campaigns ${from} to ${to}, including ${RETAILERS.join(", ")}`;
+  const query = `${name} New Zealand promotions, discounts, sales, price changes and marketing campaigns ${from} to ${to}`;
   const res = await openRouterComplete(
     {
       messages: [
@@ -85,7 +84,7 @@ export async function findCampaigns(brandId: BrandId): Promise<SearchResult> {
           content:
             "You find real promotions and marketing campaigns for skincare brands in New Zealand, for a brand tracker's timeline. " +
             "Search the web, then reply with ONLY a JSON array, no other text. Each item: " +
-            '{"month":"YYYY-MM","kind":"promotion|pricing|campaign|product","label":"what happened, under 90 characters","retailer":"where it ran (e.g. Chemist Warehouse, Life Pharmacy, Farmers, brand website, or Media for ads)","url":"the exact source page you used"}. ' +
+            '{"month":"YYYY-MM","kind":"promotion|pricing|campaign|product","label":"what happened, under 90 characters","retailer":"where it ran: the store or site, or Media for advertising","url":"the exact source page you used"}. ' +
             `Only include items the sources state, that ran between ${from} and ${to}, in New Zealand. Use the month it ran. ` +
             "promotion = a discount or sale at a retailer; pricing = a lasting price change; campaign = advertising; product = a launch or reformulation. " +
             "At most 8 items. If nothing qualifies, reply [].",

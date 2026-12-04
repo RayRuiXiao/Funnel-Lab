@@ -211,7 +211,7 @@ Each event has `source`: `logged` (the team's own calendar; fictional in this de
 
 ### `POST /v2/labs/category-views/{id}/campaign-suggestions/search`
 
-Body `{ "brand_id": "cerave" }`. Searches the web (OpenRouter's web plugin, 6 results) for that brand's real promotions, price changes, campaigns and launches in New Zealand during the survey months, aimed at Chemist Warehouse, Life Pharmacy, Bargain Chemist, Unichem and Farmers. Returns `{ found, dropped, query }`. `found` lists the new suggestions, all `pending`. `dropped` counts what was left out:
+Body `{ "brand_id": "cerave" }`. Searches the web (OpenRouter's web plugin, 6 results) for that brand's real promotions (at any retailer or online), price changes, campaigns and launches in New Zealand during the survey months. Returns `{ found, dropped, query }`. `found` lists the new suggestions, all `pending`. `dropped` counts what was left out:
 
 | Field | Why it was left out |
 |---|---|

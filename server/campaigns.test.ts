@@ -56,7 +56,7 @@ describe("campaign finder", () => {
     const { status, body } = await search();
     expect(status).toBe(200);
     expect(requests[0].plugins).toEqual([{ id: "web", max_results: 6 }]);
-    expect(requests[0].messages[1].content).toMatch(/Avène New Zealand.*Chemist Warehouse/);
+    expect(requests[0].messages[1].content).toMatch(/^Avène New Zealand promotions/);
     expect(body.found).toHaveLength(1);
     expect(body.found[0]).toMatchObject({ brand_name: "Avène", period: "2025-12-01", kind: "promotion", status: "pending", retailer: "Chemist Warehouse" });
     expect(body.dropped).toEqual({ no_source: 1, outside_survey: 1, duplicate: 0, unreadable: 1 });
