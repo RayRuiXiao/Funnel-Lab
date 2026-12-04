@@ -13,7 +13,7 @@ import { ApiError } from "./errors.ts";
 
 export type Provider = "openrouter" | "anthropic";
 /** Cheap, tool-capable default. Override with OPENROUTER_MODEL (any id from openrouter.ai/models). */
-export const OPENROUTER_DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash";
+export const OPENROUTER_DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash-1017";
 export const ANTHROPIC_MODEL = "claude-opus-5-5";
 
 export function llmProvider(): Provider {
