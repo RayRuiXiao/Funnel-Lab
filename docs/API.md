@@ -207,6 +207,29 @@ How AI assistants describe each brand, by month (synthetic): `mention_rate`, `se
 
 Logged market events (campaigns, pack changes, seasonality) used to line up timing in a diagnosis.
 
+Each event has `source`: `logged` (the team's own calendar; fictional in this demo) or `web` (found by the campaign finder below and kept by a person); `url`, the source page for web events; and, when known, `retailer` (where it ran), `detail` (what they did) and `dates` (when, as written). The Timeline shows them as diamonds; diagnosis and Ask AI line changes up against both kinds.
+
+### `POST /v2/labs/category-views/{id}/campaign-suggestions/search`
+
+Body `{ "brand_id": "cerave" }`. Searches the web (OpenRouter's web plugin, 6 results) for that brand's real promotions (at any retailer or online), price changes, campaigns and launches in New Zealand during the survey months. Returns `{ found, dropped, query }`. `found` lists the new suggestions, all `pending`. `dropped` counts what was left out:
+
+| Field | Why it was left out |
+|---|---|
+| `no_source` | Its link isn't a page the search actually returned, so it may be made up. |
+| `outside_survey` | Its month is outside the survey's 12 months. |
+| `duplicate` | The same brand, month and link was already found. |
+| `unreadable` | The model's item didn't match the expected shape. |
+
+Counts as one assistant call (per-visitor cap) and one web search (`WEB_SEARCHES_PER_DAY`). Returns `503 web_search_unavailable` without `OPENROUTER_API_KEY`.
+
+### `GET /v2/labs/category-views/{id}/campaign-suggestions`
+
+Paginated suggestions. `status=pending|kept|dismissed` filters them.
+
+### `POST /v2/labs/category-views/{id}/campaign-suggestions/{sid}/keep` · `…/dismiss`
+
+Keep copies the suggestion into events (`source: "web"`, with its retailer, detail, dates and link), so it shows on the Timeline and in "why" answers. Dismiss hides it. Each suggestion can be reviewed once (`409 already_reviewed` after that). Capped at 60 reviews per visitor per hour. Nothing found on the web reaches the timeline without this step.
+
 ### `POST /v2/labs/category-views/{id}/chat`
 
 The Ask AI assistant. It's stateless, so the client sends the whole conversation each time.

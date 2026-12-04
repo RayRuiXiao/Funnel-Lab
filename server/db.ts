@@ -63,7 +63,29 @@ CREATE TABLE IF NOT EXISTS events (
   wave INTEGER NOT NULL,
   brand_id TEXT NOT NULL,
   kind TEXT NOT NULL,            -- seasonality | campaign | product | pricing | promotion
-  label TEXT NOT NULL
+  label TEXT NOT NULL,
+  source TEXT NOT NULL DEFAULT 'logged', -- logged | web (found by web search, kept by a person)
+  url TEXT,                       -- the source page, for web events
+  retailer TEXT,                  -- where it ran: a store, a site, or media
+  detail TEXT,                    -- what they did, in a sentence or two
+  dates TEXT                      -- when it ran, as written (e.g. "3–16 Jul 2026")
+);
+
+-- Campaigns and promotions found by web search, waiting for a person to keep or dismiss them.
+-- Kept ones are copied into events (source 'web'); nothing reaches the timeline unreviewed.
+CREATE TABLE IF NOT EXISTS campaign_suggestions (
+  id INTEGER PRIMARY KEY,
+  found_at TEXT NOT NULL,
+  wave INTEGER NOT NULL,
+  brand_id TEXT NOT NULL,
+  kind TEXT NOT NULL,            -- promotion | pricing | campaign | product
+  label TEXT NOT NULL,
+  retailer TEXT NOT NULL,
+  url TEXT NOT NULL,
+  detail TEXT,
+  dates TEXT,
+  status TEXT NOT NULL DEFAULT 'pending', -- pending | kept | dismissed
+  event_id INTEGER
 );
 
 -- Sample boost leads: a costed feasibility estimate handed to the account team
@@ -99,6 +121,16 @@ export function getDb(): DatabaseSync {
       db.close();
       db = undefined;
       throw new Error(`${DB_PATH} was seeded by an older version (no Investigation stage). Run: npm run seed`);
+    }
+    // Databases made before web events existed: add the columns in place (no reseed needed).
+    const evCols = db.prepare("PRAGMA table_info(events)").all() as { name: string }[];
+    if (!evCols.some((c) => c.name === "source")) db.exec("ALTER TABLE events ADD COLUMN source TEXT NOT NULL DEFAULT 'logged'");
+    for (const col of ["url", "retailer", "detail", "dates"]) {
+      if (!evCols.some((c) => c.name === col)) db.exec(`ALTER TABLE events ADD COLUMN ${col} TEXT`);
+    }
+    const sgCols = db.prepare("PRAGMA table_info(campaign_suggestions)").all() as { name: string }[];
+    for (const col of ["detail", "dates"]) {
+      if (!sgCols.some((c) => c.name === col)) db.exec(`ALTER TABLE campaign_suggestions ADD COLUMN ${col} TEXT`);
     }
   }
   return db;

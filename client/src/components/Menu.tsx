@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 type Children = ReactNode | ((close: () => void) => ReactNode);
 
-function usePopover() {
+export function usePopover() {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -23,7 +23,7 @@ function usePopover() {
   return { open, setOpen, ref };
 }
 
-const Panel = ({ children, width, align = "left" }: { children: ReactNode; width: string; align?: "left" | "right" }) => (
+export const Panel = ({ children, width, align = "left" }: { children: ReactNode; width: string; align?: "left" | "right" }) => (
   <div
     role="menu"
     className={`absolute top-full z-30 mt-1 ${align === "right" ? "right-0" : "left-0"} ${width} max-w-[calc(100vw-2rem)] rounded-xl border border-[#e4dfec] bg-[#fbf9f5] py-1.5 shadow-[0_8px_24px_rgba(59,47,92,0.12)]`}

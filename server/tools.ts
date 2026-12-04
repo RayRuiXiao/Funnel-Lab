@@ -39,6 +39,12 @@ export interface ToolDef<S extends z.ZodRawShape = z.ZodRawShape> {
   surfaces?: Surface[];
   run: (input: z.infer<z.ZodObject<S>>, ctx: ToolContext) => unknown | Promise<unknown>;
 }
+/** Web-found events say so and carry their link, so answers can cite them as outside context. */
+const webSource = (e: { source: string; url: string | null; retailer?: string | null; detail?: string | null }) => ({
+  ...(e.retailer ? { where: e.retailer } : {}),
+  ...(e.detail ? { detail: e.detail } : {}),
+  ...(e.source === "web" ? { source: "web search, kept by the team", url: e.url } : {}),
+});
 const tool = <S extends z.ZodRawShape>(t: ToolDef<S>) => t as unknown as ToolDef;
 
 // ---------- shared inputs (Tracksuit API v2 naming) ----------
@@ -185,7 +191,7 @@ export const TOOLS: ToolDef[] = [
         },
         hypotheses: r.hypotheses,
         // The logged events in these months, so the model doesn't need a separate get_events call.
-        events_in_window: r.events.map((e) => ({ month: e.period.slice(0, 7), brand: e.brand_name, kind: e.kind, label: e.label })),
+        events_in_window: r.events.map((e) => ({ month: e.period.slice(0, 7), brand: e.brand_name, kind: e.kind, label: e.label, ...webSource(e) })),
         ruled_out: r.ruled_out,
         ai_signal: r.ai_signal,
       };
@@ -209,11 +215,12 @@ export const TOOLS: ToolDef[] = [
     name: "get_events",
     title: "Market events",
     description:
-      "Every logged campaign, pricing change and competitor activity in the category over all 12 months (fictional in this demo). " +
+      "Every campaign, pricing change and competitor activity on the timeline over all 12 months: the team's logged events (fictional in this demo) " +
+      "plus real promotions found by web search that a person kept (these carry a source link). " +
       "Don't call it after diagnose_change: that already includes the events in its period. Use it for questions about the market calendar itself.",
     input: {},
     readOnly: true,
-    run: () => events().map((e) => ({ month: waveLabel(e.wave), brand: e.brand_name, kind: e.kind, label: e.label })),
+    run: () => events().map((e) => ({ month: waveLabel(e.wave), brand: e.brand_name, kind: e.kind, label: e.label, ...webSource(e) })),
   }),
 
   tool({

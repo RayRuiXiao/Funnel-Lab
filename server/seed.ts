@@ -234,12 +234,17 @@ function main() {
         insAi.run(w, b.id, model, row.mention_rate, row.sentiment, row.associations, row.sample_answer);
       }
 
-  const insEvt = db.prepare("INSERT INTO events (wave, brand_id, kind, label) VALUES (?,?,?,?)");
-  insEvt.run(0, "la-roche-posay", "seasonality", "Summer: sun care season lifts category usage (Dec–Feb)");
-  insEvt.run(4, "la-roche-posay", "campaign", "La Roche-Posay Anthelios UV awareness campaign (TV + social)");
-  insEvt.run(6, "cetaphil", "product", "Cetaphil packaging refresh");
-  insEvt.run(8, "la-roche-posay", "pricing", "La Roche-Posay RRP increase across core range (fictional)");
-  insEvt.run(9, "cerave", "promotion", "CeraVe pharmacy value-bundle promotion, Auckland-led (fictional)");
+  const insEvt = db.prepare("INSERT INTO events (wave, brand_id, kind, label, retailer, detail, dates) VALUES (?,?,?,?,?,?,?)");
+  insEvt.run(0, "la-roche-posay", "seasonality", "Summer: sun care season lifts category usage (Dec–Feb)", null,
+    "Sun care sales peak every summer, which lifts usage across the whole category.", "Dec 2025 – Feb 2026");
+  insEvt.run(4, "la-roche-posay", "campaign", "La Roche-Posay Anthelios UV awareness campaign (TV + social)", "TV and social",
+    "Six-week push for daily SPF with the Anthelios range: TV spots, Instagram and creator videos.", "Apr – May 2026");
+  insEvt.run(6, "cetaphil", "product", "Cetaphil packaging refresh", "All stockists",
+    "New pack design across the cleanser and moisturiser range. Formulas unchanged.", "Jun 2026");
+  insEvt.run(8, "la-roche-posay", "pricing", "La Roche-Posay RRP increase across core range (fictional)", "All pharmacies",
+    "Recommended prices up about 8% on Effaclar, Cicaplast and Anthelios.", "From Aug 2026");
+  insEvt.run(9, "cerave", "promotion", "CeraVe pharmacy value-bundle promotion, Auckland-led (fictional)", "Pharmacies, Auckland first",
+    "Cleanser and moisturiser bundle at a discount, in Auckland pharmacies first and then nationwide.", "Sep 2026");
 
   db.exec("COMMIT");
   console.log(`Seeded ${id.toLocaleString()} synthetic respondents across ${WAVES.length} waves → ${DB_PATH}`);

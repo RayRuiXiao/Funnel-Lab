@@ -353,6 +353,6 @@ export function aiPerception(brand: BrandId) {
 }
 
 export function events(from = 0, to = LATEST_WAVE) {
-  return (getDb().prepare("SELECT id, wave, brand_id, kind, label FROM events WHERE wave BETWEEN ? AND ? ORDER BY wave").all(from, to) as unknown as
-    { id: number; wave: number; brand_id: BrandId; kind: string; label: string }[]).map((e) => ({ ...e, period: WAVES[e.wave], brand_name: brandName(e.brand_id) }));
+  return (getDb().prepare("SELECT id, wave, brand_id, kind, label, source, url, retailer, detail, dates FROM events WHERE wave BETWEEN ? AND ? ORDER BY wave, id").all(from, to) as unknown as
+    { id: number; wave: number; brand_id: BrandId; kind: string; label: string; source: "logged" | "web"; url: string | null; retailer: string | null; detail: string | null; dates: string | null }[]).map((e) => ({ ...e, period: WAVES[e.wave], brand_name: brandName(e.brand_id) }));
 }

@@ -58,7 +58,7 @@ export interface Diagnosis {
   statement_drivers: { statement: string; previous: number; current: number; test: ChangeTest; lift: number; score: number }[];
   competitors: { brand_id: BrandId; brand_name: string; test: ChangeTest; segment_test: ChangeTest | null }[];
   ai_signal: { sentiment_before: number; sentiment_after: number; new_associations: string[]; first_move: string | null; sample_answer: string | null };
-  events: { period: string; brand_name: string; kind: string; label: string }[];
+  events: { period: string; brand_name: string; kind: string; label: string; source: "logged" | "web"; url: string | null; retailer: string | null; detail: string | null }[];
   ruled_out: string[];
   hypotheses: Hypothesis[];
   narrative: { text: string; source: "llm" | "template"; model?: string };
@@ -240,7 +240,8 @@ export async function diagnose(input: DiagnoseInput, opts: { narrate?: boolean }
       score++;
       evidence.push(`Among ${concentration.label} — where ${name} lost most — ${winner.brand_name} moved ${pts(winner.segment_test.diff)}${winner.segment_test.significant ? "" : " (directional)"}.`);
     }
-    const ev = evts.find((e) => e.brand_id === winner.brand_id);
+    // Prefer an event the team logged over one found on the web.
+    const ev = evts.find((e) => e.brand_id === winner.brand_id && e.source === "logged") ?? evts.find((e) => e.brand_id === winner.brand_id);
     if (ev) {
       score++;
       evidence.push(`${waveLabel(ev.wave)}: ${ev.label}.`);
@@ -304,7 +305,7 @@ export async function diagnose(input: DiagnoseInput, opts: { narrate?: boolean }
     headline: { ...head.test, mde, indicator: head.current.sample.indicator, verdict },
     funnel_stage: { awareness: aw.test, conversion: { previous: convPrev, current: convCur }, locus },
     segments, concentration, statement_drivers, competitors, ai_signal,
-    events: evts.map((e) => ({ period: e.period, brand_name: e.brand_name, kind: e.kind, label: e.label })),
+    events: evts.map((e) => ({ period: e.period, brand_name: e.brand_name, kind: e.kind, label: e.label, source: e.source, url: e.url, retailer: e.retailer, detail: e.detail })),
     plain: {
       real: head.test.significant,
       verdict: head.test.significant

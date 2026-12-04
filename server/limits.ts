@@ -56,5 +56,10 @@ export function takeWebSearch(): Verdict {
   return take("web:*", limits().webSearchesPerDay, DAY) ? { ok: true } : { ok: false, reason: "Web search has reached today's limit for this demo." };
 }
 
+/** Keeping or dismissing a found campaign writes to the shared timeline, so it's capped per visitor. */
+export function takeCampaignEdit(who: string): Verdict {
+  return take(`campaign:${who}`, 60, HOUR) ? { ok: true } : { ok: false, reason: "You've reviewed 60 campaigns this hour. Try again later." };
+}
+
 /** Tests only. */
 export const resetLimits = () => hits.clear();
