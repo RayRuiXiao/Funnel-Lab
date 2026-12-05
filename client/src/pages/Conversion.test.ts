@@ -1,28 +1,30 @@
 import { describe, expect, it } from "vitest";
 import { CONVERSION_METRICS } from "../../../lib/domain.ts";
-import { CHOICES, RECOMMENDED, overlaps, step } from "./Conversion.tsx";
+import { ALL_STEPS, CONSECUTIVE, step, withLanes } from "./Conversion.tsx";
+
+const lanes = (ids: string[]) => Object.fromEntries(withLanes(ids.map((id) => step(id as never))).map((s) => [s.id, s.lane]));
 
 describe("conversion steps (Display menu)", () => {
   it("maps each step to its stage rows", () => {
     expect(step("PROMPTED_AWARENESS-CONSIDERATION")).toMatchObject({ from: 0, to: 1 });
-    expect(step("CONSIDERATION-PREFERENCE")).toMatchObject({ from: 1, to: 4 });
+    expect(step("CONSIDERATION-USAGE")).toMatchObject({ from: 1, to: 3 });
   });
 
-  it("offers only steps the API returns", () => {
-    for (const id of [...RECOMMENDED, ...CHOICES]) expect(CONVERSION_METRICS).toContain(id);
+  it("offers five steps, all of which the API returns; Consecutive is the four single steps", () => {
+    expect(ALL_STEPS).toHaveLength(5);
+    for (const id of ALL_STEPS) expect(CONVERSION_METRICS).toContain(id);
+    expect(CONSECUTIVE).toEqual(["PROMPTED_AWARENESS-CONSIDERATION", "CONSIDERATION-INVESTIGATION", "INVESTIGATION-USAGE", "USAGE-PREFERENCE"]);
   });
 
-  it("Recommended is Awareness → Consideration → Preference, with no overlap", () => {
-    const [a, b] = RECOMMENDED.map(step);
-    expect([a.from, a.to, b.to]).toEqual([0, 1, 4]);
-    expect(overlaps(a, b)).toBe(false);
+  it("puts all five on the rail: Consideration to Usage beside the main line", () => {
+    expect(lanes(ALL_STEPS)).toEqual({
+      "PROMPTED_AWARENESS-CONSIDERATION": 0, "CONSIDERATION-INVESTIGATION": 0, "INVESTIGATION-USAGE": 0, "USAGE-PREFERENCE": 0,
+      "CONSIDERATION-USAGE": 1,
+    });
   });
 
-  it("blocks steps that share a stretch of the rail, and allows ones that only touch", () => {
-    const cu = step("CONSIDERATION-USAGE");
-    expect(overlaps(cu, step("CONSIDERATION-INVESTIGATION"))).toBe(true); // one consideration step at a time
-    expect(overlaps(cu, step("INVESTIGATION-USAGE"))).toBe(true);
-    expect(overlaps(cu, step("PROMPTED_AWARENESS-CONSIDERATION"))).toBe(false);
-    expect(overlaps(cu, step("USAGE-PREFERENCE"))).toBe(false);
+  it("keeps Consideration to Usage on the main line when nothing overlaps it", () => {
+    expect(lanes(["PROMPTED_AWARENESS-CONSIDERATION", "CONSIDERATION-USAGE", "USAGE-PREFERENCE"])["CONSIDERATION-USAGE"]).toBe(0);
+    expect(lanes(["CONSIDERATION-USAGE", "INVESTIGATION-USAGE"])["CONSIDERATION-USAGE"]).toBe(1);
   });
 });

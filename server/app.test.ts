@@ -130,17 +130,17 @@ describe("investigation stage", () => {
     const { body } = await get(`${VIEW}/conversion${q({ ...period, brand_ids: '["tesla"]' })}`);
     expect(body.items.map((i: any) => i.metric)).toEqual([
       "PROMPTED_AWARENESS-CONSIDERATION", "CONSIDERATION-INVESTIGATION", "INVESTIGATION-USAGE", "USAGE-PREFERENCE",
-      "CONSIDERATION-USAGE", "CONSIDERATION-PREFERENCE",
+      "CONSIDERATION-USAGE",
     ]);
     for (const i of body.items) expect(i.value.conversion_rate).toBeGreaterThan(0);
   });
-  it("returns the longer steps on the earlier stage's base", async () => {
+  it("returns Consideration to Usage on the consideration base", async () => {
     const { body } = await get(`${VIEW}/conversion${q({ ...period, brand_ids: '["tesla"]' })}`);
     const r = (m: string) => body.items.find((i: any) => i.metric === m);
     const cu = r("CONSIDERATION-USAGE");
     expect(cu.value.from_weight).toBe(r("CONSIDERATION-INVESTIGATION").value.from_weight);
     expect(cu.value.to_weight).toBe(r("INVESTIGATION-USAGE").value.to_weight);
     expect(cu.value.conversion_rate).toBeCloseTo(cu.value.to_weight / cu.value.from_weight, 10);
-    expect(r("CONSIDERATION-PREFERENCE").base_sample).toEqual(cu.base_sample);
+    expect(cu.base_sample).toEqual(r("CONSIDERATION-INVESTIGATION").base_sample);
   });
 });

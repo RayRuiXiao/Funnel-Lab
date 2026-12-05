@@ -109,13 +109,12 @@ export const CATEGORY_QUESTION = {
 };
 
 /**
- * Conversion pairs, named like the v2 `conversion_metrics` field: each stage to the next, then the two
- * longer steps the Conversion page's Display menu offers (as in Tracksuit): Consideration to Usage,
- * and Consideration to Preference (part of "Recommended").
+ * Conversion pairs, named like the v2 `conversion_metrics` field: each stage to the next, then
+ * Consideration to Usage, the longer step the Conversion page's Display menu offers (as in Tracksuit).
  */
 export const CONVERSION_METRICS = [
   "PROMPTED_AWARENESS-CONSIDERATION", "CONSIDERATION-INVESTIGATION", "INVESTIGATION-USAGE", "USAGE-PREFERENCE",
-  "CONSIDERATION-USAGE", "CONSIDERATION-PREFERENCE",
+  "CONSIDERATION-USAGE",
 ] as const;
 export type ConversionMetric = (typeof CONVERSION_METRICS)[number];
 

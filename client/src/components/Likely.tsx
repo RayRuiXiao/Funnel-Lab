@@ -54,9 +54,10 @@ const RING_MIN = 5; // px: on a bar that starts at zero, a tiny value's ring sti
  * Likely range for a weak bar, drawn over its track (which must be `relative`) as |--•--| on the
  * same scale as the bar (`barPos`): white over the bar, faint ink past it, and a small ring in the
  * bar's colour on the bar's end, which is the value. A cap that would touch the ring (a narrow range)
- * is nudged just clear of it rather than hidden under it.
+ * is nudged just clear of it rather than hidden under it. `ring={false}` leaves the ring out, for a
+ * chart that marks the value itself (a small round dot).
  */
-export function RangeEnd({ value, ci, color, origin }: { value: number; ci: [number, number]; color: string; origin: string }) {
+export function RangeEnd({ value, ci, color, origin, ring: showRing = true }: { value: number; ci: [number, number]; color: string; origin: string; ring?: boolean }) {
   const lo = Math.max(0, Math.min(ci[0], value));
   const hi = Math.min(1, Math.max(ci[1], value));
   const barEnd = barPos(value, origin);
@@ -74,7 +75,7 @@ export function RangeEnd({ value, ci, color, origin }: { value: number; ci: [num
     <span className="pointer-events-none absolute inset-0 z-[2]" aria-hidden>
       <span className="absolute inset-0" style={{ clipPath: `inset(0 calc(100% - ${barEnd}) 0 0)` }}>{range("rgba(255,255,255,0.8)")}</span>
       <span className="absolute inset-0" style={{ clipPath: `inset(0 0 0 ${barEnd})` }}>{range("rgba(59,47,92,0.35)")}</span>
-      <span className="absolute top-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white" style={{ left: ring, boxShadow: `0 0 0 1.5px ${color}` }} />
+      {showRing && <span className="absolute top-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white" style={{ left: ring, boxShadow: `0 0 0 1.5px ${color}` }} />}
     </span>
   );
 }
