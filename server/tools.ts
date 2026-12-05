@@ -15,7 +15,7 @@ import { ApiError } from "./errors.ts";
 import { diagnose } from "./diagnose.ts";
 import {
   aiPerception, categoryViewMetadata, describeFilters, describeWindow, events, funnelSeries, parseFilters, parseSmoothing, statements, waveIndex,
-  windowEnding,
+  windowEnding, type EventSource,
 } from "./metrics.ts";
 import { createBoostLead, estimateBoost, reliabilityReport } from "./reliability.ts";
 import { openRouterWebSearch } from "./llm.ts";
@@ -39,11 +39,12 @@ export interface ToolDef<S extends z.ZodRawShape = z.ZodRawShape> {
   surfaces?: Surface[];
   run: (input: z.infer<z.ZodObject<S>>, ctx: ToolContext) => unknown | Promise<unknown>;
 }
-/** Web-found events say so and carry their link, so answers can cite them as outside context. */
-const webSource = (e: { source: string; url: string | null; retailer?: string | null; detail?: string | null }) => ({
+/** Web-found events say so and carry their link, so answers can cite them as outside context. Hand-added ones say who added them. */
+const webSource = (e: { source: EventSource; url: string | null; retailer?: string | null; detail?: string | null }) => ({
   ...(e.retailer ? { where: e.retailer } : {}),
   ...(e.detail ? { detail: e.detail } : {}),
   ...(e.source === "web" ? { source: "web search, kept by the team", url: e.url } : {}),
+  ...(e.source === "manual" ? { source: "added by the team on the timeline" } : {}),
 });
 const tool = <S extends z.ZodRawShape>(t: ToolDef<S>) => t as unknown as ToolDef;
 
@@ -216,7 +217,7 @@ export const TOOLS: ToolDef[] = [
     title: "Market events",
     description:
       "Every campaign, pricing change and competitor activity on the timeline over all 12 months: the team's logged events (fictional in this demo) " +
-      "plus real promotions found by web search that a person kept (these carry a source link). " +
+      "plus real promotions found by web search that a person kept (these carry a source link), plus milestones the team added on the timeline. " +
       "Don't call it after diagnose_change: that already includes the events in its period. Use it for questions about the market calendar itself.",
     input: {},
     readOnly: true,

@@ -1,6 +1,7 @@
 // Campaigns on the Timeline, shown like Tracksuit's milestones: a dashed line through the chart
 // with a marker on top. "Find campaigns" web-searches one brand; finds appear as dashed markers
-// and only join the timeline when someone clicks Keep on the marker's card.
+// and only join the timeline when someone clicks Keep on the marker's card. Milestones added by
+// hand (AddMilestone.tsx) are solid, and their card has Delete.
 import { ExternalLink, Globe, Loader2, X } from "lucide-react";
 import { useState } from "react";
 import { BRANDS, waveLabel } from "../../../lib/domain.ts";
@@ -10,11 +11,11 @@ import { MenuItem, MenuLabel, Panel, usePopover } from "./Menu.tsx";
 /** A marker on the chart: a market event, or a web find waiting for review. */
 export interface Mark {
   key: string; id: number; wave: number; brand_id: string; brand_name: string; kind: string; label: string;
-  status: "logged" | "web" | "pending"; url: string | null; sources: string[]; retailer: string | null; detail: string | null; dates: string | null;
+  status: "logged" | "web" | "manual" | "pending"; url: string | null; sources: string[]; retailer: string | null; detail: string | null; dates: string | null;
 }
 export interface ActiveMark { mark: Mark; left: number; top: number; pinned: boolean }
 
-const KIND: Record<string, string> = { promotion: "Promotion", pricing: "Price change", campaign: "Campaign", product: "Product", seasonality: "Season" };
+export const KIND: Record<string, string> = { promotion: "Promotion", pricing: "Price change", campaign: "Campaign", product: "Product", seasonality: "Season" };
 const colorOf = (id: string) => BRANDS.find((b) => b.id === id)?.color ?? "#999";
 const host = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
 
@@ -75,7 +76,7 @@ export function FindCampaigns({ viewId, onSearched }: { viewId: string; onSearch
 
 /**
  * Card under a marker. Hover: the name and when. Click: the full story (what they did, where,
- * when, source), plus Keep / Dismiss for a web find.
+ * when, source), plus Keep / Dismiss for a web find, or Delete for a milestone added by hand.
  */
 export function MarkCard({ viewId, active, onClose, onReviewed }: { viewId: string; active: ActiveMark; onClose: () => void; onReviewed: () => void }) {
   const { mark: m, left, top, pinned } = active;
@@ -85,6 +86,16 @@ export function MarkCard({ viewId, active, onClose, onReviewed }: { viewId: stri
     setBusy(true); setError(null);
     try {
       await labs.reviewCampaign(viewId, m.id, action);
+      onReviewed();
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+  const remove = async () => {
+    setBusy(true); setError(null);
+    try {
+      await labs.deleteMilestone(viewId, m.id);
       onReviewed();
     } catch (e) {
       setError((e as Error).message);
@@ -133,6 +144,12 @@ export function MarkCard({ viewId, active, onClose, onReviewed }: { viewId: stri
               <button type="button" disabled={busy} onClick={() => review("keep")} className="rounded-full bg-ink px-3 py-1 font-medium text-white hover:bg-ink/90 disabled:opacity-60">Keep</button>
               <button type="button" disabled={busy} onClick={() => review("dismiss")} className="rounded-full px-3 py-1 font-medium ring-1 ring-[#e4dfec] hover:bg-lavender-50 disabled:opacity-60">Dismiss</button>
               <span className="ml-auto text-[11px] text-ink-soft">Found on the web</span>
+            </div>
+          )}
+          {m.status === "manual" && (
+            <div className="mt-3 flex items-center gap-1.5 border-t border-[#efeaf5] pt-3">
+              <button type="button" disabled={busy} onClick={remove} className="rounded-full px-3 py-1 font-medium ring-1 ring-[#e4dfec] hover:bg-lavender-50 disabled:opacity-60">Delete</button>
+              <span className="ml-auto text-[11px] text-ink-soft">Added by your team</span>
             </div>
           )}
         </>

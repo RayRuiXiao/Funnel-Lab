@@ -52,8 +52,10 @@ Every error uses the same envelope:
 | 401 | `unauthorized` | An API key is configured and the request didn't send it. |
 | 404 | `category_view_not_found` | Unknown category view id. |
 | 404 | `not_found` | No such route. |
+| 404 | `event_not_found` / `suggestion_not_found` | No event or campaign suggestion with that id. |
+| 409 | `not_manual` / `already_reviewed` | Deleting an event that wasn't added by hand, or reviewing a campaign suggestion twice. |
 | 422 | `validation_failed` | A missing or invalid parameter (the message says which). |
-| 429 | `rate_limited` | Too many assistant answers or boost requests (see the limits below). |
+| 429 | `rate_limited` | Too many assistant answers, boost requests, campaign reviews or milestone changes (see the limits below). |
 | 502 | `llm_unavailable` | The model provider returned an error, is unreachable, or is out of credits. |
 | 503 | `llm_not_configured` / `llm_disabled` | No model credentials, or the assistant was turned off. |
 | 500 | `null` | A bug. The server logs the stack trace. |
@@ -209,9 +211,33 @@ How AI assistants describe each brand, by month (synthetic): `mention_rate`, `se
 
 ### `GET /v2/labs/category-views/{id}/events`
 
-Logged market events (campaigns, pack changes, seasonality) used to line up timing in a diagnosis.
+Market events (campaigns, pack changes, seasonality) used to line up timing in a diagnosis.
 
-Each event has `source`: `logged` (the team's own calendar; fictional in this demo) or `web` (found by the campaign finder below and kept by a person); `url` and `sources`, the source pages for web events; and, when known, `retailer` (where it ran), `detail` (what they did) and `dates` (when, as written). The Timeline shows them as diamonds; diagnosis and Ask AI line changes up against both kinds.
+Each event has `source`: `logged` (the team's own calendar; fictional in this demo), `web` (found by the campaign finder below and kept by a person) or `manual` (a milestone added on the Timeline); `url` and `sources`, the source pages for web events; and, when known, `retailer` (where it ran), `detail` (what they did) and `dates` (when, as written). The Timeline shows them as milestone markers; diagnosis and Ask AI line changes up against all of them, preferring `logged` and `manual` events over `web` ones when several match.
+
+### `POST /v2/labs/category-views/{id}/events`
+
+Adds a milestone by hand, as in Tracksuit ("for yourself, competitors or the category"). It's stored with `source: "manual"`.
+
+```json
+{ "brand_id": "cerave", "period": "2026-09", "kind": "promotion", "label": "CeraVe 3-for-2 at Chemist Warehouse", "detail": "Whole range, in store and online." }
+```
+
+| Field | Rule |
+|---|---|
+| `brand_id` | Required. One of the view's brands. |
+| `period` | Required. A survey month, `YYYY-MM` (`YYYY-MM-01` also works): `2025-12` to `2026-11`. |
+| `kind` | Required. `promotion`, `pricing`, `campaign`, `product` or `seasonality`. |
+| `label` | Required. 1–120 characters. |
+| `detail`, `dates`, `retailer` | Optional. Up to 500, 60 and 80 characters. |
+
+Returns `201` with the event, in the same shape as the list. An unknown brand, a month outside the survey or a bad field is `422 validation_failed`.
+
+### `DELETE /v2/labs/category-views/{id}/events/{eventId}`
+
+Deletes a milestone added by hand and returns it. `logged` and `web` events can't be deleted: `409 not_manual`. An unknown id is `404 event_not_found`.
+
+Adding and deleting together are capped at 60 per visitor per hour (`429 rate_limited`).
 
 ### `POST /v2/labs/category-views/{id}/campaign-suggestions/search`
 

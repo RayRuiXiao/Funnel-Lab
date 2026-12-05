@@ -20,7 +20,7 @@ import { getDb } from "./db.ts";
 import { ANTHROPIC_MODEL, llmProvider, openRouterComplete } from "./llm.ts";
 import {
   aiPerception, compare, describeFilters, describeWindow, events, previousWindow, segmentChanges, statementChange,
-  toFilterStrings, windowEnding, type SegmentChange, type Window,
+  toFilterStrings, windowEnding, type EventSource, type SegmentChange, type Window,
 } from "./metrics.ts";
 
 const pts = (x: number) => `${x >= 0 ? "+" : "−"}${Math.abs(x * 100).toFixed(1)} pts`;
@@ -58,7 +58,7 @@ export interface Diagnosis {
   statement_drivers: { statement: string; previous: number; current: number; test: ChangeTest; lift: number; score: number }[];
   competitors: { brand_id: BrandId; brand_name: string; test: ChangeTest; segment_test: ChangeTest | null }[];
   ai_signal: { sentiment_before: number; sentiment_after: number; new_associations: string[]; first_move: string | null; sample_answer: string | null };
-  events: { period: string; brand_name: string; kind: string; label: string; source: "logged" | "web"; url: string | null; retailer: string | null; detail: string | null }[];
+  events: { period: string; brand_name: string; kind: string; label: string; source: EventSource; url: string | null; retailer: string | null; detail: string | null }[];
   ruled_out: string[];
   hypotheses: Hypothesis[];
   narrative: { text: string; source: "llm" | "template"; model?: string };
@@ -177,6 +177,8 @@ export async function diagnose(input: DiagnoseInput, opts: { narrate?: boolean }
     sample_answer: ai.filter((r) => r.wave <= current.end).reverse().find((r) => r.sample_answer)?.sample_answer ?? null,
   };
   const evts = events(previous.start, current.end);
+  // When matching timing, prefer what the team entered (logged, or added by hand on the Timeline) over web finds.
+  const teamFirst = [...evts].sort((a, b) => Number(a.source === "web") - Number(b.source === "web"));
 
   // 8. Hypotheses, scored by the number of INDEPENDENT evidence lines that support them.
   const hypotheses: Hypothesis[] = [];
@@ -207,7 +209,7 @@ export async function diagnose(input: DiagnoseInput, opts: { narrate?: boolean }
         `AI assistants changed their description first${ai_signal.first_move ? ` (from ${ai_signal.first_move})` : ""}: new associations ${(matching.length ? matching : ai_signal.new_associations).slice(0, 3).map((a) => `"${a}"`).join(", ")}; sentiment ${ai_signal.sentiment_before.toFixed(2)} → ${ai_signal.sentiment_after.toFixed(2)}.`,
       );
     }
-    const own = evts.find((e) => e.brand_id === brand && (e.kind === "pricing" || e.kind === "product"));
+    const own = teamFirst.find((e) => e.brand_id === brand && (e.kind === "pricing" || e.kind === "product"));
     if (own) {
       score++;
       evidence.push(`Timing lines up with a logged event: ${own.label} (${waveLabel(own.wave)}).`);
@@ -240,8 +242,7 @@ export async function diagnose(input: DiagnoseInput, opts: { narrate?: boolean }
       score++;
       evidence.push(`Among ${concentration.label} — where ${name} lost most — ${winner.brand_name} moved ${pts(winner.segment_test.diff)}${winner.segment_test.significant ? "" : " (directional)"}.`);
     }
-    // Prefer an event the team logged over one found on the web.
-    const ev = evts.find((e) => e.brand_id === winner.brand_id && e.source === "logged") ?? evts.find((e) => e.brand_id === winner.brand_id);
+    const ev = teamFirst.find((e) => e.brand_id === winner.brand_id);
     if (ev) {
       score++;
       evidence.push(`${waveLabel(ev.wave)}: ${ev.label}.`);

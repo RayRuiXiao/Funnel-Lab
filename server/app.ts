@@ -19,7 +19,8 @@ import { ApiError } from "./errors.ts";
 import { chat } from "./chat.ts";
 import { diagnose } from "./diagnose.ts";
 import { SEARCHES_PER_FIND, findCampaigns, listSuggestions, reviewSuggestion } from "./campaigns.ts";
-import { takeBoost, takeCampaignEdit, takeModelCall, takeWebSearch, visitor } from "./limits.ts";
+import { takeBoost, takeCampaignEdit, takeMilestoneEdit, takeModelCall, takeWebSearch, visitor } from "./limits.ts";
+import { EVENT_KINDS, LABEL_MAX, addMilestone, deleteMilestone } from "./milestones.ts";
 import { createBoostLead, listBoostLeads, reliabilityReport } from "./reliability.ts";
 import {
   aiPerception, categoryViewMetadata, categoryViewSummary, events, conversion, funnelSeries, parseFilters, parseSmoothing, profile, statements, waveIndex, windowEnding,
@@ -105,7 +106,7 @@ export const app = new Hono();
 app.use("/v2/*", async (c, next) => {
   const allowed = (process.env.ALLOWED_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   if (!allowed.length) return next();
-  return cors({ origin: (o) => (allowed.includes(o) ? o : null), allowMethods: ["GET", "POST"], allowHeaders: ["content-type", "authorization"], maxAge: 600 })(c, next);
+  return cors({ origin: (o) => (allowed.includes(o) ? o : null), allowMethods: ["GET", "POST", "DELETE"], allowHeaders: ["content-type", "authorization"], maxAge: 600 })(c, next);
 });
 
 // For the host's health check.
@@ -244,10 +245,38 @@ app.post("/v2/labs/category-views/:id/chat", async (c) => {
   return c.json({ ...(await chat(body.messages)), notice: SYNTHETIC_NOTICE });
 });
 
-// Market events used to line up timing: the fictional logged ones, plus web-found campaigns a person kept.
+// Market events used to line up timing: the fictional logged ones, web-found campaigns a person kept,
+// and milestones added by hand on the Timeline.
 app.get("/v2/labs/category-views/:id/events", (c) => {
   requireView(c);
   return paginate(c, events().map(({ wave: _w, ...e }) => e));
+});
+
+const optionalText = (max: number) => z.string().trim().max(max).optional();
+const milestoneBody = z.object({
+  brand_id: brandEnum,
+  period: z.string().regex(/^\d{4}-\d{2}(-01)?$/, "must be a survey month, YYYY-MM"),
+  kind: z.enum(EVENT_KINDS),
+  label: z.string().trim().min(1, "a milestone needs a name").max(LABEL_MAX),
+  detail: optionalText(500),
+  dates: optionalText(60),
+  retailer: optionalText(80),
+});
+app.post("/v2/labs/category-views/:id/events", async (c) => {
+  requireView(c);
+  const body = validate(milestoneBody, await c.req.json().catch(() => ({})));
+  const allowed = takeMilestoneEdit(visitor(c));
+  if (!allowed.ok) throw new ApiError(429, "rate_limited", allowed.reason);
+  const { wave: _w, ...e } = addMilestone(body);
+  return c.json(e, 201);
+});
+app.delete("/v2/labs/category-views/:id/events/:eventId", (c) => {
+  requireView(c);
+  const id = validate(z.coerce.number().int().positive(), c.req.param("eventId"));
+  const allowed = takeMilestoneEdit(visitor(c));
+  if (!allowed.ok) throw new ApiError(429, "rate_limited", allowed.reason);
+  const { wave: _w, ...e } = deleteMilestone(id);
+  return c.json(e);
 });
 
 // Campaign finder: web search for a brand's promotions and campaigns, reviewed before they reach the timeline.
