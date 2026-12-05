@@ -3,8 +3,11 @@
 // timeline. A person keeps or dismisses each one; only kept ones become events, which the Timeline
 // shows and "why" answers can line up against.
 //
-// Two web searches per click:
-//   1. Find: candidate campaigns, each with what, where, when and its sources.
+// Three web searches per click:
+//   1. Find: two short, focused searches in parallel (offers and giveaways; launches, prices and
+//      advertising). One long catch-all query made the search engine return broad pages and miss
+//      things like a "test drive to win" giveaway. Each returns candidate campaigns with what,
+//      where, when and its sources.
 //   2. Verify: an independent search that checks each candidate really ran, in mainstream New
 //      Zealand channels, and collects at least two sources for it.
 // The server then enforces the rules rather than trusting the model: verified, a real campaign
@@ -20,8 +23,9 @@ import { openRouterComplete } from "./llm.ts";
 export const CAMPAIGN_KINDS = ["promotion", "pricing", "campaign", "product"] as const;
 const MAX_RESULTS = 10;
 export const MIN_SOURCES = 2;
-/** Web searches one "Find campaigns" click uses (find + verify). */
-export const SEARCHES_PER_FIND = 2;
+/** Web searches one "Find campaigns" click uses (two focused finds + verify). */
+export const SEARCHES_PER_FIND = 3;
+const MAX_CANDIDATES = 12;
 
 export interface Suggestion {
   id: number;
@@ -125,11 +129,16 @@ export async function findCampaigns(brandId: BrandId): Promise<SearchResult> {
   const name = brandName(brandId);
   const from = WAVES[0].slice(0, 7);
   const to = WAVES.at(-1)!.slice(0, 7);
-  const query = `${name} New Zealand car launches, price changes, drive-away deals and offers, giveaways and competitions (e.g. test drive to win), advertising and campaigns ${from} to ${to}`;
+  const years = [...new Set([from, to].map((m) => m.slice(0, 4)))].join("–");
+  const queries = [
+    `${name} New Zealand ${years} offers, giveaways and competitions: test drive to win, drive-away deals, finance offers`,
+    `${name} New Zealand ${years} new model launches, price changes and advertising campaigns`,
+  ];
+  const query = queries.join(" | ");
   const dropped: SearchResult["dropped"] = { not_verified: 0, not_a_campaign: 0, too_few_sources: 0, outside_survey: 0, duplicate: 0, unreadable: 0 };
 
-  // 1. Find candidates.
-  const find = await search(
+  // 1. Find candidates: both focused searches at once.
+  const finds = await Promise.all(queries.map((q) => search(
     "You find real marketing campaigns for car brands in New Zealand, for a brand tracker's timeline. " + RULES + " " +
       "Search the web, then reply with ONLY a JSON array, no other text. Each item: " +
       '{"month":"YYYY-MM when it started","kind":"promotion|pricing|campaign|product","label":"what happened, under 90 characters",' +
@@ -137,13 +146,17 @@ export async function findCampaigns(brandId: BrandId): Promise<SearchResult> {
       '"detail":"what they did in one or two plain sentences: the offer or message, which models, which channels, any prices","dates":"when it ran, e.g. 3–16 Jul 2026",' +
       '"sources":["every page you used"]}. ' +
       `Only campaigns that ran in New Zealand between ${from} and ${to}. Prefer ones reported by two or more sites. At most 8 items. If nothing qualifies, reply [].`,
-    query,
-  );
+    q,
+  )));
   const candidates: Candidate[] = [];
-  for (const raw of find.items) {
+  const seen = new Set<string>();
+  for (const raw of finds.flatMap((f) => f.items)) {
     const p = candidate.safeParse(raw);
-    if (p.success) candidates.push(p.data);
-    else dropped.unreadable++;
+    if (!p.success) { dropped.unreadable++; continue; }
+    const key = `${p.data.month}|${p.data.label.toLowerCase()}`;
+    if (seen.has(key)) continue; // both searches found it
+    seen.add(key);
+    if (candidates.length < MAX_CANDIDATES) candidates.push(p.data);
   }
   if (!candidates.length) return { found: [], dropped, query };
 
@@ -165,7 +178,7 @@ export async function findCampaigns(brandId: BrandId): Promise<SearchResult> {
 
   // 3. Enforce the rules on the server.
   const cited = new Map<string, string>(); // pageKey → url, for every page either search returned
-  for (const u of [...find.cited, ...verify.cited]) { const k = pageKey(u); if (k && !cited.has(k)) cited.set(k, u); }
+  for (const u of [...finds.flatMap((f) => f.cited), ...verify.cited]) { const k = pageKey(u); if (k && !cited.has(k)) cited.set(k, u); }
   const db = getDb();
   const exists = db.prepare("SELECT 1 FROM campaign_suggestions WHERE brand_id = ? AND wave = ? AND lower(label) = lower(?)");
   const insert = db.prepare(

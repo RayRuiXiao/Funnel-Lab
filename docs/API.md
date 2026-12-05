@@ -241,9 +241,9 @@ Adding and deleting together are capped at 60 per visitor per hour (`429 rate_li
 
 ### `POST /v2/labs/category-views/{id}/campaign-suggestions/search`
 
-Body `{ "brand_id": "byd" }`. Finds that brand's real campaigns in New Zealand during the survey months, in two web searches (OpenRouter's web plugin, 10 results each):
+Body `{ "brand_id": "byd" }`. Finds that brand's real campaigns in New Zealand during the survey months, in three web searches (OpenRouter's web plugin, 10 results each):
 
-1. **Find:** candidate campaigns, each with what, where, when, and its sources.
+1. **Find:** two short, focused searches in parallel, one for offers and giveaways (e.g. test drive to win) and one for launches, prices and advertising. Each returns candidate campaigns with what, where, when, and their sources.
 2. **Verify:** an independent search that checks each candidate really ran, in a mainstream channel, and collects at least 2 confirming pages.
 
 A campaign means a model launch, a lasting price change, an offer across a model line or the whole brand (drive-away deals, end-of-year or EOFY sales, finance offers, giveaways), advertising or sponsorship, or a fleet deal. One dealership's deal on one car isn't one. Mainstream means the brand's own NZ channels and authorised dealers, and national media including motoring media; private sellers, marketplaces and overseas sites don't count. The server enforces these rules itself rather than trusting the model.
@@ -259,7 +259,7 @@ Returns `{ found, dropped, query }`. `found` lists the new suggestions, all `pen
 | `duplicate` | The same brand, month and name was already found. |
 | `unreadable` | The model's item didn't match the expected shape. |
 
-Counts as one assistant call (per-visitor cap) and two web searches (`WEB_SEARCHES_PER_DAY`). Returns `503 web_search_unavailable` without `OPENROUTER_API_KEY`.
+Counts as one assistant call (per-visitor cap) and three web searches (`WEB_SEARCHES_PER_DAY`). Returns `503 web_search_unavailable` without `OPENROUTER_API_KEY`.
 
 ### `GET /v2/labs/category-views/{id}/campaign-suggestions`
 

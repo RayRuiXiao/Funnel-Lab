@@ -56,7 +56,8 @@ const VERDICTS = [
   { index: 3, verified: false, sources: [] },
   { index: 4, verified: true, sources: [CW, FARMERS] },
 ];
-const script = () => fake(reply(CANDIDATES, [CW]), reply(VERDICTS, [CW, FARMERS, CW2]));
+// Two focused find searches (offers; launches and prices), then the verify search.
+const script = () => fake(reply(CANDIDATES, [CW]), reply([CANDIDATES[0]], []), reply(VERDICTS, [CW, FARMERS, CW2]));
 
 beforeEach(() => { process.env.OPENROUTER_API_KEY = "test-key"; resetLimits(); });
 afterEach(() => { delete process.env.OPENROUTER_API_KEY; delete process.env.WEB_SEARCHES_PER_DAY; });
@@ -70,10 +71,13 @@ describe("campaign finder", () => {
     script();
     const { status, body } = await search();
     expect(status).toBe(200);
-    expect(requests).toHaveLength(2);
+    expect(requests).toHaveLength(3);
     expect(requests[0].plugins).toEqual([{ id: "web", max_results: 10 }]);
+    expect(requests[0].messages[1].content).toMatch(/^Porsche New Zealand 2025–2026 offers, giveaways and competitions: test drive to win/);
+    expect(requests[1].messages[1].content).toMatch(/^Porsche New Zealand 2025–2026 new model launches/);
     expect(requests[0].messages[0].content).toMatch(/one-off deal from a single dealership on one car is NOT a campaign/);
-    expect(requests[1].messages[1].content).toMatch(/^0\. Porsche: Porsche 1\.9% finance on the Macan range/);
+    expect(requests[2].messages[1].content).toMatch(/^0\. Porsche: Porsche 1\.9% finance on the Macan range/);
+    expect(requests[2].messages[1].content.split("\n")).toHaveLength(5); // the same find from both searches is checked once
     expect(body.found).toHaveLength(1);
     expect(body.found[0]).toMatchObject({
       label: "Porsche 1.9% finance on the Macan range", period: "2025-12-01", status: "pending", url: CW,
@@ -88,10 +92,10 @@ describe("campaign finder", () => {
   });
 
   it("skips the verify search when nothing was found", async () => {
-    fake(reply([], []));
+    fake(reply([], []), reply([], []));
     const { body } = await search();
     expect(body.found).toEqual([]);
-    expect(requests).toHaveLength(1);
+    expect(requests).toHaveLength(2);
   });
 
   it("puts nothing on the timeline until it's kept, then keeps every source", async () => {
@@ -109,7 +113,7 @@ describe("campaign finder", () => {
 
   it("needs a key and room for both searches in today's cap", async () => {
     expect((await req("/campaign-suggestions/search", { method: "POST", body: { brand_id: "nope" } })).status).toBe(422);
-    process.env.WEB_SEARCHES_PER_DAY = "1";
+    process.env.WEB_SEARCHES_PER_DAY = "2";
     expect((await search()).status).toBe(429);
     delete process.env.OPENROUTER_API_KEY;
     const r = await search();
