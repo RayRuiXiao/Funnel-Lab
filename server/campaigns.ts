@@ -3,16 +3,22 @@
 // timeline. A person keeps or dismisses each one; only kept ones become events, which the Timeline
 // shows and "why" answers can line up against.
 //
-// Two web searches per click:
-//   1. Find: candidate campaigns, each with what, where, when and its sources.
+// Three web searches per click:
+//   1. Find: two short, focused searches in parallel (offers and giveaways; launches, prices and
+//      advertising). One long catch-all query made the search engine return broad pages and miss
+//      things like a "test drive to win" giveaway. Each returns candidate campaigns with what,
+//      where, when and its sources.
 //   2. Verify: an independent search that checks each candidate really ran, in mainstream New
 //      Zealand channels, and collects at least two sources for it.
 // The server then enforces the rules rather than trusting the model: verified, a real campaign
-// (not a markdown on one product), a mainstream channel, 2+ sources on different sites that the
-// searches actually returned, and a month inside the survey. Everything else is dropped and counted.
+// (not one dealer's deal on one car), a mainstream channel, trusted sources, and a month inside the
+// survey. Trusted means one official brand source (its NZ website or NZ social account) or at least
+// two independent sites, and every source must be a page the searches actually returned. Everything
+// else is dropped and counted. Each search and each click is logged, so a miss can be traced to the
+// search (the right pages never came back) or the model (it saw them and judged nothing qualified).
 
 import { z } from "zod";
-import { BRANDS, WAVES, type BrandId } from "../lib/domain.ts";
+import { BRANDS, WAVES, isOfficialSource, type BrandId } from "../lib/domain.ts";
 import { getDb } from "./db.ts";
 import { ApiError } from "./errors.ts";
 import { openRouterComplete } from "./llm.ts";
@@ -20,8 +26,9 @@ import { openRouterComplete } from "./llm.ts";
 export const CAMPAIGN_KINDS = ["promotion", "pricing", "campaign", "product"] as const;
 const MAX_RESULTS = 10;
 export const MIN_SOURCES = 2;
-/** Web searches one "Find campaigns" click uses (find + verify). */
-export const SEARCHES_PER_FIND = 2;
+/** Web searches one "Find campaigns" click uses (two focused finds + verify). */
+export const SEARCHES_PER_FIND = 3;
+const MAX_CANDIDATES = 12;
 
 export interface Suggestion {
   id: number;
@@ -105,14 +112,22 @@ const RULES =
   "including motoring media such as NZ Autocar, Driven and Stuff Motoring (channel: media). Private sellers, marketplaces, coupon sites and overseas sites are NOT mainstream " +
   "(channel: small or overseas shop).";
 
-async function search(system: string, user: string) {
+/** One line of JSON per event in the server logs (Render shows them), skipped in tests. */
+const log = (event: Record<string, unknown>) => {
+  if (!process.env.VITEST) console.log(JSON.stringify({ at: "campaign-finder", ...event }));
+};
+
+async function search(system: string, user: string, stage: string) {
   const res = await openRouterComplete(
     { messages: [{ role: "system", content: system }, { role: "user", content: user }], max_tokens: 3000, plugins: [{ id: "web", max_results: MAX_RESULTS }] },
     90_000,
   );
   const msg = res.choices[0]?.message;
   const cited = (msg?.annotations ?? []).flatMap((a) => (a.url_citation?.url ? [a.url_citation.url] : []));
-  return { items: parseItems(msg?.content ?? ""), cited };
+  const items = parseItems(msg?.content ?? "");
+  // What the search returned and what the model made of it: tells a search miss from a model miss.
+  log({ stage, query: user.slice(0, 200), pages: cited, items: items.length, reply_chars: msg?.content?.length ?? 0, model: res.model });
+  return { items, cited };
 }
 
 export interface SearchResult {
@@ -125,37 +140,51 @@ export async function findCampaigns(brandId: BrandId): Promise<SearchResult> {
   const name = brandName(brandId);
   const from = WAVES[0].slice(0, 7);
   const to = WAVES.at(-1)!.slice(0, 7);
-  const query = `${name} New Zealand car launches, price changes, drive-away deals and offers, giveaways and competitions (e.g. test drive to win), advertising and campaigns ${from} to ${to}`;
+  const years = [...new Set([from, to].map((m) => m.slice(0, 4)))].join("–");
+  const queries = [
+    `${name} New Zealand ${years} offers, giveaways and competitions: test drive to win, drive-away deals, finance offers`,
+    `${name} New Zealand ${years} new model launches, price changes and advertising campaigns`,
+  ];
+  const query = queries.join(" | ");
   const dropped: SearchResult["dropped"] = { not_verified: 0, not_a_campaign: 0, too_few_sources: 0, outside_survey: 0, duplicate: 0, unreadable: 0 };
 
-  // 1. Find candidates.
-  const find = await search(
+  // 1. Find candidates: both focused searches at once.
+  const finds = await Promise.all(queries.map((q, i) => search(
     "You find real marketing campaigns for car brands in New Zealand, for a brand tracker's timeline. " + RULES + " " +
       "Search the web, then reply with ONLY a JSON array, no other text. Each item: " +
       '{"month":"YYYY-MM when it started","kind":"promotion|pricing|campaign|product","label":"what happened, under 90 characters",' +
       '"retailer":"where it ran","channel":"major retailer|brand|media|small or overseas shop","scope":"brand-wide|range|single product",' +
       '"detail":"what they did in one or two plain sentences: the offer or message, which models, which channels, any prices","dates":"when it ran, e.g. 3–16 Jul 2026",' +
       '"sources":["every page you used"]}. ' +
-      `Only campaigns that ran in New Zealand between ${from} and ${to}. Prefer ones reported by two or more sites. At most 8 items. If nothing qualifies, reply [].`,
-    query,
-  );
+      `Only campaigns that ran in New Zealand between ${from} and ${to}. Prefer ones on the brand's official NZ site or social accounts, or reported by two or more independent sites. At most 8 items. If nothing qualifies, reply [].`,
+    q,
+    i === 0 ? "find: offers" : "find: launches",
+  )));
   const candidates: Candidate[] = [];
-  for (const raw of find.items) {
+  const seen = new Set<string>();
+  for (const raw of finds.flatMap((f) => f.items)) {
     const p = candidate.safeParse(raw);
-    if (p.success) candidates.push(p.data);
-    else dropped.unreadable++;
+    if (!p.success) { dropped.unreadable++; continue; }
+    const key = `${p.data.month}|${p.data.label.toLowerCase()}`;
+    if (seen.has(key)) continue; // both searches found it
+    seen.add(key);
+    if (candidates.length < MAX_CANDIDATES) candidates.push(p.data);
   }
-  if (!candidates.length) return { found: [], dropped, query };
+  if (!candidates.length) {
+    log({ brand: brandId, result: "nothing found by either search", dropped });
+    return { found: [], dropped, query };
+  }
 
   // 2. Verify each candidate with an independent search, collecting 2+ sources.
   const verify = await search(
     "You fact-check marketing campaigns for a brand tracker. " + RULES + " " +
       "For each numbered campaign, search the web and decide whether it really ran in New Zealand, as described, in a mainstream channel. " +
-      `Find at least ${MIN_SOURCES} pages on different websites that confirm it (the brand's press release or site, auto media, national news). ` +
+      `Confirm it with the brand's own New Zealand website or NZ social account if you can; otherwise find at least ${MIN_SOURCES} pages on different independent websites (motoring media, national news, dealer groups). ` +
       "Reply with ONLY a JSON array, no other text, one item per campaign: " +
       '{"index":0,"verified":true|false,"channel":"major retailer|brand|media|small or overseas shop","scope":"brand-wide|range|single product","dates":"when it ran","sources":["each confirming page"]}. ' +
       "Set verified to false if you can't confirm it, if it was only one dealership's deal on one car, or if it only appeared on unofficial or overseas sites.",
     candidates.map((c, i) => `${i}. ${name}: ${c.label} (${c.retailer}, ${c.dates ?? c.month})`).join("\n"),
+    "verify",
   );
   const verdicts = new Map<number, z.infer<typeof verdict>>();
   for (const raw of verify.items) {
@@ -165,20 +194,22 @@ export async function findCampaigns(brandId: BrandId): Promise<SearchResult> {
 
   // 3. Enforce the rules on the server.
   const cited = new Map<string, string>(); // pageKey → url, for every page either search returned
-  for (const u of [...find.cited, ...verify.cited]) { const k = pageKey(u); if (k && !cited.has(k)) cited.set(k, u); }
+  for (const u of [...finds.flatMap((f) => f.cited), ...verify.cited]) { const k = pageKey(u); if (k && !cited.has(k)) cited.set(k, u); }
   const db = getDb();
   const exists = db.prepare("SELECT 1 FROM campaign_suggestions WHERE brand_id = ? AND wave = ? AND lower(label) = lower(?)");
   const insert = db.prepare(
     "INSERT INTO campaign_suggestions (found_at, wave, brand_id, kind, label, retailer, url, sources, detail, dates) VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING *",
   );
   const found: Suggestion[] = [];
+  const rejected: { label: string; reason: keyof SearchResult["dropped"] }[] = [];
+  const drop = (label: string, reason: keyof SearchResult["dropped"]) => { dropped[reason]++; rejected.push({ label, reason }); };
   const now = new Date().toISOString();
   candidates.forEach((c, i) => {
     const v = verdicts.get(i);
-    if (!v?.verified) { dropped.not_verified++; return; }
+    if (!v?.verified) return drop(c.label, "not_verified");
     const scope = v.scope ?? c.scope;
     const channel = v.channel ?? c.channel;
-    if (scope === "single product" || channel === "small or overseas shop") { dropped.not_a_campaign++; return; }
+    if (scope === "single product" || channel === "small or overseas shop") return drop(c.label, "not_a_campaign");
     // Sources: only pages a search actually returned, at most one per website.
     const byHost = new Map<string, string>();
     for (const s of [...v.sources, ...c.sources]) {
@@ -186,14 +217,18 @@ export async function findCampaigns(brandId: BrandId): Promise<SearchResult> {
       const h = hostOf(s);
       if (k && h && cited.has(k) && !byHost.has(h)) byHost.set(h, cited.get(k)!);
     }
-    const sources = [...byHost.values()];
-    if (sources.length < MIN_SOURCES) { dropped.too_few_sources++; return; }
+    // Official sources first, so the card's first link is the brand's own page when there is one.
+    const sources = [...byHost.values()].sort((a, b) => Number(isOfficialSource(brandId, b)) - Number(isOfficialSource(brandId, a)));
+    const official = sources.some((u) => isOfficialSource(brandId, u));
+    const independent = sources.filter((u) => !isOfficialSource(brandId, u)).length;
+    if (!official && independent < MIN_SOURCES) return drop(c.label, "too_few_sources");
     const wave = WAVES.findIndex((w) => w.startsWith(c.month));
-    if (wave < 0) { dropped.outside_survey++; return; }
-    if (exists.get(brandId, wave, c.label)) { dropped.duplicate++; return; }
+    if (wave < 0) return drop(c.label, "outside_survey");
+    if (exists.get(brandId, wave, c.label)) return drop(c.label, "duplicate");
     const row = insert.get(now, wave, brandId, c.kind, c.label, c.retailer, sources[0], JSON.stringify(sources), c.detail, v.dates ?? c.dates);
     found.push(toSuggestion(row as unknown as Row));
   });
+  log({ brand: brandId, candidates: candidates.length, verdicts: verdicts.size, found: found.map((f) => f.label), rejected });
   return { found, dropped, query };
 }
 

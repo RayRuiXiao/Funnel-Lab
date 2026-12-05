@@ -241,25 +241,27 @@ Adding and deleting together are capped at 60 per visitor per hour (`429 rate_li
 
 ### `POST /v2/labs/category-views/{id}/campaign-suggestions/search`
 
-Body `{ "brand_id": "byd" }`. Finds that brand's real campaigns in New Zealand during the survey months, in two web searches (OpenRouter's web plugin, 10 results each):
+Body `{ "brand_id": "byd" }`. Finds that brand's real campaigns in New Zealand during the survey months, in three web searches (OpenRouter's web plugin, 10 results each):
 
-1. **Find:** candidate campaigns, each with what, where, when, and its sources.
-2. **Verify:** an independent search that checks each candidate really ran, in a mainstream channel, and collects at least 2 confirming pages.
+1. **Find:** two short, focused searches in parallel, one for offers and giveaways (e.g. test drive to win) and one for launches, prices and advertising. Each returns candidate campaigns with what, where, when, and their sources.
+2. **Verify:** an independent search that checks each candidate really ran, in a mainstream channel, and collects confirming pages: the brand's own NZ website or NZ social account if possible, otherwise at least 2 independent sites.
 
 A campaign means a model launch, a lasting price change, an offer across a model line or the whole brand (drive-away deals, end-of-year or EOFY sales, finance offers, giveaways), advertising or sponsorship, or a fleet deal. One dealership's deal on one car isn't one. Mainstream means the brand's own NZ channels and authorised dealers, and national media including motoring media; private sellers, marketplaces and overseas sites don't count. The server enforces these rules itself rather than trusting the model.
 
-Returns `{ found, dropped, query }`. `found` lists the new suggestions, all `pending`, each with `sources` (2 or more pages on different sites). `dropped` counts what was left out:
+Returns `{ found, dropped, query }`. `found` lists the new suggestions, all `pending`, each with `sources` (the brand's official pages first). `dropped` counts what was left out:
 
 | Field | Why it was left out |
 |---|---|
 | `not_verified` | The verify search couldn't confirm it. |
 | `not_a_campaign` | One product only, or only at small or overseas shops. |
-| `too_few_sources` | Fewer than 2 confirming pages on different sites that the searches actually returned (made-up links don't count). |
+| `too_few_sources` | Not trusted: no official brand source (its NZ website, or an NZ social account whose handle names the brand and NZ) and fewer than 2 independent sites. Only pages the searches actually returned count, so made-up links never do. |
 | `outside_survey` | It started outside the survey's 12 months. |
 | `duplicate` | The same brand, month and name was already found. |
 | `unreadable` | The model's item didn't match the expected shape. |
 
-Counts as one assistant call (per-visitor cap) and two web searches (`WEB_SEARCHES_PER_DAY`). Returns `503 web_search_unavailable` without `OPENROUTER_API_KEY`.
+Counts as one assistant call (per-visitor cap) and three web searches (`WEB_SEARCHES_PER_DAY`).
+
+Every search and every click is logged to the server log as one JSON line (`"at": "campaign-finder"`): the query, the pages the search returned, how many items the model wrote, and finally what was kept and why each other find was dropped. That tells a search miss (the right pages never came back) from a model miss (it saw them and judged nothing qualified). Returns `503 web_search_unavailable` without `OPENROUTER_API_KEY`.
 
 ### `GET /v2/labs/category-views/{id}/campaign-suggestions`
 

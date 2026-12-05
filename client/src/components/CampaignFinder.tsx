@@ -4,7 +4,7 @@
 // hand (AddMilestone.tsx) are solid, and their card has Delete.
 import { ExternalLink, Globe, Loader2, X } from "lucide-react";
 import { useState } from "react";
-import { BRANDS, waveLabel } from "../../../lib/domain.ts";
+import { BRANDS, isOfficialSource, waveLabel, type BrandId } from "../../../lib/domain.ts";
 import { labs } from "../api.ts";
 import { MenuItem, MenuLabel, Panel, usePopover } from "./Menu.tsx";
 
@@ -134,7 +134,7 @@ export function MarkCard({ viewId, active, onClose, onReviewed }: { viewId: stri
               {m.sources.length > 1 ? "Sources:" : "Source:"}
               {m.sources.map((u) => (
                 <a key={u} href={u} target="_blank" rel="noopener noreferrer nofollow" className="inline-flex items-center gap-0.5 underline decoration-dotted hover:text-ink">
-                  {host(u)} <ExternalLink className="size-3" aria-hidden />
+                  {host(u)}{isOfficialSource(m.brand_id as BrandId, u) && <span className="no-underline"> (official)</span>} <ExternalLink className="size-3" aria-hidden />
                 </a>
               ))}
             </p>
