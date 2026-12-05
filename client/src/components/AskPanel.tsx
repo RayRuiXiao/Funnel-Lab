@@ -1,7 +1,9 @@
 // "Ask AI" sidebar — in-app chat with a model (OpenRouter or Claude) over the same tools as the MCP server.
 // Shows its working (which tools ran) and never files a boost without the user's click.
-import { ArrowUpRight, Check, Globe, Loader2, PanelRight, PictureInPicture2, Send, Sparkles, SquarePen, Wrench, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+// Closed, it's a round chat button (as in Tracksuit). Docked, it sits under the navbar and its
+// left edge drags to resize it.
+import { ArrowUpRight, Check, Globe, Loader2, PanelRight, PictureInPicture2, Send, Sparkles, Wrench, X } from "lucide-react";
+import { useEffect, useReducer, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { ApiRequestError, chatApi, labs, type ChatReply, type ChatTurn, type DashboardView, type PendingBoost } from "../api.ts";
 import { fromFilterStrings, periodOf, toFilterStrings, useView } from "../state.ts";
 import { ASK } from "../useAsync.ts";
@@ -99,6 +101,97 @@ function Message({ m }: { m: Shown }) {
   );
 }
 
+/** Tracksuit's chat launcher: a white speech bubble with three dots, in the button's colour. */
+function ChatBubble() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-6" aria-hidden>
+      <path d="M12 4.5c-4.97 0-9 3.13-9 7 0 2.03 1.1 3.85 2.87 5.13L5.3 19.8a.4.4 0 0 0 .55.47l3.57-1.66c.83.2 1.69.3 2.58.3 4.97 0 9-3.14 9-7s-4.03-7-9-7Z" fill="white" />
+      <circle cx="8.3" cy="11.5" r="1.15" fill="currentColor" />
+      <circle cx="12" cy="11.5" r="1.15" fill="currentColor" />
+      <circle cx="15.7" cy="11.5" r="1.15" fill="currentColor" />
+    </svg>
+  );
+}
+
+// Docked width: dragged between these, remembered per browser. The dashboard always keeps room.
+const WIDTH = { min: 320, initial: 380, max: 600 };
+const DASHBOARD_MIN = 480;
+const WIDTH_KEY = "funnel-lab:ask-width";
+const maxWidth = () => Math.max(WIDTH.min, Math.min(WIDTH.max, window.innerWidth - DASHBOARD_MIN));
+const clampWidth = (w: number) => Math.round(Math.min(maxWidth(), Math.max(WIDTH.min, w)));
+
+/** The width the user chose, shown clamped to the current window (re-clamped when it resizes). */
+function useAskWidth() {
+  const [chosen, setChosen] = useState(() => {
+    try {
+      return Number(localStorage.getItem(WIDTH_KEY)) || WIDTH.initial;
+    } catch {
+      return WIDTH.initial;
+    }
+  });
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    window.addEventListener("resize", rerender);
+    return () => window.removeEventListener("resize", rerender);
+  }, []);
+  useEffect(() => {
+    try {
+      localStorage.setItem(WIDTH_KEY, String(chosen));
+    } catch {
+      /* storage unavailable: still resizes, just not remembered */
+    }
+  }, [chosen]);
+  return [clampWidth(chosen), (w: number) => setChosen(clampWidth(w))] as const;
+}
+
+/** The docked sidebar's left edge: drag it, or focus it and use the arrow keys. Double-click resets. */
+function ResizeHandle({ width, onWidth }: { width: number; onWidth: (w: number) => void }) {
+  const [dragging, setDragging] = useState(false);
+  useEffect(() => {
+    if (!dragging) return;
+    const body = document.body.style;
+    const before = { select: body.userSelect, cursor: body.cursor };
+    body.userSelect = "none";
+    body.cursor = "col-resize";
+    return () => { body.userSelect = before.select; body.cursor = before.cursor; };
+  }, [dragging]);
+  const stop = (e: PointerEvent<HTMLDivElement>) => {
+    if (!dragging) return;
+    e.currentTarget.releasePointerCapture(e.pointerId);
+    setDragging(false);
+  };
+  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = e.shiftKey ? 80 : 20;
+    const next = { ArrowLeft: width + step, ArrowRight: width - step, Home: WIDTH.min, End: WIDTH.max }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    onWidth(next);
+  };
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize Ask AI"
+      aria-valuemin={WIDTH.min}
+      aria-valuemax={maxWidth()}
+      aria-valuenow={width}
+      tabIndex={0}
+      title="Drag to resize"
+      onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); setDragging(true); }}
+      onPointerMove={(e) => dragging && onWidth(window.innerWidth - e.clientX)}
+      onPointerUp={stop}
+      onPointerCancel={stop}
+      onDoubleClick={() => onWidth(WIDTH.initial)}
+      onKeyDown={onKey}
+      // The line below is the focus indicator; the page-wide focus outline would box the whole strip.
+      style={{ outline: "none" }}
+      className="group absolute inset-y-0 -left-1.5 z-10 hidden w-3 cursor-col-resize touch-none md:block"
+    >
+      <span className={`absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 transition ${dragging ? "bg-lavender-500" : "group-hover:bg-lavender-300 group-focus-visible:bg-lavender-500"}`} />
+    </div>
+  );
+}
+
 export type AskMode = "closed" | "float" | "docked";
 
 export function AskPanel({ mode, onMode }: { mode: AskMode; onMode: (m: AskMode) => void }) {
@@ -107,6 +200,7 @@ export function AskPanel({ mode, onMode }: { mode: AskMode; onMode: (m: AskMode)
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [width, setWidth] = useAskWidth();
   const end = useRef<HTMLDivElement>(null);
   // Braces matter: newer browsers return a Promise from scrollIntoView, and an effect must not return one.
   useEffect(() => {
@@ -151,42 +245,43 @@ export function AskPanel({ mode, onMode }: { mode: AskMode; onMode: (m: AskMode)
     return (
       <button
         onClick={() => onMode("float")}
-        className="fixed bottom-5 right-5 z-30 flex items-center gap-2 rounded-full bg-header px-4 py-2.5 font-semibold text-white shadow-lg hover:bg-lavender-700"
+        aria-label="Ask AI"
+        title="Ask AI"
+        className="fixed bottom-5 right-5 z-30 grid size-12 place-items-center rounded-full bg-header text-header shadow-lg transition hover:scale-105 hover:bg-lavender-700"
       >
-        <Sparkles className="size-4" aria-hidden /> Ask AI
+        <ChatBubble />
       </button>
     );
   }
 
   const docked = mode === "docked";
+  // Docked, the header is light like the page under the navbar; floating, it's purple like the launcher.
+  const iconButton = `rounded-full p-1.5 ${docked ? "hover:bg-lavender-100" : "hover:bg-white/15"}`;
   return (
     <aside
       aria-label="Ask AI"
+      style={{ "--ask-w": `${width}px` } as CSSProperties}
       className={
         docked
-          ? // Its own column beside the dashboard (full screen on phones).
-            "fixed inset-0 z-40 flex flex-col bg-cream md:sticky md:top-0 md:h-screen md:w-[380px] md:shrink-0 md:border-l md:border-lavender-100"
+          ? // A column under the navbar, beside the dashboard (full screen on phones).
+            "fixed inset-0 z-40 flex flex-col bg-cream md:relative md:inset-auto md:z-auto md:h-full md:w-(--ask-w) md:shrink-0 md:border-l md:border-lavender-100"
           : // Small floating window above the launcher's spot.
             "fixed inset-x-3 bottom-3 z-40 flex h-[70vh] flex-col overflow-hidden rounded-2xl bg-cream shadow-2xl ring-1 ring-lavender-300/60 sm:inset-x-auto sm:bottom-5 sm:right-5 sm:h-[540px] sm:max-h-[calc(100vh-2.5rem)] sm:w-[380px]"
       }
     >
-      <header className="flex items-center gap-1 bg-header px-4 py-3 text-white">
+      {docked && <ResizeHandle width={width} onWidth={setWidth} />}
+      <header className={`flex items-center gap-1 px-4 py-3 ${docked ? "border-b border-lavender-100 text-ink" : "bg-header text-white"}`}>
         <Sparkles className="mr-1 size-4" aria-hidden />
         <h2 className="flex-1 font-semibold">Ask AI</h2>
-        {shown.length > 0 && (
-          <button onClick={() => { setShown([]); setError(null); }} className="rounded-full p-1.5 hover:bg-white/15" title="New chat" aria-label="New chat">
-            <SquarePen className="size-4" aria-hidden />
-          </button>
-        )}
         <button
           onClick={() => onMode(docked ? "float" : "docked")}
-          className="hidden rounded-full p-1.5 hover:bg-white/15 md:block"
+          className={`hidden md:block ${iconButton}`}
           title={docked ? "Pop out" : "Open as sidebar"}
           aria-label={docked ? "Pop out" : "Open as sidebar"}
         >
           {docked ? <PictureInPicture2 className="size-4" aria-hidden /> : <PanelRight className="size-4" aria-hidden />}
         </button>
-        <button onClick={() => onMode("closed")} aria-label="Close" title="Close" className="rounded-full p-1.5 hover:bg-white/15"><X className="size-4" /></button>
+        <button onClick={() => onMode("closed")} aria-label="Close" title="Close" className={iconButton}><X className="size-4" /></button>
       </header>
       <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-4">
         {shown.length === 0 && (
