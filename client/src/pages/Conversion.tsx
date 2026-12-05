@@ -245,17 +245,20 @@ function Bar({ value, color, range, title }: { value?: number; color: string; ra
 }
 
 /**
- * Right-hand rail for one stage row: a line through each ticked step, a dot where a step starts or
- * ends, an arrow into its end, and the step's rate on the boundary just above its end. With
- * Investigation skipped, the line runs through that row without a dot.
+ * Right-hand rail for one stage row. One unbroken line from Awareness to Preference (whenever any step
+ * is ticked), a dot on each stage, and for each ticked step an arrow into its end and its rate on the
+ * boundary just above. Unticking a step only hides its rate. With Investigation skipped, the line runs
+ * through that row without a dot.
  */
 const CHIP = "rounded-full border bg-lavender-50 px-1.5 py-px text-[11px] tabular-nums text-ink";
 
 function Rail({ index, steps, column }: { index: number; steps: Step[]; column: Column }) {
-  const fromAbove = steps.some((s) => s.from < index && index <= s.to);
-  const toBelow = steps.some((s) => s.from <= index && index < s.to);
+  const on = steps.length > 0;
+  const fromAbove = on && index > 0;
+  const toBelow = on && index < METRICS.length - 1;
   const arrives = steps.some((s) => s.to === index);
-  const endpoint = arrives || steps.some((s) => s.from === index);
+  const skipped = steps.some((s) => s.from < index && index < s.to); // e.g. Investigation, under Consideration to Usage
+  const endpoint = on && !skipped;
   const labelled = steps.find((s) => s.to === index + 1); // its rate sits on this row's bottom edge
   const rate = labelled && column.conv[labelled.id];
   const range = labelled && column.convRanges[labelled.id];
