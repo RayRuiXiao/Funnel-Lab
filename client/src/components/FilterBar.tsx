@@ -27,7 +27,7 @@ export function FilterBar({ showBrands = true, showDemographics = true, right, e
   const months = (m: number) => (m === 12 ? "12 months" : m === 1 ? "1 month" : `${m} months`);
 
   return (
-    <div className="flex flex-wrap items-center gap-3 sm:flex-nowrap">
+    <div className="flex flex-wrap items-center gap-3">
       <Dropdown label="Rolling period" value={`${waveLabel(Math.max(0, state.endWave - state.smoothing + 1))} — ${waveLabel(state.endWave)}`} width="w-60">
         <MenuLabel>Rolling average</MenuLabel>
         {SMOOTHING.map((m) => (
