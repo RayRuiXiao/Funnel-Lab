@@ -162,7 +162,6 @@ export function ReliabilityMeter({ metric = "CONSIDERATION" }: { metric?: Metric
               {METRIC_LABEL[r.metric]} <b>{pct(r.value)}</b> <span className="text-ink-soft">· likely {pct(r.range[0])}–{pct(r.range[1])}</span>
             </p>
             <RangeBar value={r.value} range={r.range} />
-            <p className="mt-2 text-[11px] text-ink-soft">Changes under {Math.max(1, Math.round(r.smallest_detectable_change * 100))} pts could be noise.</p>
           </div>
 
           {r.fixes.length > 0 && (
