@@ -47,16 +47,20 @@ export function LikelyCard({ title, value, ci, people }: { title?: string; value
  * padded to a minimum width, so part of the range right of the value still sits on the bar. Two copies
  * of the range are drawn, each clipped to its side of that edge.
  *
- * The ring follows the value (less a few px), never the padded end, so a 0% bar doesn't look full.
+ * The ring marks the value itself, so the range is always centred on the number shown. Only on a bar
+ * longer than its minimum width does it tuck a few px back into the rounded end (fading in as the bar
+ * grows); on a padded short bar it sits exactly at the value (3% → 3% of the track), never at the
+ * padded end, so the caps around it are true to the numbers.
  */
-const RING_INSET = 6; // px from the value back into the bar's rounded end
-const RING_MIN = 14; // px: keep the ring inside the left cap of a tiny bar
+const RING_INSET = 6; // px back into the rounded end, on bars longer than their minimum width
+const RING_EDGE = 4; // px: keep a 0% ring fully visible at the track's left edge
 
 export function RangeEnd({ value, ci, color, minWidth }: { value: number; ci: [number, number]; color: string; minWidth: string }) {
   const lo = Math.max(0, Math.min(ci[0], value)) * 100;
   const hi = Math.min(1, Math.max(ci[1], value)) * 100;
   const barEnd = `max(${minWidth}, ${value * 100}%)`;
-  const ring = `max(${RING_MIN}px, calc(${value * 100}% - ${RING_INSET}px))`;
+  const v = `${value * 100}%`;
+  const ring = `max(${RING_EDGE}px, calc(${v} - min(${RING_INSET}px, max(0px, ${v} - ${minWidth}))))`;
   const range = (stroke: string) => (
     <>
       <span className="absolute top-1/2 h-px -translate-y-1/2" style={{ left: `${lo}%`, width: `${hi - lo}%`, background: stroke }} />
