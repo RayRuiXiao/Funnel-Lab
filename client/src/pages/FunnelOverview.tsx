@@ -116,6 +116,7 @@ function Stage({ metric, rows, accountId, hidden, onToggle, months }: {
             )}
           </div>
           <div className="flex flex-wrap gap-1.5">
+            {/* As in Tracksuit: the brand in ink, the action in lavender. Hidden brands fade back. */}
             {rivals.map((r) => {
               const off = hidden.includes(r.brand_id);
               return (
@@ -123,10 +124,14 @@ function Stage({ metric, rows, accountId, hidden, onToggle, months }: {
                   key={r.brand_id}
                   type="button"
                   onClick={() => onToggle(r.brand_id)}
-                  className={`rounded-full px-2.5 py-0.5 text-[11px] ${off ? "bg-white/60 text-ink-soft line-through decoration-ink-soft/50" : "bg-white text-ink"}`}
-                  title={off ? "Show" : "Hide"}
+                  aria-pressed={!off}
+                  aria-label={`${off ? "Show" : "Hide"} ${brandName(r.brand_id)}`}
+                  className={`flex items-baseline gap-1 rounded-full px-2.5 py-1 text-xs ring-1 transition ${
+                    off ? "bg-white/40 text-ink-soft ring-[#e4dfec] hover:bg-white" : "bg-white text-ink ring-transparent hover:ring-lavender-300"
+                  }`}
                 >
-                  {brandName(r.brand_id)} <span className="text-ink-soft">{off ? "show" : "hide"}</span>
+                  {brandName(r.brand_id)}
+                  <span className={`text-[11px] font-medium ${off ? "text-lavender-700" : "text-lavender-500"}`}>{off ? "Show" : "Hide"}</span>
                 </button>
               );
             })}
