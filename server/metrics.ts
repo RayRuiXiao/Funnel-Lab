@@ -129,8 +129,28 @@ export function sampleFor(w: Window, filters: Filters) {
   return { ...sampleOf(row), base_weight: row.w };
 }
 
-function brandAggs(w: Window, filters: Filters, groupBy?: Dimension) {
+type BrandAgg = Agg & { brand_id: BrandId; grp?: string };
+
+// Survey answers never change while the server runs (`npm run seed` rewrites the database in a
+// separate process, before start-up), so aggregates are cached by query. Repeated views and the
+// diagnosis engine's overlapping cuts then skip the database. Bounded, oldest entry evicted first.
+const AGG_CACHE_MAX = 500;
+const aggCache = new Map<string, BrandAgg[]>();
+/** Tests and tools that rewrite the data in-process call this. */
+export const clearAggregateCache = () => aggCache.clear();
+
+function brandAggs(w: Window, filters: Filters, groupBy?: Dimension): BrandAgg[] {
   const { sql, params } = whereFor(w, filters);
+  const key = JSON.stringify([sql, params, groupBy ?? null]);
+  const hit = aggCache.get(key);
+  if (hit) return hit;
+  const rows = queryBrandAggs(sql, params, groupBy);
+  if (aggCache.size >= AGG_CACHE_MAX) aggCache.delete(aggCache.keys().next().value!);
+  aggCache.set(key, rows);
+  return rows;
+}
+
+function queryBrandAggs(sql: string, params: SQLInputValue[], groupBy?: Dimension): BrandAgg[] {
   const grp = groupBy ? `, r.${DIMENSION_COLUMN[groupBy]} AS grp` : "";
   const grpBy = groupBy ? `, r.${DIMENSION_COLUMN[groupBy]}` : "";
   return getDb()
@@ -144,7 +164,7 @@ function brandAggs(w: Window, filters: Filters, groupBy?: Dimension) {
        FROM brand_responses b JOIN respondents r ON r.id = b.respondent_id
        WHERE ${sql} GROUP BY b.brand_id${grpBy}`,
     )
-    .all(...params) as unknown as (Agg & { brand_id: BrandId; grp?: string })[];
+    .all(...params) as unknown as BrandAgg[];
 }
 
 export function funnelAt(w: Window, filters: Filters): { brand_id: BrandId; metrics: Record<Metric, MetricPoint> }[] {
@@ -297,30 +317,38 @@ export function statementChange(brand: BrandId, statement: string, current: Wind
  * `value` = % of that slice at the stage (as in the API); `category` = same slice, category average.
  * `composition` (Funnel Lab extension) = who the brand's people are vs the category, as drawn in the dashboard.
  */
-export function profile(brand: BrandId, metric: Metric, w: Window) {
+/**
+ * GET /category-views/{id}/profile for several brands. The per-dimension aggregate covers every
+ * brand at once, so it runs once per dimension (4 queries) and is shared, instead of once per
+ * brand per dimension (44 queries for 11 brands).
+ */
+export function profile(brands: BrandId[], metric: Metric, w: Window) {
   const col = METRIC_COL[metric];
-  return DIMENSION_NAMES.flatMap((d) => {
-    const rows = brandAggs(w, {}, d);
-    const mine = rows.filter((r) => r.brand_id === brand);
-    const catTotal = mine.reduce((s, r) => s + r.w, 0);
-    const brandTotal = mine.reduce((s, r) => s + r[col], 0);
-    return (DIMENSIONS[d] as readonly string[]).map((v) => {
-      const r = mine.find((x) => x.grp === v)!;
-      const all = rows.filter((x) => x.grp === v);
-      const catSum = all.reduce((s, x) => s + x[col], 0) / all.length;
-      const pt = pointFrom(r[col], r);
-      const cat = pointFrom(catSum, r);
-      const t = twoProportionTest(cat.value.percent, cat.precision.n_eff, pt.value.percent, pt.precision.n_eff);
-      return {
-        period: WAVES[w.end], brand_id: brand, metric,
-        demographic: { name: d, value: v },
-        ...pt,
-        is_significant: t.significant,
-        category: { value: cat.value, sample: cat.sample },
-        composition: { brand_share: brandTotal ? r[col] / brandTotal : 0, category_share: catTotal ? r.w / catTotal : 0 },
-      };
-    });
-  });
+  const byDim = new Map(DIMENSION_NAMES.map((d) => [d, brandAggs(w, {}, d)] as const));
+  return brands.flatMap((brand) =>
+    DIMENSION_NAMES.flatMap((d) => {
+      const rows = byDim.get(d)!;
+      const mine = rows.filter((r) => r.brand_id === brand);
+      const catTotal = mine.reduce((s, r) => s + r.w, 0);
+      const brandTotal = mine.reduce((s, r) => s + r[col], 0);
+      return (DIMENSIONS[d] as readonly string[]).map((v) => {
+        const r = mine.find((x) => x.grp === v)!;
+        const all = rows.filter((x) => x.grp === v);
+        const catSum = all.reduce((s, x) => s + x[col], 0) / all.length;
+        const pt = pointFrom(r[col], r);
+        const cat = pointFrom(catSum, r);
+        const t = twoProportionTest(cat.value.percent, cat.precision.n_eff, pt.value.percent, pt.precision.n_eff);
+        return {
+          period: WAVES[w.end], brand_id: brand, metric,
+          demographic: { name: d, value: v },
+          ...pt,
+          is_significant: t.significant,
+          category: { value: cat.value, sample: cat.sample },
+          composition: { brand_share: brandTotal ? r[col] / brandTotal : 0, category_share: catTotal ? r.w / catTotal : 0 },
+        };
+      });
+    }),
+  );
 }
 
 // ---------- segment decomposition (used by the diagnostic engine) ----------
