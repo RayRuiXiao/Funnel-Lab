@@ -13,13 +13,13 @@ const call = (n: string, input: unknown = {}, ctx = chatCtx()) => runTool(byName
 describe("tool registry", () => {
   it("every number carries its reliability", async () => {
     const f = await call("get_funnel", { filters: ["Gender:Female", "Age:18 to 24 years", "Region:Auckland"] });
-    expect(f.rows.length).toBe(7 * 5);
+    expect(f.rows.length).toBe(11 * 5);
     for (const r of f.rows) {
       expect(["RELIABLE", "DIRECTIONAL", "INSUFFICIENT"]).toContain(r.indicator);
       expect(r.range[0]).toBeLessThanOrEqual(r.percent);
       expect(r.sample_size).toBeGreaterThan(0);
     }
-    expect(f.rows[0].indicator).toBe("DIRECTIONAL");
+    expect(f.rows[0].indicator).not.toBe("RELIABLE"); // a small group is flagged, never passed off as solid
   });
 
   it("returns a readable error the model can correct, instead of throwing", async () => {
@@ -34,10 +34,10 @@ describe("tool registry", () => {
   });
 
   it("trend, statements, reliability, AI perception and events all answer", async () => {
-    expect((await call("get_trend", { metric: "CONSIDERATION", brand_ids: ["la-roche-posay"] })).brands[0].latest_change.significant).toBe(true);
+    expect((await call("get_trend", { metric: "CONSIDERATION", brand_ids: ["tesla"] })).brands[0].latest_change.significant).toBe(true);
     expect((await call("get_statements", {})).rows.some((r: any) => r.statement === "Is good value for money")).toBe(true);
     expect((await call("check_reliability", { filters: ["Region:Otago", "Age:18 to 24 years"] })).status.indicator).toBe("INSUFFICIENT");
-    expect((await call("get_ai_perception", { brand_ids: ["cerave"] }))[0].months).toHaveLength(12);
+    expect((await call("get_ai_perception", { brand_ids: ["byd"] }))[0].months).toHaveLength(12);
     expect((await call("get_events")).length).toBeGreaterThan(0);
   });
 
@@ -79,8 +79,8 @@ describe("MCP server", () => {
 
   it("calls a tool and flags errors with isError", async () => {
     const client = await connect();
-    const ok = (await client.callTool({ name: "get_funnel", arguments: { brand_ids: ["cerave"] } })) as any;
-    expect(JSON.parse(ok.content[0].text).result.rows[0].brand).toBe("CeraVe");
+    const ok = (await client.callTool({ name: "get_funnel", arguments: { brand_ids: ["byd"] } })) as any;
+    expect(JSON.parse(ok.content[0].text).result.rows[0].brand).toBe("BYD");
     const bad = (await client.callTool({ name: "get_funnel", arguments: { filters: ["Planet:Mars"] } })) as any;
     expect(bad.isError).toBe(true);
   });

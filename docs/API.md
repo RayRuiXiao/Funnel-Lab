@@ -13,8 +13,8 @@ Every endpoint the server exposes, with its parameters, a real response and its 
 `npm run dev` logs one line per request to the API terminal, with its status and how long it took:
 
 ```
-<-- GET /v2/labs/category-views/cv_dermo_skincare_nz/diagnosis?narrate=false
---> GET /v2/labs/category-views/cv_dermo_skincare_nz/diagnosis?narrate=false 200 268ms
+<-- GET /v2/labs/category-views/cv_new_cars_nz/diagnosis?narrate=false
+--> GET /v2/labs/category-views/cv_new_cars_nz/diagnosis?narrate=false 200 268ms
 ```
 
 The dashboard also calls these endpoints, so the browser's Network tab shows the same requests from the client side.
@@ -23,10 +23,10 @@ The dashboard also calls these endpoints, so the browser's Network tab shows the
 
 | Topic | Rule |
 |---|---|
-| **IDs** | The category view is `cv_dermo_skincare_nz`. Brand ids use hyphens: `la-roche-posay`, `cerave`, `cetaphil`, `avene`, `bioderma`, `aveeno`, `neutrogena`. |
+| **IDs** | The category view is `cv_new_cars_nz`. Brand ids are lower case with hyphens: `tesla`, `toyota`, `honda`, `kia`, `mercedes-benz`, `bmw`, `audi`, `porsche`, `byd`, `mg`, `jaecoo`. |
 | **Periods** | `start_period` / `end_period` are the first day of a month, `YYYY-MM-01`. The data covers `2025-12-01` to `2026-11-01`. |
 | **Smoothing** | Rolling window: `1mo` … `12mo`, or `1y`. Default `3mo`. |
-| **Arrays in the query string** | JSON, URL-encoded: `brand_ids=["cerave"]` is sent as `brand_ids=%5B%22cerave%22%5D`. |
+| **Arrays in the query string** | JSON, URL-encoded: `brand_ids=["byd"]` is sent as `brand_ids=%5B%22byd%22%5D`. |
 | **Filters** | `filters=["Dimension:Value", …]`. The same dimension means OR (`Age:18 to 24 years`, `Age:25 to 34 years`). Different dimensions mean AND. Valid values are listed under `dimensions` in the category view's metadata. |
 | **Pagination** | List endpoints return `{ items, next_token, notice }`. To get the next page, send `next_token` back unchanged. It only works with the same query, and it's signed, so an edited one is rejected. `page_size` is 1–1000 (default 1000). |
 | **Reliability** | Every value carries `sample.indicator`: `RELIABLE` (200+ people), `DIRECTIONAL` (100–199) or `INSUFFICIENT` (under 100). `minimum_indicator` hides weaker points (default `DIRECTIONAL`). |
@@ -73,9 +73,9 @@ curl "localhost:8787/v2/category-views"
 ```
 
 ```json
-{ "items": [{ "id": "cv_dermo_skincare_nz",
-    "brand": { "id": "la-roche-posay", "name": "La Roche-Posay" },
-    "category": { "id": "dermocosmetic-skincare", "name": "Dermocosmetic skincare" },
+{ "items": [{ "id": "cv_new_cars_nz",
+    "brand": { "id": "tesla", "name": "Tesla" },
+    "category": { "id": "new-cars", "name": "New cars" },
     "geography": { "id": "nz", "name": "New Zealand" } }],
   "next_token": null }
 ```
@@ -95,14 +95,14 @@ Funnel metrics over time.
 | `brand_ids`, `filters`, `smoothing`, `minimum_indicator` | no | See [Conventions](#conventions). |
 
 ```bash
-curl -G "localhost:8787/v2/category-views/cv_dermo_skincare_nz/funnel" \
+curl -G "localhost:8787/v2/category-views/cv_new_cars_nz/funnel" \
   --data-urlencode "start_period=2026-11-01" --data-urlencode "end_period=2026-11-01" \
-  --data-urlencode 'metrics=["CONSIDERATION"]' --data-urlencode 'brand_ids=["la-roche-posay"]' \
+  --data-urlencode 'metrics=["CONSIDERATION"]' --data-urlencode 'brand_ids=["tesla"]' \
   --data-urlencode 'filters=["Gender:Female"]'
 ```
 
 ```json
-{ "period": "2026-11-01", "brand_id": "la-roche-posay", "metric": "CONSIDERATION",
+{ "period": "2026-11-01", "brand_id": "tesla", "metric": "CONSIDERATION",
   "value": { "percent": 0.364, "weight": 485.5, "base_weight": 1332.5 },
   "sample": { "indicator": "RELIABLE", "size": 1406 },
   "precision": { "n_eff": 1274.9, "ci": [0.338, 0.391], "moe": 0.026 },
@@ -130,7 +130,7 @@ The rate from one funnel stage to the next, for the window ending at `end_period
 Brand beliefs ("Is good value for money" …) among people at one funnel stage. The stage is set by `metric`: `PROMPTED_AWARENESS` by default, `WHOLE_CATEGORY`, or any other funnel metric.
 
 ```json
-{ "statement": "Is recommended by dermatologists", "metric": "PROMPTED_AWARENESS",
+{ "statement": "Is good value for money", "metric": "PROMPTED_AWARENESS",
   "value": { "percent": 0.577, "weight": 301.6, "base_weight": 522.8 },
   "sample": { "indicator": "RELIABLE", "size": 532 } }
 ```
@@ -170,7 +170,7 @@ Each fix's `apply` holds the parameters to send next. The last fix offered may b
 Requests extra sample for a cut. Nothing is bought: the request goes to a person to confirm. `GET` lists the requests made so far.
 
 ```bash
-curl -X POST "localhost:8787/v2/labs/category-views/cv_dermo_skincare_nz/boost-leads" \
+curl -X POST "localhost:8787/v2/labs/category-views/cv_new_cars_nz/boost-leads" \
   -H "content-type: application/json" \
   -d '{"filters":["Age:18 to 24 years","Region:Otago"],"note":"Q1 campaign"}'
 ```
@@ -220,7 +220,7 @@ Each event has `source`: `logged` (the team's own calendar; fictional in this de
 Adds a milestone by hand, as in Tracksuit ("for yourself, competitors or the category"). It's stored with `source: "manual"`.
 
 ```json
-{ "brand_id": "cerave", "period": "2026-09", "kind": "promotion", "label": "CeraVe 3-for-2 at Chemist Warehouse", "detail": "Whole range, in store and online." }
+{ "brand_id": "byd", "period": "2026-09", "kind": "promotion", "label": "BYD drive-away pricing on the Atto 3", "detail": "At every BYD dealer nationwide." }
 ```
 
 | Field | Rule |
@@ -241,12 +241,12 @@ Adding and deleting together are capped at 60 per visitor per hour (`429 rate_li
 
 ### `POST /v2/labs/category-views/{id}/campaign-suggestions/search`
 
-Body `{ "brand_id": "cerave" }`. Finds that brand's real campaigns in New Zealand during the survey months, in two web searches (OpenRouter's web plugin, 10 results each):
+Body `{ "brand_id": "byd" }`. Finds that brand's real campaigns in New Zealand during the survey months, in two web searches (OpenRouter's web plugin, 10 results each):
 
 1. **Find:** candidate campaigns, each with what, where, when, and its sources.
 2. **Verify:** an independent search that checks each candidate really ran, in a mainstream channel, and collects at least 2 confirming pages.
 
-A campaign means a promotion across a range or the whole brand, advertising, a launch, or a lasting price change. A markdown on one product isn't one. Mainstream means national NZ pharmacy chains, department stores, supermarkets, the brand's own channels and national media; small or overseas shops don't count. The server enforces these rules itself rather than trusting the model.
+A campaign means a model launch, a lasting price change, an offer across a model line or the whole brand (drive-away deals, end-of-year or EOFY sales, finance offers, giveaways), advertising or sponsorship, or a fleet deal. One dealership's deal on one car isn't one. Mainstream means the brand's own NZ channels and authorised dealers, and national media including motoring media; private sellers, marketplaces and overseas sites don't count. The server enforces these rules itself rather than trusting the model.
 
 Returns `{ found, dropped, query }`. `found` lists the new suggestions, all `pending`, each with `sources` (2 or more pages on different sites). `dropped` counts what was left out:
 

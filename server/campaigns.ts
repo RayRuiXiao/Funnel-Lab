@@ -98,10 +98,12 @@ export function parseItems(raw: string): unknown[] {
 }
 
 const RULES =
-  "A campaign is one of: a promotion across a product range or the whole brand (e.g. 30% off all Brand X, or a brand featured in a retailer's national sale); " +
-  "an advertising campaign; a product launch; or a lasting price change. A markdown on one product or one gift set is NOT a campaign. " +
-  "Mainstream channels are national New Zealand pharmacy chains, department stores and supermarkets, the brand's own NZ site or social accounts, and national media. " +
-  "Small shops, overseas sites that ship to NZ, marketplaces and coupon sites are NOT mainstream.";
+  "A campaign is one of: a model launch or deliveries starting; a lasting price change; an offer across a model line or the whole brand " +
+  "(drive-away deals, end-of-year or EOFY sales, finance offers, giveaways and contests); an advertising or sponsorship campaign; or a fleet deal. " +
+  "A one-off deal from a single dealership on one car is NOT a campaign (scope: single product); a model launch or an offer on a model line is scope: range. " +
+  "Mainstream channels are the brand's own New Zealand site, social accounts and authorised dealer network (channel: major retailer), and national media " +
+  "including motoring media such as NZ Autocar, Driven and Stuff Motoring (channel: media). Private sellers, marketplaces, coupon sites and overseas sites are NOT mainstream " +
+  "(channel: small or overseas shop).";
 
 async function search(system: string, user: string) {
   const res = await openRouterComplete(
@@ -123,16 +125,16 @@ export async function findCampaigns(brandId: BrandId): Promise<SearchResult> {
   const name = brandName(brandId);
   const from = WAVES[0].slice(0, 7);
   const to = WAVES.at(-1)!.slice(0, 7);
-  const query = `${name} New Zealand campaigns, sales and promotions at major retailers, advertising, launches and price changes ${from} to ${to}`;
+  const query = `${name} New Zealand car launches, price changes, drive-away deals and offers, advertising and campaigns ${from} to ${to}`;
   const dropped: SearchResult["dropped"] = { not_verified: 0, not_a_campaign: 0, too_few_sources: 0, outside_survey: 0, duplicate: 0, unreadable: 0 };
 
   // 1. Find candidates.
   const find = await search(
-    "You find real marketing campaigns for skincare brands in New Zealand, for a brand tracker's timeline. " + RULES + " " +
+    "You find real marketing campaigns for car brands in New Zealand, for a brand tracker's timeline. " + RULES + " " +
       "Search the web, then reply with ONLY a JSON array, no other text. Each item: " +
       '{"month":"YYYY-MM when it started","kind":"promotion|pricing|campaign|product","label":"what happened, under 90 characters",' +
       '"retailer":"where it ran","channel":"major retailer|brand|media|small or overseas shop","scope":"brand-wide|range|single product",' +
-      '"detail":"what they did in one or two plain sentences: the offer or message, which products, which channels","dates":"when it ran, e.g. 3–16 Jul 2026",' +
+      '"detail":"what they did in one or two plain sentences: the offer or message, which models, which channels, any prices","dates":"when it ran, e.g. 3–16 Jul 2026",' +
       '"sources":["every page you used"]}. ' +
       `Only campaigns that ran in New Zealand between ${from} and ${to}. Prefer ones reported by two or more sites. At most 8 items. If nothing qualifies, reply [].`,
     query,
@@ -149,10 +151,10 @@ export async function findCampaigns(brandId: BrandId): Promise<SearchResult> {
   const verify = await search(
     "You fact-check marketing campaigns for a brand tracker. " + RULES + " " +
       "For each numbered campaign, search the web and decide whether it really ran in New Zealand, as described, in a mainstream channel. " +
-      `Find at least ${MIN_SOURCES} pages on different websites that confirm it (the retailer's page, the brand's page, news, a catalogue or a deals roundup). ` +
+      `Find at least ${MIN_SOURCES} pages on different websites that confirm it (the brand's press release or site, auto media, national news). ` +
       "Reply with ONLY a JSON array, no other text, one item per campaign: " +
       '{"index":0,"verified":true|false,"channel":"major retailer|brand|media|small or overseas shop","scope":"brand-wide|range|single product","dates":"when it ran","sources":["each confirming page"]}. ' +
-      "Set verified to false if you can't confirm it, if it was only a markdown on one product, or if it only ran at small or overseas shops.",
+      "Set verified to false if you can't confirm it, if it was only one dealership's deal on one car, or if it only appeared on unofficial or overseas sites.",
     candidates.map((c, i) => `${i}. ${name}: ${c.label} (${c.retailer}, ${c.dates ?? c.month})`).join("\n"),
   );
   const verdicts = new Map<number, z.infer<typeof verdict>>();

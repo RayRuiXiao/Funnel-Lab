@@ -1,11 +1,11 @@
 // Behaviour tests for root-cause diagnosis (Funnel Lab extension, /v2/labs/...).
-// The seed plants one true story (LRP value perception falls after a price rise; CeraVe gains)
+// The seed plants one true story (Tesla's value perception falls in an EV price war; BYD gains)
 // plus decoys. These tests check the engine finds the story, rules out decoys, and refuses to
 // explain noise. The LLM is disabled in tests (FUNNEL_LAB_DISABLE_LLM=1), so narratives are templated.
 import { describe, expect, it } from "vitest";
 import { app } from "./app.ts";
 
-const LABS = "/v2/labs/category-views/cv_dermo_skincare_nz";
+const LABS = "/v2/labs/category-views/cv_new_cars_nz";
 const get = async (path: string) => {
   const res = await app.request(path);
   return { status: res.status, body: (await res.json()) as any };
@@ -29,14 +29,15 @@ describe("diagnosis", () => {
     expect(top.confidence).toBe("high");
     expect(top.evidence.join(" ")).toMatch(/AI assistants/);
     expect(top.evidence.join(" ")).toMatch(/price/i);
-    expect(body.ai_signal.new_associations).toContain("pricier than CeraVe");
+    expect(body.ai_signal.new_associations).toContain("pricier than BYD");
   });
 
   it("names the competitor that gained and rules out the decoy event", async () => {
     const { body } = await diagnosis();
-    expect(body.competitors[0].brand_id).toBe("cerave");
+    expect(body.competitors[0].brand_id).toBe("byd");
     expect(body.hypotheses.map((h: any) => h.id)).toContain("competitor");
-    expect(body.ruled_out.join(" ")).toMatch(/Cetaphil packaging refresh/);
+    expect(body.ruled_out.join(" ")).toMatch(/Mercedes-Benz – New CLA open to order/);
+    expect(body.ruled_out.length).toBeLessThanOrEqual(5); // a year of real campaigns doesn't bury the answer
   });
 
   it("narrows to a segment that actually narrows the base, with its reliability attached", async () => {
@@ -56,8 +57,8 @@ describe("diagnosis", () => {
     const { body } = await diagnosis();
     expect(body.narrative.source).toBe("template");
     // Written for marketers: whole numbers, no statistics jargon, short.
-    expect(body.narrative.text).toMatch(/consideration fell 7 points, from 43% to 36% \(Sept–Nov 2026 vs Jun–Aug 2026\), a real change, biggest among 18–34-year-olds in Auckland/);
-    expect(body.narrative.text).toMatch(/and CeraVe is winning/);
+    expect(body.narrative.text).toMatch(/consideration fell 7 points, from 27% to 20% \(Sept–Nov 2026 vs Jun–Aug 2026\), a real change, biggest among people in Auckland earning \$50,000–\$149,999/);
+    expect(body.narrative.text).toMatch(/and BYD is winning/);
     expect(body.narrative.text).not.toMatch(/p [<=]|pts|base|RELIABLE|DIRECTIONAL|\d\.\d/);
     expect(body.narrative.text.split(/\s+/).length).toBeLessThan(60);
     expect(body.notice).toMatch(/Synthetic/i);
@@ -65,8 +66,10 @@ describe("diagnosis", () => {
 
   it("gives every finding a plain version for marketers", async () => {
     const { body } = await diagnosis();
-    expect(body.plain).toMatchObject({ real: true, verdict: "Consideration fell 7 points, from 43% to 36%", group: "18–34-year-olds in Auckland: 44% → 33%" });
-    expect(body.hypotheses[0].plain.title).toBe('Fewer people see La Roche-Posay as "good value for money"');
+    expect(body.plain).toMatchObject({ real: true, verdict: "Consideration fell 7 points, from 27% to 20%", group: "people in Auckland earning $50,000–$149,999: 32% → 12%" });
+    expect(body.hypotheses[0].plain.title).toBe('Fewer people see Tesla as "good value for money"');
+    // The price war: the value drop lines up with the competitor's offers, not Tesla's own cheaper Model 3.
+    expect(body.hypotheses[0].plain.points.join(" ")).toMatch(/BYD – 'Pick Your Perk'/);
     const all = JSON.stringify([body.plain, body.hypotheses.map((h: any) => h.plain), body.ruled_out]);
     expect(all).not.toMatch(/p [<=]|pts|\bbase\b|RELIABLE|DIRECTIONAL|fictional|\d\.\d/);
   });
@@ -83,7 +86,7 @@ describe("diagnosis", () => {
 
 describe("signals", () => {
   it("returns AI perception by month, paginated", async () => {
-    const { body } = await get(`${LABS}/ai-perception?brand_ids=${encodeURIComponent('["la-roche-posay","cerave"]')}`);
+    const { body } = await get(`${LABS}/ai-perception?brand_ids=${encodeURIComponent('["tesla","byd"]')}`);
     expect(body.items.length).toBe(24);
     expect(body.items[0]).toHaveProperty("period");
     expect(body.items[0]).toHaveProperty("sentiment");
@@ -92,7 +95,9 @@ describe("signals", () => {
 
   it("lists logged events with periods and brand names", async () => {
     const { body } = await get(`${LABS}/events`);
-    expect(body.items.some((e: any) => e.brand_name === "CeraVe")).toBe(true);
+    expect(body.items.some((e: any) => e.brand_name === "BYD")).toBe(true);
+    // Logged events are real, sourced campaigns.
+    expect(body.items.every((e: any) => e.source !== "logged" || e.sources.length > 0)).toBe(true);
     expect(body.items[0]).not.toHaveProperty("wave");
   });
 });

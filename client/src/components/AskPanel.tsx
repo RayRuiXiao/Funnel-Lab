@@ -11,8 +11,8 @@ interface Shown { role: "user" | "assistant"; content: string; reply?: ChatReply
 
 const SUGGESTIONS = [
   "Why did our consideration drop?",
-  "Can I trust the numbers for women aged 18–24 in Auckland?",
-  "How do we compare with CeraVe on value for money?",
+  "Can I trust the numbers for women aged 25–34 in Auckland?",
+  "How do we compare with BYD on value for money?",
   "What are AI assistants saying about us lately?",
 ];
 

@@ -25,11 +25,11 @@ describe("competitor average", () => {
   const row = (brand_id: string, statement: string, percent: number) =>
     ({ brand_id, brand_name: brand_id, statement, metric: "PROMPTED_AWARENESS", value: { percent, weight: 0, base_weight: 0 }, sample: { indicator: "INSUFFICIENT", size: 40 }, precision: { n_eff: 40, ci: [0, 1], moe: 0.1 } }) as any;
   it("averages the competitors on each statement, leaving the account brand out", () => {
-    const out = competitorAverage([row("lrp", "A", 0.9), row("cerave", "A", 0.2), row("avene", "A", 0.4), row("cerave", "B", 0.5), row("avene", "B", 0.7)], "lrp");
+    const out = competitorAverage([row("tesla", "A", 0.9), row("byd", "A", 0.2), row("mg", "A", 0.4), row("byd", "B", 0.5), row("mg", "B", 0.7)], "tesla");
     expect(out.map((r) => [r.statement, Math.round(r.value.percent * 100)])).toEqual([["A", 30], ["B", 60]]);
     expect(out[0]).toMatchObject({ brand_id: "competitor-average", sample: { indicator: "RELIABLE", size: 2 } });
   });
   it("needs at least two competitors", () => {
-    expect(competitorAverage([row("lrp", "A", 0.9), row("cerave", "A", 0.2)], "lrp")).toEqual([]);
+    expect(competitorAverage([row("tesla", "A", 0.9), row("byd", "A", 0.2)], "tesla")).toEqual([]);
   });
 });

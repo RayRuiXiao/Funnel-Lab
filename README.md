@@ -2,7 +2,7 @@
 
 > **All data is synthetic.** Brand names are used for illustration only. No number in this repo is a real survey result.
 
-**Scenario:** La Roche-Posay (a French brand) tracks its position in the *New Zealand dermocosmetic skincare market* against CeraVe, Cetaphil, Avène, Bioderma, Aveeno and Neutrogena.
+**Scenario:** Tesla tracks its position in the *New Zealand new-car market* against traditional brands (Toyota, Honda, Kia, Mercedes-Benz, BMW, Audi, Porsche) and newer Chinese-owned brands (BYD, MG, Jaecoo). The survey numbers are synthetic; the campaigns on the timeline are real, sourced NZ activity from the past year.
 
 ## Live
 Hosted on: https://funnel-lab.onrender.com/
@@ -62,7 +62,7 @@ Each person running the app uses their own key. If you host it, set the key as a
 Try the API directly:
 
 ```bash
-curl "http://localhost:8787/v2/category-views/cv_dermo_skincare_nz/funnel?start_period=2026-11-01&end_period=2026-11-01&metrics=%5B%22CONSIDERATION%22%5D"
+curl "http://localhost:8787/v2/category-views/cv_new_cars_nz/funnel?start_period=2026-11-01&end_period=2026-11-01&metrics=%5B%22CONSIDERATION%22%5D"
 ```
 
 ## Use it from Claude (MCP)
@@ -79,7 +79,7 @@ Claude Desktop (`claude_desktop_config.json`):
 { "mcpServers": { "funnel-lab": { "command": "npm", "args": ["--prefix", "/Users/you/Funnel-Lab", "run", "--silent", "mcp"] } } }
 ```
 
-Then ask things like *"Why did La Roche-Posay's consideration drop?"* or *"Can I trust the numbers for women 18–24 in Auckland?"*. Over MCP, `request_sample_boost` files a request directly, because Claude asks you to approve each tool call. In the dashboard chat it only proposes one, and you confirm with a click.
+Then ask things like *"Why did Tesla's consideration drop?"* or *"Can I trust the numbers for women 25–34 in Auckland?"*. Over MCP, `request_sample_boost` files a request directly, because Claude asks you to approve each tool call. In the dashboard chat it only proposes one, and you confirm with a click.
 
 ## How this repo is built
 

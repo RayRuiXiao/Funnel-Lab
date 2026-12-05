@@ -55,7 +55,7 @@ const filters = () =>
   .array(z.string())
   .default([])
   .describe(
-    `Demographic filters as "Name:Value" strings, exactly like Tracksuit's API, e.g. ["Age:18 to 24 years","Region:Auckland"]. ` +
+    `Demographic filters as "Name:Value" strings, exactly like Tracksuit's API, e.g. ["Age:25 to 34 years","Region:Auckland"]. ` +
       `Same name = OR, different names = AND. Omit for all category buyers. Allowed: ${dimensionHelp}.`,
   );
 const brandId = () => z.enum(BRANDS.map((b) => b.id) as [BrandId, ...BrandId[]]);
@@ -251,7 +251,7 @@ export const TOOLS: ToolDef[] = [
       "Search the web for recent real-world context: news, price changes, launches, promotions or campaigns for a brand or competitor in this market. " +
       "Use it for 'why' questions after diagnose_change, or when asked about competitor or market news. Results are outside context only: " +
       `they never change a survey number or the ranked causes. At most ${MAX_SEARCHES_PER_ANSWER} searches per answer, so make each query specific ` +
-      '(brand, country, topic, period), e.g. "La Roche-Posay New Zealand price increase 2026".',
+      '(brand, country, topic, period), e.g. "Tesla New Zealand Model Y price cut 2026".',
     input: { query: z.string().min(3).max(200).describe("A specific search query: brand, country, topic and period.") },
     readOnly: true,
     surfaces: ["chat"], // MCP clients such as Claude have their own web search

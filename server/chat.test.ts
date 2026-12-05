@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { app } from "./app.ts";
 import { setClientFactory } from "./chat.ts";
 
-const URL_ = "/v2/labs/category-views/cv_dermo_skincare_nz/chat";
+const URL_ = "/v2/labs/category-views/cv_new_cars_nz/chat";
 const msg = (content: unknown[], stop_reason: string) => ({
   id: "msg_test", type: "message", role: "assistant", model: "claude-opus-5-5", content, stop_reason, stop_sequence: null,
   usage: { input_tokens: 10, output_tokens: 10 },
@@ -39,7 +39,7 @@ describe("chat via Anthropic", () => {
 
   it("runs tools, feeds results back, and returns the answer with its working", async () => {
     const requests = script([
-      msg([{ type: "tool_use", id: "tu_1", name: "get_funnel", input: { filters: ["Region:Auckland"], brand_ids: ["la-roche-posay"] } }], "tool_use"),
+      msg([{ type: "tool_use", id: "tu_1", name: "get_funnel", input: { filters: ["Region:Auckland"], brand_ids: ["tesla"] } }], "tool_use"),
       msg([{ type: "text", text: "In Auckland, consideration is 35%." }], "end_turn"),
     ]);
     const { status, body } = await post([{ role: "user", content: "How is LRP doing in Auckland?" }]);
@@ -68,7 +68,7 @@ describe("chat via Anthropic", () => {
     ]);
     const { body } = await post([{ role: "user", content: "Yes, boost Otago please" }]);
     expect(body.pending_boost).toMatchObject({ filters: ["Region:Otago"], group: expect.stringMatching(/Otago/) });
-    const leads = await (await app.request("/v2/labs/category-views/cv_dermo_skincare_nz/boost-leads")).json();
+    const leads = await (await app.request("/v2/labs/category-views/cv_new_cars_nz/boost-leads")).json();
     expect(leads.items.every((l: any) => l.requested_via !== "chat")).toBe(true);
   });
 

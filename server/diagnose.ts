@@ -182,6 +182,7 @@ export async function diagnose(input: DiagnoseInput, opts: { narrate?: boolean }
 
   // 8. Hypotheses, scored by the number of INDEPENDENT evidence lines that support them.
   const hypotheses: Hypothesis[] = [];
+  let usedEvent: (typeof evts)[number] | undefined; // the event the perception hypothesis cites, so the competitor one cites another
   const boostStep =
     concentration && concentration.indicator !== "RELIABLE"
       ? `Make the segment read solid: ${concentration.label} is ${concentration.indicator} (${concentration.size} respondents) — see the reliability fixer.`
@@ -209,11 +210,19 @@ export async function diagnose(input: DiagnoseInput, opts: { narrate?: boolean }
         `AI assistants changed their description first${ai_signal.first_move ? ` (from ${ai_signal.first_move})` : ""}: new associations ${(matching.length ? matching : ai_signal.new_associations).slice(0, 3).map((a) => `"${a}"`).join(", ")}; sentiment ${ai_signal.sentiment_before.toFixed(2)} → ${ai_signal.sentiment_after.toFixed(2)}.`,
       );
     }
-    const own = teamFirst.find((e) => e.brand_id === brand && (e.kind === "pricing" || e.kind === "product"));
+    // Which event does the timing line up with? For a value belief, a competitor that gained at the
+    // same time cutting its prices or running offers (a price war); otherwise the brand's own price
+    // change or launch. A brand's own price cut would read as the cause of a value drop, so it isn't
+    // used for a value belief.
+    const gainer = competitors.find((c) => c.test.significant && Math.sign(c.test.diff) === -dir);
+    const own = top.statement.toLowerCase().includes("value") && gainer
+      ? lastOfKinds(teamFirst.filter((e) => e.brand_id === gainer.brand_id), ["promotion", "pricing"])
+      : teamFirst.find((e) => e.brand_id === brand && (e.kind === "pricing" || e.kind === "product"));
+    if (own) usedEvent = own;
     if (own) {
       score++;
-      evidence.push(`Timing lines up with a logged event: ${own.label} (${waveLabel(own.wave)}).`);
-      plainPoints.push(`It lines up with: ${eventName(own.label)} (${monthName(waveLabel(own.wave))}).`);
+      evidence.push(`Timing lines up with a logged event: ${eventName(own)} (${waveLabel(own.wave)}).`);
+      plainPoints.push(`It lines up with: ${eventName(own)} (${monthName(waveLabel(own.wave))}).`);
     }
     hypotheses.push({
       id: "perception",
@@ -242,11 +251,12 @@ export async function diagnose(input: DiagnoseInput, opts: { narrate?: boolean }
       score++;
       evidence.push(`Among ${concentration.label} — where ${name} lost most — ${winner.brand_name} moved ${pts(winner.segment_test.diff)}${winner.segment_test.significant ? "" : " (directional)"}.`);
     }
-    const ev = teamFirst.find((e) => e.brand_id === winner.brand_id);
+    // The winner's most telling move in the window: an offer, then a launch, then a campaign, then a price change.
+    const ev = lastOfKinds(teamFirst.filter((e) => e.brand_id === winner.brand_id && e !== usedEvent), ["promotion", "product", "campaign", "pricing"]);
     if (ev) {
       score++;
-      evidence.push(`${waveLabel(ev.wave)}: ${ev.label}.`);
-      plainPoints.push(`It lines up with: ${eventName(ev.label)} (${monthName(waveLabel(ev.wave))}).`);
+      evidence.push(`${waveLabel(ev.wave)}: ${eventName(ev)}.`);
+      plainPoints.push(`It lines up with: ${eventName(ev)} (${monthName(waveLabel(ev.wave))}).`);
     }
     hypotheses.push({
       id: "competitor",
@@ -290,11 +300,15 @@ export async function diagnose(input: DiagnoseInput, opts: { narrate?: boolean }
     });
   }
 
-  // Decoys: events in the window that don't fit the pattern are named and ruled out.
+  // Decoys: events in the window that don't fit the pattern are named and ruled out. Only events from
+  // brands whose own metric didn't move (a campaign that moved nothing can't explain this), at most four:
+  // with a full market calendar, listing every event in six months would bury the answer.
+  const moved = new Set(competitors.filter((c) => c.test.significant).map((c) => c.brand_id));
   const ruled_out = evts
-    .filter((e) => !(e.brand_id === brand && (e.kind === "pricing" || e.kind === "product")) && e.brand_id !== winner?.brand_id)
-    .map((e) => `${eventName(e.label)} (${monthName(waveLabel(e.wave))}): the timing and the people affected don't match.`);
-  if (metric === "USAGE") ruled_out.push("Seasonality: usage rises every summer, so compare the same season year on year before crediting a campaign.");
+    .filter((e) => (e.brand_id === brand ? !(e.kind === "pricing" || e.kind === "product") : !moved.has(e.brand_id as BrandId)))
+    .slice(-4)
+    .map((e) => `${eventName(e)} (${monthName(waveLabel(e.wave))}): the timing and the people affected don't match.`);
+  if (metric === "USAGE") ruled_out.push("Seasonality: car buying peaks with end-of-year deals (Dec–Jan) and the March financial year-end, so compare the same season year on year before crediting a campaign.");
 
   hypotheses.sort((a, b) => b.score - a.score);
 
@@ -346,7 +360,7 @@ const months = (w: { start: number; end: number }) => {
   const [y1, y2] = [WAVES[w.start].slice(0, 4), WAVES[w.end].slice(0, 4)];
   return y1 === y2 ? `${waveLabel(w.start, false)}–${waveLabel(w.end, false)} ${y2}` : `${waveLabel(w.start, false)} ${y1}–${waveLabel(w.end, false)} ${y2}`;
 };
-/** Lower-cases the first letter to continue a sentence, but never a brand name ("CeraVe …"). */
+/** Lower-cases the first letter to continue a sentence, but never a brand name ("BYD …"). */
 const continueWith = (t: string) => (BRANDS.some((b) => t.startsWith(b.name)) ? t : t.charAt(0).toLowerCase() + t.slice(1));
 
 /** "Age:18 to 24 years", "Age:25 to 34 years", "Region:Auckland" → "18–34-year-olds in Auckland". */
@@ -359,12 +373,43 @@ export function plainGroup(filters: string[]): string {
     ? `${Math.min(...ages)}${plus ? "+" : `–${Math.max(...ages)}`}-year-old${gender.length === 1 ? ` ${gender[0]}` : "s"}`
     : gender.length === 1 ? gender[0] : "people";
   const where = by("Region");
-  const income = by("Household income");
-  return [who, where.length ? `in ${where.join(" or ")}` : "", income.length ? `earning ${income.join(" or ")}` : ""].filter(Boolean).join(" ");
+  const income = incomeRange(by("Household income"));
+  return [who, where.length ? `in ${where.join(" or ")}` : "", income ? `earning ${income}` : ""].filter(Boolean).join(" ");
 }
 
-/** Event labels carry a "(fictional)" tag in the seed data; it's noise in a sentence. */
-const eventName = (label: string) => label.replace(/\s*\(fictional\)\s*$/i, "");
+/**
+ * Adjacent income bands read as one range: "$50,000 - $99,999" + "$100,000 - $149,999" → "$50,000–$149,999";
+ * a range from the lowest band reads "under $150,000", one up to the top band "$100,000 or more".
+ */
+export function incomeRange(bands: string[]): string {
+  const order = DIMENSIONS["Household income"] as readonly string[];
+  const idx = bands.map((b) => order.indexOf(b)).filter((i) => i >= 0).sort((x, y) => x - y);
+  if (!idx.length) return "";
+  const contiguous = idx.every((v, i) => i === 0 || v === idx[i - 1] + 1);
+  if (!contiguous || idx.length === 1) return idx.map((i) => order[i]).join(" or ");
+  const amounts = (s: string) => s.match(/\$[\d,]+/g) ?? [];
+  const lo = order[idx[0]];
+  const hi = order[idx[idx.length - 1]];
+  const top = amounts(hi).at(-1) ?? "";
+  if (/and above/i.test(hi)) return `${amounts(lo)[0]} or more`;
+  if (/less than/i.test(lo)) return `under $${(Number(top.replace(/[$,]/g, "")) + 1).toLocaleString("en-NZ")}`;
+  return `${amounts(lo)[0]}–${top}`;
+}
+
+/** An event in a sentence: its label, led by the brand when the label doesn't name it (real campaign labels often don't). */
+const eventName = (e: { label: string; brand_id: string }) => {
+  const label = e.label.replace(/\s*\(fictional\)\s*$/i, "");
+  const name = brandName(e.brand_id);
+  return label.toLowerCase().includes(name.toLowerCase()) ? label : `${name} – ${label}`;
+};
+/** The latest event of the first kind in `kinds` that has one (events arrive in date order). */
+function lastOfKinds<E extends { kind: string }>(evts: E[], kinds: string[]): E | undefined {
+  for (const k of kinds) {
+    const hit = evts.filter((e) => e.kind === k).at(-1);
+    if (hit) return hit;
+  }
+  return undefined;
+}
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 /** "Aug 26" (a wave label) → "August 2026". */
 export function monthName(label: string): string {

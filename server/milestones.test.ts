@@ -5,8 +5,8 @@ import { app } from "./app.ts";
 import { getDb } from "./db.ts";
 import { resetLimits } from "./limits.ts";
 
-const LABS = "/v2/labs/category-views/cv_dermo_skincare_nz";
-const BRAND = "bioderma"; // Jan 2026 for Bioderma: outside every window the other test files diagnose
+const LABS = "/v2/labs/category-views/cv_new_cars_nz";
+const BRAND = "audi"; // Jan 2026 for Audi: outside every window the other test files diagnose
 
 const req = async (path: string, init?: { method: string; body?: object; visitor?: string }) => {
   const res = await app.request(LABS + path, init && {
@@ -19,7 +19,7 @@ const req = async (path: string, init?: { method: string; body?: object; visitor
 const add = (body: object) => req("/events", { method: "POST", body });
 const remove = (id: number | string, visitor?: string) => req(`/events/${id}`, { method: "DELETE", visitor });
 const list = async () => (await req("/events")).body.items as any[];
-const valid = { brand_id: BRAND, period: "2026-01", kind: "campaign", label: "Bioderma Sensibio sampling at Farmers" };
+const valid = { brand_id: BRAND, period: "2026-01", kind: "campaign", label: "Audi Q6 e-tron test-drive weekend" };
 
 beforeEach(() => resetLimits());
 afterAll(() => {
@@ -28,11 +28,11 @@ afterAll(() => {
 
 describe("manual milestones", () => {
   it("creates one, lists it with the other events, then deletes it", async () => {
-    const created = await add({ ...valid, detail: "  Free minis with any purchase.  ", retailer: "Farmers", dates: "" });
+    const created = await add({ ...valid, detail: "  Free test drives at every dealer.  ", retailer: "Audi dealers", dates: "" });
     expect(created.status).toBe(201);
     expect(created.body).toEqual({
-      id: expect.any(Number), brand_id: BRAND, brand_name: "Bioderma", period: "2026-01-01", kind: "campaign", label: valid.label,
-      source: "manual", detail: "Free minis with any purchase.", retailer: "Farmers", dates: null, url: null, sources: [],
+      id: expect.any(Number), brand_id: BRAND, brand_name: "Audi", period: "2026-01-01", kind: "campaign", label: valid.label,
+      source: "manual", detail: "Free test drives at every dealer.", retailer: "Audi dealers", dates: null, url: null, sources: [],
     });
 
     const items = await list();
