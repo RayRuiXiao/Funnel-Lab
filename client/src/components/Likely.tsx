@@ -1,7 +1,7 @@
 // Likely ranges, shown the same way on every chart: only when a value rests on under 200 people
 // (Directional or Insufficient), as a soft shape over the range, with the numbers on hover.
 //   Timeline   → a shaded band for one brand, hollow dots
-//   Bars       → |--•--| over the bar: caps at the low and high ends, a dot at the value
+//   Bars       → |--•--| over the bar: quiet caps at the low and high ends, a ring on the bar's end
 //   Dots       → a shaded capsule for highlighted brands, hollow dots for the rest
 //   Rates      → a dashed chip
 import type { CSSProperties, ReactNode } from "react";
@@ -39,26 +39,26 @@ export function LikelyCard({ title, value, ci, people }: { title?: string; value
 }
 
 /**
- * Likely range for a weak bar, drawn over the bar's track (which must be `relative`) as |--•--|:
- * caps at the low and high ends, a line between, and a dot at the value. A white halo under the
- * dark strokes keeps it readable on light and dark bars alike.
+ * Likely range for a weak bar, drawn over its track (which must be `relative`) as |--•--|, kept quiet:
+ * a thin white line with a cap on the bar (low end up to the value), a faint ink line with a cap past
+ * the bar (up to the high end), and a ring in the bar's colour sitting on the bar's rounded end.
+ * `minWidth` is the bar's minimum width, so the ring follows the bar's real end on short bars.
  */
-export function RangeEnd({ value, ci }: { value: number; ci: [number, number] }) {
+export function RangeEnd({ value, ci, color, minWidth }: { value: number; ci: [number, number]; color: string; minWidth: string }) {
   const lo = Math.max(0, Math.min(ci[0], value)) * 100;
   const hi = Math.min(1, Math.max(ci[1], value)) * 100;
-  const v = value * 100;
-  const strokes = (color: string, width: number) => (
-    <g stroke={color} strokeWidth={width} strokeLinecap="round">
-      <line x1={`${lo}%`} x2={`${hi}%`} y1="50%" y2="50%" />
-      <line x1={`${lo}%`} x2={`${lo}%`} y1="28%" y2="72%" />
-      <line x1={`${hi}%`} x2={`${hi}%`} y1="28%" y2="72%" />
-    </g>
-  );
+  const end = `max(${minWidth}, ${value * 100}%)`; // where the bar visibly ends
+  const line = "pointer-events-none absolute top-1/2 h-px -translate-y-1/2";
+  const cap = "pointer-events-none absolute top-1/2 h-2.5 w-px -translate-x-1/2 -translate-y-1/2";
+  const onBar = "rgba(255,255,255,0.75)";
+  const offBar = "rgba(59,47,92,0.35)";
   return (
-    <svg className="pointer-events-none absolute inset-0 z-[2] h-full w-full overflow-visible" aria-hidden>
-      {strokes("rgba(255,255,255,0.85)", 4)}
-      {strokes("#3b2f5c", 1.5)}
-      <circle cx={`${v}%`} cy="50%" r="3.5" fill="white" stroke="#3b2f5c" strokeWidth="1.5" />
-    </svg>
+    <span className="pointer-events-none absolute inset-0 z-[2]" aria-hidden>
+      <span className={line} style={{ left: `${lo}%`, width: `max(0px, calc(${end} - ${lo}%))`, background: onBar }} />
+      <span className={cap} style={{ left: `${lo}%`, background: onBar }} />
+      <span className={line} style={{ left: end, width: `max(0px, calc(${hi}% - ${end}))`, background: offBar }} />
+      <span className={cap} style={{ left: `${hi}%`, background: offBar }} />
+      <span className="absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white" style={{ left: end, boxShadow: `0 0 0 2px ${color}` }} />
+    </span>
   );
 }

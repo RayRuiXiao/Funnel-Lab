@@ -48,6 +48,7 @@ function Stage({ metric, rows, accountId, hidden, onToggle, months }: {
   const shown = rows.filter((r) => r.brand_id === accountId || !hidden.includes(r.brand_id)).sort((a, b) => Number(b.brand_id === accountId) - Number(a.brand_id === accountId) || b.value.percent - a.value.percent);
   const ch = mine?.change;
 
+  const TONE_COLOR = { mine: "var(--color-lavender-500)", rival: "#4f3f8a", avg: "var(--color-lavender-300)" };
   const bar = (v: number, tone: "mine" | "rival" | "avg", label?: string, item?: FunnelItem) => {
     const weak = item && isWeak(item.sample);
     const track = (
@@ -61,7 +62,7 @@ function Stage({ metric, rows, accountId, hidden, onToggle, months }: {
         >
           {pct(v)}
         </div>
-        {weak && <RangeEnd value={v} ci={item.precision.ci} />}
+        {weak && <RangeEnd value={v} ci={item.precision.ci} color={TONE_COLOR[tone]} minWidth="8%" />}
       </div>
     );
     return weak ? (

@@ -161,7 +161,7 @@ function Row({ metric, index, chunk }: { metric: Metric; index: number; chunk: C
                 title={range ? undefined : `${METRIC_LABEL[metric]}: ${pct(v, 1)}`}
               />
             )}
-            {v !== undefined && range && <RangeEnd value={v} ci={range.ci} />}
+            {v !== undefined && range && <RangeEnd value={v} ci={range.ci} color={SHADE[index]} minWidth="2rem" />}
           </div>
         );
         return (
