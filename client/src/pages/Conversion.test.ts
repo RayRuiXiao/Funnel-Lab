@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { CONVERSION_METRICS } from "../../../lib/domain.ts";
-import { ALL_STEPS, CONSECUTIVE, step, withLanes } from "./Conversion.tsx";
+import { OPTIONS, railSteps, step } from "./Conversion.tsx";
 
-const lanes = (ids: string[]) => Object.fromEntries(withLanes(ids.map((id) => step(id as never))).map((s) => [s.id, s.lane]));
+const drawn = (picked: string[]) => railSteps(picked as never).map((s) => s.id);
 
 describe("conversion steps (Display menu)", () => {
   it("maps each step to its stage rows", () => {
@@ -10,21 +10,23 @@ describe("conversion steps (Display menu)", () => {
     expect(step("CONSIDERATION-USAGE")).toMatchObject({ from: 1, to: 3 });
   });
 
-  it("offers five steps, all of which the API returns; Consecutive is the four single steps", () => {
-    expect(ALL_STEPS).toHaveLength(5);
-    for (const id of ALL_STEPS) expect(CONVERSION_METRICS).toContain(id);
-    expect(CONSECUTIVE).toEqual(["PROMPTED_AWARENESS-CONSIDERATION", "CONSIDERATION-INVESTIGATION", "INVESTIGATION-USAGE", "USAGE-PREFERENCE"]);
+  it("offers four options, each stage to the next, all of which the API returns", () => {
+    expect(OPTIONS).toEqual(["PROMPTED_AWARENESS-CONSIDERATION", "CONSIDERATION-INVESTIGATION", "INVESTIGATION-USAGE", "USAGE-PREFERENCE"]);
+    for (const id of [...OPTIONS, "CONSIDERATION-USAGE"]) expect(CONVERSION_METRICS).toContain(id);
   });
 
-  it("puts all five on the rail: Consideration to Usage beside the main line", () => {
-    expect(lanes(ALL_STEPS)).toEqual({
-      "PROMPTED_AWARENESS-CONSIDERATION": 0, "CONSIDERATION-INVESTIGATION": 0, "INVESTIGATION-USAGE": 0, "USAGE-PREFERENCE": 0,
-      "CONSIDERATION-USAGE": 1,
-    });
+  it("draws the four steps when all are ticked (Recommended)", () => {
+    expect(drawn(OPTIONS)).toEqual(OPTIONS);
   });
 
-  it("keeps Consideration to Usage on the main line when nothing overlaps it", () => {
-    expect(lanes(["PROMPTED_AWARENESS-CONSIDERATION", "CONSIDERATION-USAGE", "USAGE-PREFERENCE"])["CONSIDERATION-USAGE"]).toBe(0);
-    expect(lanes(["CONSIDERATION-USAGE", "INVESTIGATION-USAGE"])["CONSIDERATION-USAGE"]).toBe(1);
+  it("skips Investigation when Consideration to Investigation is off: Consideration links straight to Usage", () => {
+    expect(drawn(["PROMPTED_AWARENESS-CONSIDERATION", "INVESTIGATION-USAGE", "USAGE-PREFERENCE"])).toEqual([
+      "PROMPTED_AWARENESS-CONSIDERATION", "CONSIDERATION-USAGE", "USAGE-PREFERENCE",
+    ]);
+  });
+
+  it("draws only what's ticked otherwise", () => {
+    expect(drawn(["CONSIDERATION-INVESTIGATION", "USAGE-PREFERENCE"])).toEqual(["CONSIDERATION-INVESTIGATION", "USAGE-PREFERENCE"]);
+    expect(drawn([])).toEqual([]);
   });
 });
