@@ -1,6 +1,8 @@
 // Funnel → Timeline, laid out like Tracksuit's: "Show trends for: <metric>" above the filters,
 // an "<Metric> over time" card, value pills at the start and end of each highlighted line with a
 // change badge (filled = statistically significant), and a legend you click to highlight brands.
+// Like Tracksuit's, the badge is the change across the chart: the first month to the last. Hovering a
+// month or a milestone makes that month the start, for every highlighted brand.
 // Campaigns show like Tracksuit's milestones: a dashed line through the chart with a marker on top,
 // solid for logged or kept ones, hollow for web finds waiting for review.
 import { useEffect, useMemo, useState } from "react";
@@ -10,7 +12,8 @@ import { FindCampaigns, MarkCard, type ActiveMark, type Mark } from "../componen
 import { FilterBar } from "../components/FilterBar.tsx";
 import { MenuItem, MenuLabel, TitleDropdown } from "../components/Menu.tsx";
 import { ReliabilityMeter } from "../components/ReliabilityMeter.tsx";
-import { toFilterStrings, useHashParam, useView, whyQuestion } from "../state.ts";
+import { twoProportionTest } from "../../../lib/stats.ts";
+import { toFilterStrings, useHashParam, useView, whyQuestionBetween } from "../state.ts";
 import { askAi, useAsync } from "../useAsync.ts";
 
 const W = 820;
@@ -26,7 +29,19 @@ function spread(ys: { id: string; y: number }[], gap = PILL_H + 4) {
   return new Map(sorted.map((s) => [s.id, s.y]));
 }
 
-function ChangeBadge({ x, y, change, onExplain }: { x: number; y: number; change: NonNullable<FunnelItem["change"]>; onExplain?: () => void }) {
+/** A change from one month to the chart's last month. */
+export interface Change { diff: number; is_significant: boolean }
+
+/**
+ * The change between two points. Rolling windows less than `smoothing` months apart share
+ * respondents, so a test between them would be invalid: those are never called significant.
+ */
+export function changeBetween(a: FunnelItem, b: FunnelItem, monthsApart: number, smoothing: number): Change {
+  const t = twoProportionTest(a.value.percent, a.precision.n_eff, b.value.percent, b.precision.n_eff);
+  return { diff: t.diff, is_significant: t.significant && monthsApart >= smoothing };
+}
+
+function ChangeBadge({ x, y, change, onExplain }: { x: number; y: number; change: Change; onExplain?: () => void }) {
   const n = Math.round(Math.abs(change.diff) * 100);
   const sig = change.is_significant;
   const fill = !sig ? "white" : change.diff < 0 ? "#c8473d" : "#3f8f5b";
@@ -47,9 +62,13 @@ function ChangeBadge({ x, y, change, onExplain }: { x: number; y: number; change
   );
 }
 
-function LineChart({ items, waves, selected, smoothing, onExplain, marks = [], onMark, focus }: {
-  items: FunnelItem[]; waves: number[]; selected: string[]; smoothing: number; onExplain: (i: FunnelItem) => void;
+function LineChart({ items, waves, selected, smoothing, onExplain, marks = [], onMark, focus, changes, onCompareFrom }: {
+  items: FunnelItem[]; waves: number[]; selected: string[]; smoothing: number; onExplain: (i: FunnelItem, c: Change) => void;
   marks?: Mark[]; onMark?: (m: ActiveMark | null) => void;
+  /** Each brand's change from the compare-from month to the last month (drawn as the end badges). */
+  changes: Map<string, Change>;
+  /** The month being hovered (a month column or a milestone), or null: the badges compare from it. */
+  onCompareFrom: (wave: number | null) => void;
   /** The one highlighted brand whose likely range is shaded. */
   focus?: string;
 }) {
@@ -82,7 +101,7 @@ function LineChart({ items, waves, selected, smoothing, onExplain, marks = [], o
   const hovered = hover === null ? [] : sel.map((id) => pointAt(id, hover)).filter((p): p is FunnelItem => !!p).sort((a, b) => b.value.percent - a.value.percent);
 
   return (
-    <div className="relative" onMouseLeave={() => setHover(null)}>
+    <div className="relative" onMouseLeave={() => { setHover(null); onCompareFrom(null); }}>
     {hover !== null && hovered.length > 0 && <RangeTooltip points={hovered} wave={hover} left={(x(hover) / W) * 100} />}
     <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Metric over time by brand">
       {ticks.map((t) => (
@@ -94,7 +113,7 @@ function LineChart({ items, waves, selected, smoothing, onExplain, marks = [], o
       <line x1={PAD.l - 24} x2={PAD.l - 24} y1={y(1)} y2={y(0)} stroke="#3b2f5c" />
       <line x1={PAD.l - 24} x2={W - PAD.r + 8} y1={y(0)} y2={y(0)} stroke="#3b2f5c" />
       {waves.map((w) => (
-        <g key={w} onMouseEnter={() => setHover(w)}>
+        <g key={w} onMouseEnter={() => { setHover(w); onCompareFrom(w); }}>
           <rect x={x(w) - 22} y={PAD.t} width={44} height={H - PAD.t - PAD.b} fill="transparent" />
           <line x1={x(w)} x2={x(w)} y1={y(0)} y2={y(0) + 4} stroke="#3b2f5c" />
           <text x={x(w)} y={y(0) + 16} textAnchor="middle" className="fill-ink-soft text-[10px]">{waveLabel(w)}</text>
@@ -147,8 +166,8 @@ function LineChart({ items, waves, selected, smoothing, onExplain, marks = [], o
                 <g
                   key={m.key}
                   className="cursor-pointer"
-                  onMouseEnter={() => onMark?.({ ...at, pinned: false })}
-                  onMouseLeave={() => onMark?.(null)}
+                  onMouseEnter={() => { onMark?.({ ...at, pinned: false }); onCompareFrom(m.wave); }}
+                  onMouseLeave={() => { onMark?.(null); onCompareFrom(null); }}
                   onClick={() => onMark?.({ ...at, pinned: true })}
                   role="button"
                   aria-label={`${m.brand_name}: ${m.label}`}
@@ -185,7 +204,7 @@ function LineChart({ items, waves, selected, smoothing, onExplain, marks = [], o
               <g transform={`translate(${x(last) + 10},${endY.get(id)})`}>
                 <rect x={0} y={-PILL_H / 2} width={34} height={PILL_H} rx={PILL_H / 2} fill={color} />
                 <text x={17} y={3.5} textAnchor="middle" className="fill-white text-[10px] font-semibold">{pct(b.value.percent)}</text>
-                {b.change && <ChangeBadge x={38} y={0} change={b.change} onExplain={() => onExplain(b)} />}
+                {changes.get(id) && <ChangeBadge x={38} y={0} change={changes.get(id)!} onExplain={() => onExplain(b, changes.get(id)!)} />}
               </g>
             )}
           </g>
@@ -258,7 +277,6 @@ export function Timeline() {
   useEffect(() => {
     if (brandParam && BRANDS.some((b) => b.id === brandParam)) setPicked((p) => (p.includes(brandParam) ? p : [...p, brandParam]));
   }, [brandParam]);
-  const explain = (i: FunnelItem) => i.change && askAi(whyQuestion(i.brand_name, METRIC_LABEL[metric], i.change.diff, state.smoothing));
   const firstWave = Math.min(state.smoothing - 1, state.endWave);
   const series = useAsync(
     () =>
@@ -288,6 +306,21 @@ export function Timeline() {
     return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", close); };
   }, [active?.pinned]);
   const latest = (series.data ?? []).filter((i) => i.period === WAVES[state.endWave]).sort((a, b) => b.value.percent - a.value.percent);
+  // The end badges and the legend's "Why?" compare the chart's first month (or the hovered month) with its last.
+  const [compareFrom, setCompareFrom] = useState<number | null>(null);
+  const fromWave = compareFrom !== null && compareFrom >= firstWave && compareFrom < state.endWave ? compareFrom : firstWave;
+  const changes = useMemo(() => {
+    const m = new Map<string, Change>();
+    const at = (id: string, w: number) => series.data?.find((p) => p.brand_id === id && p.period === WAVES[w]);
+    for (const b of BRANDS) {
+      const a = at(b.id, fromWave);
+      const z = at(b.id, state.endWave);
+      if (a && z && fromWave < state.endWave) m.set(b.id, changeBetween(a, z, state.endWave - fromWave, state.smoothing));
+    }
+    return m;
+  }, [series.data, fromWave, state.endWave, state.smoothing]);
+  const explain = (i: FunnelItem, c: Change) =>
+    askAi(whyQuestionBetween(i.brand_name, METRIC_LABEL[metric], c.diff, waveLabel(fromWave), waveLabel(state.endWave)));
   const [hoverBrand, setHoverBrand] = useState<string | null>(null);
   const focus = hoverBrand && picked.includes(hoverBrand) ? hoverBrand : picked.find((id) => (series.data ?? []).some((p) => p.brand_id === id));
   const bandShown = !!focus && (series.data ?? []).some((p) => p.brand_id === focus && isWeak(p));
@@ -324,14 +357,15 @@ export function Timeline() {
           <p className="mb-3 text-[11px] text-ink-soft">Filtered by: {filteredBy.join("  |  ")}</p>
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_230px]">
             <div className="relative">
-              <LineChart items={series.data ?? []} waves={waves} selected={picked} smoothing={state.smoothing} onExplain={explain} marks={marks} onMark={onMark} focus={focus} />
+              <LineChart items={series.data ?? []} waves={waves} selected={picked} smoothing={state.smoothing} onExplain={explain} marks={marks} onMark={onMark} focus={focus} changes={changes} onCompareFrom={setCompareFrom} />
               {active && <MarkCard key={active.mark.key} viewId={state.viewId} active={active} onClose={() => setActive(null)} onReviewed={() => { setActive(null); setRev((r) => r + 1); }} />}
             </div>
             <div>
               <ul className="space-y-1.5">
                 {latest.map((i) => {
                   const on = picked.includes(i.brand_id);
-                  const sig = i.change?.is_significant;
+                  const ch = changes.get(i.brand_id);
+                  const sig = ch?.is_significant;
                   return (
                     <li
                       key={i.brand_id}
@@ -344,14 +378,14 @@ export function Timeline() {
                         <span className="w-9 shrink-0 text-[13px] font-semibold tabular-nums">{pct(i.value.percent)}</span>
                         <span className="min-w-0 flex-1 truncate">{i.brand_name}</span>
                       </button>
-                      {sig && i.change && (
+                      {sig && ch && (
                         <button
                           type="button"
-                          onClick={() => explain(i)}
+                          onClick={() => explain(i, ch)}
                           title="A statistically significant change. Ask AI why."
-                          className={`mr-1 shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold hover:bg-lavender-50 ${i.change.diff < 0 ? "text-red-ok" : "text-mint-600"}`}
+                          className={`mr-1 shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold hover:bg-lavender-50 ${ch.diff < 0 ? "text-red-ok" : "text-mint-600"}`}
                         >
-                          {i.change.diff < 0 ? "▼" : "▲"}{Math.round(Math.abs(i.change.diff) * 100)} Why?
+                          {ch.diff < 0 ? "▼" : "▲"}{Math.round(Math.abs(ch.diff) * 100)} Why?
                         </button>
                       )}
                     </li>
@@ -363,7 +397,7 @@ export function Timeline() {
                 Markers are campaigns. Hollow ones are web finds: click to review.
               </p>
               <p className="mt-3 px-1 text-[11px] leading-snug text-ink-soft">
-                Click a brand to highlight it. Filled arrows are real changes: click one to ask why.
+                Changes compare <b className="font-semibold text-ink">{waveLabel(fromWave)}</b> with <b className="font-semibold text-ink">{waveLabel(state.endWave)}</b>; hover a month or milestone to compare from there. Filled arrows are real changes: click one to ask why.
               </p>
               {bandShown && focus && (
                 <p className="mt-2 flex items-start gap-2 px-1 text-[11px] leading-snug text-ink-soft">
