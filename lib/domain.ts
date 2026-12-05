@@ -37,6 +37,43 @@ export type BrandId = (typeof BRANDS)[number]["id"];
 export const ACCOUNT_BRAND: BrandId = "tesla";
 export const brandName = (id: string) => BRANDS.find((b) => b.id === id)?.name ?? id;
 
+/**
+ * Each brand's official New Zealand websites. Global sites (tesla.com, porsche.com, byd.com) count only
+ * on their NZ pages. A social account (Facebook, Instagram, YouTube, TikTok, LinkedIn, X) counts as
+ * official when its handle names both the brand and NZ, e.g. facebook.com/HondaNewZealand or @hondanz.
+ */
+export const OFFICIAL_SITES: Record<BrandId, string[]> = {
+  tesla: ["tesla.com"], toyota: ["toyota.co.nz"], honda: ["honda.co.nz"], kia: ["kia.co.nz"], "mercedes-benz": ["mercedes-benz.co.nz"],
+  bmw: ["bmw.co.nz"], audi: ["audi.co.nz"], porsche: ["porsche.com", "porsche.co.nz"], byd: ["byd.com", "byd.co.nz"],
+  mg: ["mgmotor.co.nz"], jaecoo: ["jaecoo.co.nz", "omodajaecoo.co.nz"],
+};
+const GLOBAL_SITES = ["tesla.com", "porsche.com", "byd.com"];
+const SOCIAL_SITES = ["facebook.com", "instagram.com", "youtube.com", "tiktok.com", "linkedin.com", "x.com", "twitter.com"];
+const SOCIAL_HANDLE: Record<BrandId, string> = {
+  tesla: "tesla", toyota: "toyota", honda: "honda", kia: "kia", "mercedes-benz": "mercedes", bmw: "bmw", audi: "audi",
+  porsche: "porsche", byd: "byd", mg: "mgmotor", jaecoo: "jaecoo",
+};
+
+/** True when `url` is the brand's own NZ website or NZ social account (see OFFICIAL_SITES). */
+export function isOfficialSource(brand: BrandId, url: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  const host = u.hostname.toLowerCase().replace(/^www\./, "");
+  const on = (d: string) => host === d || host.endsWith(`.${d}`);
+  if (OFFICIAL_SITES[brand]?.some(on)) {
+    return GLOBAL_SITES.some(on) ? /(^|\/)(en_nz|en-nz|nz|_newzealand_)(\/|$)/i.test(u.pathname) : true;
+  }
+  if (SOCIAL_SITES.some(on)) {
+    const handle = (u.pathname.split("/").filter(Boolean)[0] ?? "").toLowerCase().replace(/^@/, "");
+    return handle.includes(SOCIAL_HANDLE[brand]) && /nz|newzealand/.test(handle);
+  }
+  return false;
+}
+
 /** Funnel metrics (API v2 enum names). Every value is a share of category buyers, 0–1. */
 export const METRICS = ["PROMPTED_AWARENESS", "CONSIDERATION", "INVESTIGATION", "USAGE", "PREFERENCE"] as const;
 export type Metric = (typeof METRICS)[number];
