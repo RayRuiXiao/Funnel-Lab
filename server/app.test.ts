@@ -95,6 +95,10 @@ describe("conversion, statements, profile", () => {
     const { body } = await get(`${VIEW}/conversion${q(base)}`);
     const c = body.items[0];
     expect(c.value.conversion_rate).toBeCloseTo(c.value.to_weight / c.value.from_weight, 10);
+    // The likely range is based on the people at the earlier stage, so it's no bigger than the whole sample.
+    expect(c.base_sample.size).toBeLessThanOrEqual(c.sample.size);
+    expect(c.precision.ci[0]).toBeLessThanOrEqual(Math.min(1, c.value.conversion_rate));
+    expect(c.precision.ci[1]).toBeGreaterThanOrEqual(Math.min(1, c.value.conversion_rate) - 1e-9);
   });
   it("statements are gated by PROMPTED_AWARENESS by default", async () => {
     const { body } = await get(`${VIEW}/statements${q(base)}`);

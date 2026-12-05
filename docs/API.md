@@ -116,8 +116,12 @@ The rate from one funnel stage to the next, for the window ending at `end_period
 ```json
 { "metric": "PROMPTED_AWARENESS-CONSIDERATION",
   "value": { "from_weight": 1555.7, "to_weight": 725.3, "base_weight": 2019.0, "conversion_rate": 0.466 },
+  "base_sample": { "indicator": "RELIABLE", "size": 1561 },
+  "precision": { "n_eff": 1370.2, "ci": [0.44, 0.49], "moe": 0.026 },
   "sample": { "indicator": "RELIABLE", "size": 2019, "n_eff": 1829.5 } }
 ```
+
+`base_sample` is the people at the earlier stage, the base the rate is measured on; `precision.ci` is the rate's likely range (95% Wilson interval) based on them. The dashboard shows that range when `base_sample` is under 200 people.
 
 ### `GET /v2/category-views/{id}/statements`
 

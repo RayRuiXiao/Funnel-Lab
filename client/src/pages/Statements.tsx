@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { BRANDS, CATEGORY_VIEW, STATEMENTS, waveLabel } from "../../../lib/domain.ts";
 import { api2, pct } from "../api.ts";
 import { FilterBar } from "../components/FilterBar.tsx";
+import { HoverCard, LikelyCard, isWeak } from "../components/Likely.tsx";
 import { Dropdown, MenuItem } from "../components/Menu.tsx";
 import { ReliabilityMeter } from "../components/ReliabilityMeter.tsx";
 import { periodOf, toFilterStrings, useHashParam, useView } from "../state.ts";
@@ -36,6 +37,9 @@ export function Statements() {
   const g = GATES.find((x) => x.id === gate)!;
   const shown = (data.data ?? []).filter((d) => state.brands.includes(d.brand_id));
   const max = Math.min(1, Math.ceil((Math.max(0.3, ...shown.map((d) => d.value.percent)) + 0.05) * 10) / 10);
+  // One brand's likely range at a time, as on the Timeline: the legend row you hover, else the first highlighted brand.
+  const [hoverBrand, setHoverBrand] = useState<string | null>(null);
+  const focus = hoverBrand && picked.includes(hoverBrand) ? hoverBrand : picked.find((id) => (state.brands as string[]).includes(id));
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const f = toFilterStrings(state.filters).map((s) => s.split(":")[1]);
   const filteredBy = [`${waveLabel(Math.max(0, state.endWave - state.smoothing + 1))} — ${waveLabel(state.endWave)}`, f.length ? f.join(", ") : "All demographics", CATEGORY_VIEW.category.name, CATEGORY_VIEW.geography.name];
@@ -77,26 +81,45 @@ export function Statements() {
                   <div key={st}>
                     <p className="mb-2.5 text-sm">{st}</p>
                     <div className="relative h-2.5 rounded-full bg-[#ebe7f1]">
+                      {/* The focus brand's likely range first, under the dots, when it rests on under 200 people. */}
+                      {rows.filter((r) => r.brand_id === focus && isWeak(r.sample)).map((r) => {
+                        const [lo, hi] = r.precision.ci;
+                        const color = BRANDS.find((x) => x.id === r.brand_id)!.color;
+                        return (
+                          <span
+                            key={`range-${r.brand_id}`}
+                            className="pointer-events-none absolute inset-y-0 rounded-full"
+                            style={{ left: `${(lo / max) * 100}%`, width: `${((Math.min(hi, max) - lo) / max) * 100}%`, background: color, opacity: 0.28 }}
+                            aria-hidden
+                          />
+                        );
+                      })}
                       {rows.map((r) => {
                         const b = BRANDS.find((x) => x.id === r.brand_id)!;
                         const left = `${(r.value.percent / max) * 100}%`;
-                        const tip = `${b.name}: ${pct(r.value.percent)} (${r.sample.size} people)`;
-                        return picked.includes(r.brand_id) ? (
-                          <span
+                        const weak = isWeak(r.sample);
+                        const on = picked.includes(r.brand_id);
+                        const card = weak
+                          ? <LikelyCard title={b.name} value={r.value.percent} ci={r.precision.ci} people={r.sample.size} />
+                          : <><b>{b.name}</b> {pct(r.value.percent)} <span className="text-ink-soft">· {r.sample.size} people</span></>;
+                        return (
+                          <HoverCard
                             key={r.brand_id}
-                            className="absolute top-1/2 z-10 -translate-x-1/2 -translate-y-1/2 rounded-full px-2 py-0.5 text-[10px] font-semibold text-white ring-2 ring-[#fbf9f5]"
-                            style={{ left, background: b.color }}
-                            title={tip}
+                            className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 outline-none ${on ? "z-10" : "hover:z-20"}`}
+                            style={{ left }}
+                            card={card}
                           >
-                            {pct(r.value.percent)}
-                          </span>
-                        ) : (
-                          <span
-                            key={r.brand_id}
-                            className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-[#fbf9f5]"
-                            style={{ left, background: b.color }}
-                            title={tip}
-                          />
+                            {on ? (
+                              <span className="block rounded-full px-2 py-0.5 text-[10px] font-semibold text-white ring-2 ring-[#fbf9f5]" style={{ background: b.color }}>
+                                {pct(r.value.percent)}
+                              </span>
+                            ) : (
+                              <span
+                                className="block size-3 rounded-full ring-2 ring-[#fbf9f5]"
+                                style={weak ? { background: "#fbf9f5", boxShadow: `inset 0 0 0 2px ${b.color}` } : { background: b.color }}
+                              />
+                            )}
+                          </HoverCard>
                         );
                       })}
                     </div>
@@ -113,6 +136,8 @@ export function Statements() {
                       <button
                         type="button"
                         onClick={() => toggle(b.id)}
+                        onMouseEnter={() => setHoverBrand(b.id)}
+                        onMouseLeave={() => setHoverBrand(null)}
                         aria-pressed={on}
                         className={`flex w-full items-center gap-2 rounded-full px-3 py-1 text-left text-sm transition ${on ? "bg-lavender-100" : "bg-white hover:bg-lavender-50"}`}
                       >
@@ -123,7 +148,9 @@ export function Statements() {
                   );
                 })}
               </ul>
-              <p className="mt-3 px-1 text-[11px] leading-snug text-ink-soft">Click a brand to show its scores.</p>
+              <p className="mt-3 px-1 text-[11px] leading-snug text-ink-soft">
+                Click a brand to show its scores. Hollow dots: under 200 people. Shaded: {BRANDS.find((b) => b.id === focus)?.name ?? "a highlighted brand"}'s likely range; hover a brand to switch.
+              </p>
             </div>
           </div>
         </div>

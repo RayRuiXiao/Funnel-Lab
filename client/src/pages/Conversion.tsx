@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { BRANDS, CATEGORY_VIEW, INDICATOR_RANK, METRICS, METRIC_LABEL, waveLabel, type Indicator, type Metric } from "../../../lib/domain.ts";
 import { api, api2, pct } from "../api.ts";
 import { IndicatorBadge } from "../components/IndicatorBadge.tsx";
+import { BAR_ABOVE_RANGE, HoverCard, LikelyCard, RangeEnd, isWeak } from "../components/Likely.tsx";
 import { periodOf, toFilterStrings, useView } from "../state.ts";
 import { useAsync } from "../useAsync.ts";
 
@@ -21,8 +22,12 @@ interface Column {
   values: Partial<Record<Metric, number>>;
   /** conversion into stage i from stage i-1, keyed by the lower stage */
   conv: Partial<Record<Metric, number>>;
+  /** Likely ranges, only for values on under 200 people (keyed like values / conv). */
+  ranges: Partial<Record<Metric, Range>>;
+  convRanges: Partial<Record<Metric, Range>>;
   indicator?: Indicator;
 }
+interface Range { ci: [number, number]; people: number }
 
 /** How many brand columns fit next to the labels. */
 function useColumns() {
@@ -57,6 +62,8 @@ export function Conversion() {
       isMe: "is_account_brand" in b,
       values: Object.fromEntries(pts.map((x) => [x.metric, x.value.percent])),
       conv: Object.fromEntries(rates.map((r) => [r.metric.split("-")[1], r.value.conversion_rate])),
+      ranges: Object.fromEntries(pts.filter((x) => isWeak(x.sample)).map((x) => [x.metric, { ci: x.precision.ci, people: x.sample.size }])),
+      convRanges: Object.fromEntries(rates.filter((r) => isWeak(r.base_sample)).map((r) => [r.metric.split("-")[1], { ci: r.precision.ci, people: r.base_sample.size }])),
       indicator: pts.reduce<Indicator | undefined>((w, x) => (!w || INDICATOR_RANK[x.sample.indicator] < INDICATOR_RANK[w] ? x.sample.indicator : w), undefined),
     };
   });
@@ -71,6 +78,8 @@ export function Conversion() {
       isMe: false,
       values,
       conv: Object.fromEntries(METRICS.slice(1).map((m, i) => [m, values[METRICS[i]] > 0 ? values[m] / values[METRICS[i]] : 0])),
+      ranges: {},
+      convRanges: {},
     });
   }
   const ordered = [...columns.filter((c) => c.isMe), ...columns.filter((c) => !c.isMe).sort((a, b) => a.name.localeCompare(b.name))];
@@ -92,7 +101,7 @@ export function Conversion() {
         ))}
       </div>
       <p className="mt-6 text-[11px] text-ink-soft">
-        Left: share of category buyers at each stage. Right: conversion, the share of the stage above who reach the next.
+        Left: share of category buyers at each stage. Right: the share of the stage above who reach the next. Soft bar ends and dashed rates are based on under 200 people: hover for the likely range.
       </p>
     </section>
   );
@@ -141,19 +150,29 @@ function Row({ metric, index, chunk }: { metric: Metric; index: number; chunk: C
       {chunk.map((c) => {
         const v = c.values[metric];
         const next = last ? undefined : c.conv[METRICS[index + 1]];
+        const range = c.ranges[metric];
+        const nextRange = last ? undefined : c.convRanges[METRICS[index + 1]];
+        const track = (
+          <div className="relative h-8 min-w-0 flex-1 rounded-full bg-white/40">
+            {v !== undefined && (
+              <div
+                className={`h-8 rounded-full ${range ? BAR_ABOVE_RANGE : ""}`}
+                style={{ width: `max(2rem, ${v * 100}%)`, background: SHADE[index], opacity: v === 0 ? 0.15 : 1 }}
+                title={range ? undefined : `${METRIC_LABEL[metric]}: ${pct(v, 1)}`}
+              />
+            )}
+            {v !== undefined && range && <RangeEnd value={v} ci={range.ci} color={SHADE[index]} />}
+          </div>
+        );
         return (
           <div key={c.id} className="flex min-w-0 items-center gap-2" style={{ height: ROW }}>
             <span className={`w-10 shrink-0 text-[15px] tabular-nums ${c.isMe ? "text-lavender-500" : "text-ink"}`}>{v === undefined ? "–" : pct(v)}</span>
-            <div className="relative h-8 min-w-0 flex-1 rounded-full bg-white/40">
-              {v !== undefined && (
-                <div
-                  className="h-8 rounded-full"
-                  style={{ width: `max(2rem, ${v * 100}%)`, background: SHADE[index], opacity: v === 0 ? 0.15 : 1 }}
-                  title={`${METRIC_LABEL[metric]}: ${pct(v, 1)}`}
-                />
-              )}
-            </div>
-            <Rail first={index === 0} last={last} next={next} label={last ? "" : `${METRIC_LABEL[metric]} → ${METRIC_LABEL[METRICS[index + 1]]}`} />
+            {v !== undefined && range ? (
+              <HoverCard className="relative flex min-w-0 flex-1 outline-none" card={<LikelyCard title={`${c.name} · ${METRIC_LABEL[metric]}`} value={v} ci={range.ci} people={range.people} />}>
+                {track}
+              </HoverCard>
+            ) : track}
+            <Rail first={index === 0} last={last} next={next} range={nextRange} label={last ? "" : `${METRIC_LABEL[metric]} → ${METRIC_LABEL[METRICS[index + 1]]}`} />
           </div>
         );
       })}
@@ -162,7 +181,8 @@ function Row({ metric, index, chunk }: { metric: Metric; index: number; chunk: C
 }
 
 /** Right-hand rail: a dot per stage, joined by a line, with the conversion pill between stages. */
-function Rail({ first, last, next, label }: { first: boolean; last: boolean; next?: number; label: string }) {
+function Rail({ first, last, next, label, range }: { first: boolean; last: boolean; next?: number; label: string; range?: Range }) {
+  const chip = "rounded-full border bg-lavender-50 px-1.5 py-px text-[11px] tabular-nums text-ink";
   return (
     <div className="relative h-full w-12 shrink-0" aria-hidden={last}>
       {!first && <div className="absolute left-1/2 top-0 h-1/2 w-px -translate-x-1/2 bg-ink/30" />}
@@ -173,14 +193,15 @@ function Rail({ first, last, next, label }: { first: boolean; last: boolean; nex
         </svg>
       )}
       <div className="absolute left-1/2 top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ink/60" />
-      {!last && next !== undefined && (
-        <span
-          className="absolute bottom-0 left-1/2 z-10 -translate-x-1/2 translate-y-1/2 rounded-full border border-lavender-300 bg-lavender-50 px-1.5 py-px text-[11px] tabular-nums text-ink"
-          title={`Conversion ${label}`}
-        >
+      {!last && next !== undefined && (range ? (
+        <HoverCard className="absolute bottom-0 left-1/2 z-10 -translate-x-1/2 translate-y-1/2 outline-none" card={<LikelyCard title={label} value={next} ci={range.ci} people={range.people} />}>
+          <span className={`${chip} block border-dashed border-ink/40`}>{pct(next)}</span>
+        </HoverCard>
+      ) : (
+        <span className={`absolute bottom-0 left-1/2 z-10 -translate-x-1/2 translate-y-1/2 border-lavender-300 ${chip}`} title={`Conversion ${label}`}>
           {pct(next)}
         </span>
-      )}
+      ))}
     </div>
   );
 }

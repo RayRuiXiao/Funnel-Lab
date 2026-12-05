@@ -6,6 +6,7 @@ import { useState } from "react";
 import { BRANDS, CATEGORY_QUESTION, CATEGORY_VIEW, METRICS, METRIC_ABOUT, METRIC_LABEL, brandName, type Metric } from "../../../lib/domain.ts";
 import { api, pct, type FunnelItem } from "../api.ts";
 import { IndicatorBadge } from "../components/IndicatorBadge.tsx";
+import { BAR_ABOVE_RANGE, HoverCard, LikelyCard, RangeEnd, isWeak } from "../components/Likely.tsx";
 import { periodOf, toFilterStrings, useView, whyQuestion } from "../state.ts";
 import { askAi, useAsync } from "../useAsync.ts";
 
@@ -47,19 +48,29 @@ function Stage({ metric, rows, accountId, hidden, onToggle, months }: {
   const shown = rows.filter((r) => r.brand_id === accountId || !hidden.includes(r.brand_id)).sort((a, b) => Number(b.brand_id === accountId) - Number(a.brand_id === accountId) || b.value.percent - a.value.percent);
   const ch = mine?.change;
 
-  const bar = (v: number, tone: "mine" | "rival" | "avg", label?: string) => (
-    <div className="relative h-8 rounded-full bg-white/80">
-      <div
-        className={`flex h-8 items-center rounded-full px-3 text-xs font-semibold transition-[width] duration-500 ${
-          tone === "mine" ? "bg-lavender-500 text-white" : tone === "avg" ? "bg-lavender-300 text-white" : "bg-[#4f3f8a] text-white"
-        }`}
-        style={{ width: `${Math.max(v * 100, 8)}%` }}
-        title={label}
-      >
-        {pct(v)}
+  const TONE_COLOR = { mine: "var(--color-lavender-500)", rival: "#4f3f8a", avg: "var(--color-lavender-300)" };
+  const bar = (v: number, tone: "mine" | "rival" | "avg", label?: string, item?: FunnelItem) => {
+    const weak = item && isWeak(item.sample);
+    const track = (
+      <div className="relative h-8 rounded-full bg-white/80">
+        <div
+          className={`flex h-8 items-center rounded-full px-3 text-xs font-semibold transition-[width] duration-500 ${weak ? BAR_ABOVE_RANGE : ""} ${
+            tone === "mine" ? "bg-lavender-500 text-white" : tone === "avg" ? "bg-lavender-300 text-white" : "bg-[#4f3f8a] text-white"
+          }`}
+          style={{ width: `${Math.max(v * 100, 8)}%` }}
+          title={weak ? undefined : label}
+        >
+          {pct(v)}
+        </div>
+        {weak && <RangeEnd value={v} ci={item.precision.ci} color={TONE_COLOR[tone]} />}
       </div>
-    </div>
-  );
+    );
+    return weak ? (
+      <HoverCard className="relative block outline-none" card={<LikelyCard title={label ?? brandName(item.brand_id)} value={v} ci={item.precision.ci} people={item.sample.size} />}>
+        {track}
+      </HoverCard>
+    ) : track;
+  };
 
   return (
     <div className={`rounded-2xl ${open ? "bg-white/50 p-3 -mx-3" : ""}`}>
@@ -83,7 +94,7 @@ function Stage({ metric, rows, accountId, hidden, onToggle, months }: {
       </div>
 
       {!open ? (
-        mine ? bar(mine.value.percent, "mine") : <div className="h-8 rounded-full bg-white/60" />
+        mine ? bar(mine.value.percent, "mine", METRIC_LABEL[metric], mine) : <div className="h-8 rounded-full bg-white/60" />
       ) : (
         <div className="space-y-3 pl-6">
           <p className="text-sm text-ink-soft">
@@ -93,7 +104,7 @@ function Stage({ metric, rows, accountId, hidden, onToggle, months }: {
             {shown.map((r) => (
               <div key={r.brand_id} className="grid grid-cols-[136px_1fr] items-center gap-3 text-sm">
                 <span className={`truncate ${r.brand_id === accountId ? "font-semibold" : ""}`}>{brandName(r.brand_id)}</span>
-                {bar(r.value.percent, r.brand_id === accountId ? "mine" : "rival", brandName(r.brand_id))}
+                {bar(r.value.percent, r.brand_id === accountId ? "mine" : "rival", brandName(r.brand_id), r)}
               </div>
             ))}
             {avg !== null && (
