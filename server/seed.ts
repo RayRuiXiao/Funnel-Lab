@@ -14,6 +14,12 @@
 //     buyers ($50k–$150k), most of all in Auckland. Value belief drives consideration at respondent level, so Tesla
 //     consideration falls ~5 pts.
 //   • Sep–Nov: BYD gains value belief and consideration in the same segments (the EV price war).
+//
+// A second, smaller story for demoing "Find campaigns" (deliberately NOT in the campaign calendar):
+//   • 21 May – 31 Jul: Honda's "Your Test Drive Could Win a Prelude" giveaway (real; test-drive any
+//     new Honda to enter). Among under-35s, Honda INVESTIGATION (showroom visits, test drives) jumps
+//     and consideration lifts a little, then fades in August. Find campaigns → Honda should find the
+//     giveaway, and keeping it puts its marker right on the jump.
 
 import { rmSync } from "node:fs";
 import {
@@ -73,6 +79,8 @@ const isMetro = (r: Resp) => r.region === "Auckland" || r.region === "Wellington
 const ramp = (w: number, start: number, steps: number[]) => (w < start ? 0 : steps[Math.min(w - start, steps.length - 1)]);
 /** Car buying peaks with end-of-year deals (Dec–Jan) and the March financial year-end. */
 const seasonal = (w: number) => (w === 0 ? 0.3 : w === 1 ? 0.2 : w === 3 ? 0.3 : 0);
+/** Honda's Prelude test-drive giveaway (21 May – 31 Jul 2026): how much it pulls an under-35 in, by month. */
+const preludeGiveaway = (b: BrandId, r: Resp) => (b === "honda" && isYoung(r) ? ({ 5: 0.5, 6: 1, 7: 1, 8: 0.3 } as Record<number, number>)[r.wave] ?? 0 : 0);
 
 // ---------- brand model ----------
 const PREMIUM = new Set<BrandId>(["tesla", "mercedes-benz", "bmw", "audi", "porsche"]);
@@ -145,6 +153,7 @@ function considerShift(b: BrandId, r: Resp, beliefs: Set<Statement>): number {
   }
   if (b === "tesla") s -= ramp(r.wave, 9, [0.2, 0.3, 0.4]) * warExposure(r);
   if (b === "byd") s += ramp(r.wave, 9, [0.35, 0.6, 0.7]) * warExposure(r) * 0.6;
+  s += 0.45 * preludeGiveaway(b, r); // a chance to win a Prelude puts Honda on young buyers' lists
   return s;
 }
 
@@ -257,7 +266,9 @@ function main() {
         const consider = aware && u.consider < sigmoid(logit(CONSIDER_GIVEN_AWARE[b]) + considerShift(b, r, beliefs)) ? 1 : 0;
         const usage = consider && u.usage < sigmoid(logit(USE_GIVEN_CONSIDER[b]) + seasonal(r.wave)) ? 1 : 0;
         // Nested funnel: everyone who uses investigated first; some considerers investigate and stop there.
-        const investigate = usage ? 1 : consider && u.investigate < INVESTIGATE_NONUSER[b] ? 1 : 0;
+        // The giveaway's entry route is a test drive, so it lifts investigation most.
+        const investigateP = sigmoid(logit(INVESTIGATE_NONUSER[b]) + 1.6 * preludeGiveaway(b, r));
+        const investigate = usage ? 1 : consider && u.investigate < investigateP ? 1 : 0;
         answers.set(b, { aware, consider, investigate, usage });
       }
       // Preference is single-select: one brand among those used (or considered).

@@ -125,7 +125,7 @@ export async function findCampaigns(brandId: BrandId): Promise<SearchResult> {
   const name = brandName(brandId);
   const from = WAVES[0].slice(0, 7);
   const to = WAVES.at(-1)!.slice(0, 7);
-  const query = `${name} New Zealand car launches, price changes, drive-away deals and offers, advertising and campaigns ${from} to ${to}`;
+  const query = `${name} New Zealand car launches, price changes, drive-away deals and offers, giveaways and competitions (e.g. test drive to win), advertising and campaigns ${from} to ${to}`;
   const dropped: SearchResult["dropped"] = { not_verified: 0, not_a_campaign: 0, too_few_sources: 0, outside_survey: 0, duplicate: 0, unreadable: 0 };
 
   // 1. Find candidates.

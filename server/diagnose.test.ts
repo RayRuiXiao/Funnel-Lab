@@ -101,3 +101,27 @@ describe("signals", () => {
     expect(body.items[0]).not.toHaveProperty("wave");
   });
 });
+
+describe("Find campaigns demo", () => {
+  // Honda's "Your Test Drive Could Win a Prelude" giveaway (21 May – 31 Jul 2026) is planted in the survey
+  // but deliberately left out of the campaign calendar, so Find campaigns → Honda has a real move to explain.
+  const youngInvestigation = async (month: string) => {
+    const params = new URLSearchParams({
+      start_period: month, end_period: month, smoothing: "1mo", brand_ids: '["honda"]', metrics: '["INVESTIGATION"]',
+      filters: '["Age:18 to 24 years","Age:25 to 34 years"]', minimum_indicator: "INSUFFICIENT",
+    });
+    const { body } = await get(`/v2/category-views/cv_new_cars_nz/funnel?${params}`);
+    return body.items[0].value.percent as number;
+  };
+
+  it("has Honda investigation jump among under-35s during the giveaway, then fade", async () => {
+    const [mar, jun, aug] = [await youngInvestigation("2026-03-01"), await youngInvestigation("2026-06-01"), await youngInvestigation("2026-08-01")];
+    expect(jun - mar).toBeGreaterThan(0.08);
+    expect(jun - aug).toBeGreaterThan(0.08);
+  });
+
+  it("leaves the giveaway out of the calendar, for Find campaigns to discover", async () => {
+    const { body } = await get(`${LABS}/events`);
+    expect(body.items.some((e: any) => e.brand_id === "honda" && /win|giveaway|draw/i.test(e.label))).toBe(false);
+  });
+});
