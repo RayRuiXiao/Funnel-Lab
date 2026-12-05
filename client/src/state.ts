@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from "react";
-import { BRANDS, LATEST_WAVE, WAVES, type BrandId, type Dimension } from "../../lib/domain.ts";
+import { ACCOUNT_BRAND, BRANDS, LATEST_WAVE, WAVES, brandName, type BrandId, type Dimension } from "../../lib/domain.ts";
 
 /** Dashboard-wide view state, shared by every page (like the filter row in Tracksuit's dashboard). */
 export interface ViewState {
@@ -45,6 +45,9 @@ export const fromFilterStrings = (fs: string[]): ViewState["filters"] => {
 };
 
 /** A query parameter on the hash route (e.g. #/funnel/timeline?metric=CONSIDERATION), kept current. */
+/** Hash param a view link sets to a new value on each click, so the page opens fresh (see App). */
+export const OPEN_PARAM = "open";
+
 export function useHashParam(name: string): string | null {
   const read = () => new URLSearchParams(window.location.hash.split("?")[1] ?? "").get(name);
   const [value, setValue] = useState(read);
@@ -57,10 +60,16 @@ export function useHashParam(name: string): string | null {
   return value;
 }
 
-/** The question a "Why?" button sends to Ask AI for a significant change. */
 /** "Why?" for a change between two named months (the Timeline's start-to-end badges). */
-export const whyQuestionBetween = (brand: string, metric: string, diff: number, from: string, to: string) =>
-  `Why did ${brand}'s ${metric.toLowerCase()} ${diff < 0 ? "fall" : "rise"} ${Math.round(Math.abs(diff) * 100)} points between ${from} and ${to}? What are the likely causes, and what should we do?`;
+export const whyQuestionBetween = (brand: string, metric: string, diff: number, from: string, to: string) => {
+  const ours = brandName(ACCOUNT_BRAND);
+  const move = `${brand}'s ${metric.toLowerCase()} ${diff < 0 ? "fall" : "rise"} ${Math.round(Math.abs(diff) * 100)} points between ${from} and ${to}`;
+  // A competitor's move is asked about from our side: what it means for us, and what we should do.
+  return brand === ours
+    ? `Why did ${move}? What are the likely causes, and what should we do?`
+    : `Why did ${move}? What does it mean for ${ours}, and what should we do?`;
+};
 
+/** The question a "Why?" button sends to Ask AI for a significant change in your own brand. */
 export const whyQuestion = (brand: string, metric: string, diff: number, months: number) =>
   `Why did ${brand}'s ${metric.toLowerCase()} ${diff < 0 ? "fall" : "rise"} ${Math.round(Math.abs(diff) * 100)} points over the latest ${months} months? What are the likely causes, and what should we do?`;

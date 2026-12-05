@@ -5,7 +5,7 @@
 import { ArrowUpRight, Check, Globe, Loader2, PanelRight, PictureInPicture2, Send, Sparkles, Wrench, X } from "lucide-react";
 import { useEffect, useReducer, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { ApiRequestError, chatApi, labs, type ChatReply, type ChatTurn, type DashboardView, type PendingBoost } from "../api.ts";
-import { fromFilterStrings, periodOf, toFilterStrings, useView } from "../state.ts";
+import { OPEN_PARAM, fromFilterStrings, initialState, periodOf, toFilterStrings, useView } from "../state.ts";
 import { ASK } from "../useAsync.ts";
 import { Markdown } from "./Markdown.tsx";
 
@@ -57,13 +57,17 @@ function BoostConfirm({ boost }: { boost: PendingBoost }) {
 
 /** Applies an answer's view: filters into the dashboard state, then the page (with metric/brand in the hash). */
 function ViewButtons({ views }: { views: DashboardView[] }) {
-  const { set } = useView();
+  const { state, set } = useView();
+  // Always the view the button names, whatever is toggled now: the default time window and every
+  // brand, only this view's filters, and (via OPEN_PARAM) a freshly mounted page, so its own
+  // choices (metric, highlighted brands, hidden rows) start from the link, not from before.
   const open = (v: DashboardView) => {
-    set({ filters: fromFilterStrings(v.filters) });
+    set({ ...initialState(state.viewId), filters: fromFilterStrings(v.filters) });
     const q = new URLSearchParams();
     if (v.metric) q.set("metric", v.metric);
     if (v.brand) q.set("brand", v.brand);
-    window.location.hash = `#/${v.page}${q.size ? `?${q}` : ""}`;
+    q.set(OPEN_PARAM, String(Date.now()));
+    window.location.hash = `#/${v.page}?${q}`;
   };
   return (
     <div className="mt-1.5 flex flex-wrap gap-1.5">

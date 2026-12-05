@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { WAVES } from "../../lib/domain.ts";
-import { initialState, periodOf, toFilterStrings } from "./state.ts";
+import { initialState, periodOf, toFilterStrings, whyQuestionBetween } from "./state.ts";
 
 describe("view state helpers", () => {
   it("serialises filters in the API's Dimension:Value format", () => {
@@ -14,5 +14,18 @@ describe("view state helpers", () => {
   });
   it("clamps the window at the first wave", () => {
     expect(periodOf({ ...initialState("cv"), endWave: 1, smoothing: 6 }).start_period).toBe(WAVES[0]);
+  });
+});
+
+describe("Why? questions", () => {
+  it("asks about your own brand's change directly", () => {
+    expect(whyQuestionBetween("Tesla", "Consideration", -0.07, "Dec 2025", "Nov 2026")).toBe(
+      "Why did Tesla's consideration fall 7 points between Dec 2025 and Nov 2026? What are the likely causes, and what should we do?",
+    );
+  });
+  it("asks about a competitor's change from your side", () => {
+    expect(whyQuestionBetween("BYD", "Consideration", 0.06, "Dec 2025", "Nov 2026")).toBe(
+      "Why did BYD's consideration rise 6 points between Dec 2025 and Nov 2026? What does it mean for Tesla, and what should we do?",
+    );
   });
 });

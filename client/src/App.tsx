@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { API_BASE, api } from "./api.ts";
 import { AskPanel, type AskMode } from "./components/AskPanel.tsx";
 import { FilterBar } from "./components/FilterBar.tsx";
@@ -9,7 +9,7 @@ import { FunnelOverview } from "./pages/FunnelOverview.tsx";
 import { Profile } from "./pages/Profile.tsx";
 import { Statements } from "./pages/Statements.tsx";
 import { Timeline } from "./pages/Timeline.tsx";
-import { ViewContext, initialState, type ViewState } from "./state.ts";
+import { OPEN_PARAM, ViewContext, initialState, useHashParam, type ViewState } from "./state.ts";
 import { API_ERROR, API_OK, RETRY, useAsync } from "./useAsync.ts";
 
 // ownFilters: the page puts its own title above the filter row (Tracksuit's layout), so App doesn't render one.
@@ -76,6 +76,10 @@ export function App() {
   const apiError = useApiStatus();
   const [askMode, setAskMode] = useAskMode();
 
+  // A view link from Ask AI sets a new OPEN_PARAM on each click: keying the page on it remounts the
+  // page, so it opens exactly as linked even when you're already on it with other things toggled.
+  const opened = useHashParam(OPEN_PARAM);
+
   const [state, setState] = useState<ViewState | null>(null);
   useEffect(() => {
     if (view && !state) setState(initialState(view.id));
@@ -110,7 +114,7 @@ export function App() {
               right={route.demographicsFilter !== false ? <ReliabilityMeter /> : undefined}
             />
           )}
-          {route.render()}
+          <Fragment key={`${route.path}|${opened ?? ""}`}>{route.render()}</Fragment>
         </>
       )}
     </main>

@@ -272,7 +272,8 @@ export const TOOLS: ToolDef[] = [
   }),
 ];
 
-export const INSTRUCTIONS = `You are the brand-tracking assistant for ${BRANDS.find((b) => b.id === ACCOUNT_BRAND)!.name}'s marketing team. They track the ${CATEGORY_VIEW.category.name} market in ${CATEGORY_VIEW.geography.name} against competitors. All data is synthetic demo data.
+const OURS = BRANDS.find((b) => b.id === ACCOUNT_BRAND)!.name;
+export const INSTRUCTIONS = `You are the brand-tracking assistant for ${OURS}'s marketing team. They track the ${CATEGORY_VIEW.category.name} market in ${CATEGORY_VIEW.geography.name} against competitors. All data is synthetic demo data.
 
 Who you're talking to: busy marketers, not statisticians. They want the answer and what to do about it.
 
@@ -298,9 +299,10 @@ Plain language:
 - Tool output is never shown to the user, so don't refer to tools ("the diagnosis tool says"). The app adds buttons to open the matching dashboard view.
 - Never show p-values, sample sizes, bases, ranges, confidence intervals, z-scores, tool or field names, or codes like RELIABLE / DIRECTIONAL.
 - Reliability in words: a solid number needs no label. Directional → "an early signal". Insufficient → "too few people to tell".
-- Funnel in words: never say "conversion" or "reach". Say "fewer people who know you are considering you" or "fewer people have heard of you".
+- Funnel in words: never say "conversion" or "reach". Say "fewer people who know you are considering you" or "fewer people have heard of you" (for a competitor: "fewer people who know BYD are considering it").
 - Months by name ("since August"), not "Aug 26".
-- Name the brand or say "you". Name competitors plainly.`;
+- "You", "we" and "us" always mean ${OURS}, never a competitor. Name competitors plainly, in the third person.
+- When asked about a competitor's move, explain it as a competitor's move, say what it means for ${OURS} (for example, whether it's winning people ${OURS} is losing), and make the next step something ${OURS} should do.`;
 
 /** Runs a tool and turns input/API errors into a result the model can read and correct. */
 export async function runTool(def: ToolDef, rawInput: unknown, ctx: ToolContext) {
