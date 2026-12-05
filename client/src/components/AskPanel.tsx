@@ -5,18 +5,37 @@
 import { ArrowUpRight, Check, Globe, Loader2, PanelRight, PictureInPicture2, Send, Sparkles, Wrench, X } from "lucide-react";
 import { useEffect, useReducer, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { ApiRequestError, chatApi, labs, type ChatReply, type ChatTurn, type DashboardView, type PendingBoost } from "../api.ts";
-import { fromFilterStrings, periodOf, toFilterStrings, useView } from "../state.ts";
-import { ASK } from "../useAsync.ts";
+import { ACCOUNT_BRAND, WAVES, plainGroup, type AskCall } from "../../../lib/domain.ts";
+import { OPEN_PARAM, fromFilterStrings, initialState, periodOf, toFilterStrings, useView, type ViewState } from "../state.ts";
+import { ASK, type AskDetail } from "../useAsync.ts";
 import { Markdown } from "./Markdown.tsx";
 
 interface Shown { role: "user" | "assistant"; content: string; reply?: ChatReply }
 
-const SUGGESTIONS = [
-  "Why did our consideration drop?",
-  "Can I trust the numbers for women aged 25–34 in Auckland?",
-  "How do we compare with BYD on value for money?",
-  "What are AI assistants saying about us lately?",
-];
+/**
+ * Suggested questions, each with the exact tool call it needs, made with the settings on screen (the
+ * server runs it, so the answer can't drift to other data). A group is named when filters are on.
+ */
+function suggestions(s: ViewState): { question: string; call: AskCall }[] {
+  const filters = toFilterStrings(s.filters);
+  const among = filters.length ? ` among ${plainGroup(filters)}` : "";
+  const period = { end_period: WAVES[s.endWave], smoothing: `${s.smoothing}mo` };
+  return [
+    {
+      question: `Why did our consideration drop${among}?`,
+      call: { name: "diagnose_change", input: { brand_id: ACCOUNT_BRAND, metric: "CONSIDERATION", filters, ...period } },
+    },
+    {
+      question: "Can I trust the numbers for women aged 25–34 in Auckland?",
+      call: { name: "check_reliability", input: { brand_id: ACCOUNT_BRAND, metric: "CONSIDERATION", filters: ["Gender:Female", "Age:25 to 34 years", "Region:Auckland"], ...period } },
+    },
+    {
+      question: `How do we compare with BYD on value for money${among}?`,
+      call: { name: "get_statements", input: { brand_ids: [ACCOUNT_BRAND, "byd"], filters, ...period } },
+    },
+    { question: "What are AI assistants saying about us lately?", call: { name: "get_ai_perception", input: { brand_ids: [ACCOUNT_BRAND] } } },
+  ];
+}
 
 function BoostConfirm({ boost }: { boost: PendingBoost }) {
   const { state } = useView();
@@ -57,13 +76,21 @@ function BoostConfirm({ boost }: { boost: PendingBoost }) {
 
 /** Applies an answer's view: filters into the dashboard state, then the page (with metric/brand in the hash). */
 function ViewButtons({ views }: { views: DashboardView[] }) {
-  const { set } = useView();
+  const { state, set } = useView();
+  // Always the view the button names, whatever is toggled now: the answer's month and rolling window
+  // (else the defaults), every brand, only this view's filters, and (via OPEN_PARAM) a freshly mounted
+  // page, so its own choices (metric, highlighted brands, hidden rows) start from the link.
   const open = (v: DashboardView) => {
-    set({ filters: fromFilterStrings(v.filters) });
+    const end = v.end_period ? WAVES.indexOf(v.end_period) : -1;
+    set({
+      ...initialState(state.viewId), filters: fromFilterStrings(v.filters),
+      ...(end >= 0 ? { endWave: end } : {}), ...(v.smoothing ? { smoothing: Number.parseInt(v.smoothing, 10) } : {}),
+    });
     const q = new URLSearchParams();
     if (v.metric) q.set("metric", v.metric);
     if (v.brand) q.set("brand", v.brand);
-    window.location.hash = `#/${v.page}${q.size ? `?${q}` : ""}`;
+    q.set(OPEN_PARAM, String(Date.now()));
+    window.location.hash = `#/${v.page}?${q}`;
   };
   return (
     <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -207,7 +234,9 @@ export function AskPanel({ mode, onMode }: { mode: AskMode; onMode: (m: AskMode)
     end.current?.scrollIntoView({ behavior: "smooth" });
   }, [shown, busy]);
 
-  const ask = async (text: string) => {
+  // `call`: an automatic prompt's exact tool call. It carries the settings itself, so the free-text
+  // dashboard note (for typed questions) isn't added.
+  const ask = async (text: string, call?: AskCall) => {
     if (!text.trim() || busy) return;
     const next: Shown[] = [...shown, { role: "user", content: text.trim() }];
     setShown(next);
@@ -217,9 +246,9 @@ export function AskPanel({ mode, onMode }: { mode: AskMode; onMode: (m: AskMode)
     // Tell the model what the dashboard is showing, so "this group" means something.
     const f = toFilterStrings(state.filters);
     const context = `(Dashboard context: period ending ${periodOf(state).end_period}, ${state.smoothing}mo rolling, filters ${f.length ? JSON.stringify(f) : "none"}.)`;
-    const history: ChatTurn[] = next.map((m, i) => ({ role: m.role, content: i === next.length - 1 ? `${m.content}\n\n${context}` : m.content }));
+    const history: ChatTurn[] = next.map((m, i) => ({ role: m.role, content: i === next.length - 1 && !call ? `${m.content}\n\n${context}` : m.content }));
     try {
-      const reply = await chatApi.send(state.viewId, history);
+      const reply = await chatApi.send(state.viewId, history, call);
       setShown([...next, { role: "assistant", content: reply.reply, reply }]);
     } catch (e) {
       setError(e instanceof ApiRequestError ? e.body.message : "Couldn't reach the assistant.");
@@ -234,7 +263,8 @@ export function AskPanel({ mode, onMode }: { mode: AskMode; onMode: (m: AskMode)
   useEffect(() => {
     const onAsk = (e: Event) => {
       if (mode === "closed") onMode("float");
-      void ask((e as CustomEvent<string>).detail);
+      const { question, call } = (e as CustomEvent<AskDetail>).detail;
+      void ask(question, call);
     };
     window.addEventListener(ASK, onAsk);
     return () => window.removeEventListener(ASK, onAsk);
@@ -286,8 +316,8 @@ export function AskPanel({ mode, onMode }: { mode: AskMode; onMode: (m: AskMode)
       <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-4">
         {shown.length === 0 && (
           <div className="space-y-2">
-            {SUGGESTIONS.map((s) => (
-              <button key={s} onClick={() => ask(s)} className="block w-full rounded-xl bg-white px-3 py-2 text-left text-sm hover:bg-lavender-50">{s}</button>
+            {suggestions(state).map((s) => (
+              <button key={s.question} onClick={() => ask(s.question, s.call)} className="block w-full rounded-xl bg-white px-3 py-2 text-left text-sm hover:bg-lavender-50">{s.question}</button>
             ))}
           </div>
         )}

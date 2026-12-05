@@ -186,7 +186,10 @@ Returns `201` with the estimate: `extra_completes_low`/`extra_completes_high`, `
 
 ### `GET /v2/labs/category-views/{id}/diagnosis`
 
-Why a metric moved. Parameters: `metric` (default `CONSIDERATION`), `brand_id`, `end_period`, `filters` and `narrate` (default `true`).
+Why a metric moved. Parameters: `metric` (default `CONSIDERATION`), `brand_id`, `end_period`, `filters` and `narrate` (default `true`), plus:
+
+- `smoothing`: months in each period, like the dashboard's rolling average (default `3mo`).
+- `from_period`: the last month of the earlier period, to compare two named months as the Timeline does (default: the period just before). The two periods mustn't overlap (`400 overlapping_periods`).
 
 With `narrate=false` you get only the computed evidence, quickly and without calling a model. With `narrate=true` a summary written from that evidence is added. `narrative.source` is `llm` (with the `model` that wrote it) or `template` when no model is configured or the call fails.
 
@@ -199,7 +202,7 @@ With `narrate=false` you get only the computed evidence, quickly and without cal
 | `statement_drivers` | Beliefs that moved with the metric. |
 | `competitors` | Who gained. |
 | `ai_signal`, `events` | Outside signals used to line up timing. |
-| `hypotheses` | Ranked explanations, each with its `confidence`, `evidence` and a way to confirm it. |
+| `hypotheses` | Ranked explanations, each with its `confidence`, `evidence`, a way to confirm it, and a `plain` version with a next step for the client brand (also when the brand asked about is a competitor). Kinds: `perception`, `competitor`, `campaign` (the brand's own campaign lines up with a rise), `reach`, `noise`, and `unexplained` (a real change nothing on the timeline explains yet: try Find campaigns). When citing an event, the team's own milestones come first, then web finds they kept, then the logged calendar. |
 | `ruled_out` | Logged events that were checked and don't explain the move. |
 | `narrative` | The written summary. |
 
@@ -279,6 +282,8 @@ The Ask AI assistant. It's stateless, so the client sends the whole conversation
 { "messages": [{ "role": "user", "content": "Why did our consideration drop?" }] }
 ```
 
+Automatic prompts (a "Why?" button, a suggested question) also send `call`: the exact tool call the question needs, made with the settings on screen, e.g. `{ "name": "diagnose_change", "input": { "brand_id": "byd", "from_period": "2026-02-01", "end_period": "2026-11-01", … } }`. Allowed names: `diagnose_change`, `check_reliability`, `get_statements` and `get_ai_perception`. The server runs it once and hands the model the result, so the answer is about exactly what was clicked. The model is then offered only what can add to it: `search_web` after a diagnosis, nothing after the others. Typed questions leave the model to choose its tools.
+
 | Rule | Limit |
 |---|---|
 | Messages | 1–40. The last one must be from the user. |
@@ -290,7 +295,7 @@ The response is `{ reply, tool_calls, pending_boost, model }`:
 |---|---|
 | `tool_calls` | Each tool the model ran: `name`, `title`, `input` and `ok`. |
 | `pending_boost` | A boost the model proposed. It isn't sent until the user confirms (see `boost-leads`). |
-| `views` | Up to three dashboard views behind the answer, worked out from the tools it used: `{ page, label, metric?, filters, brand? }`. The chat shows them as "Open …" buttons. |
+| `views` | Up to three dashboard views behind the answer, worked out from the tools it used: `{ page, label, metric?, filters, brand?, end_period?, smoothing? }` (the period only when it isn't the default). The chat shows them as "Open …" buttons, which open exactly that view. |
 
 The tools are the same ones the MCP server exposes ([`server/tools.ts`](../server/tools.ts)), plus one chat-only tool:
 

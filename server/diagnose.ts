@@ -12,11 +12,13 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import {
-  ACCOUNT_BRAND, BRANDS, DIMENSIONS, WAVES, DIMENSION_NAMES, LATEST_WAVE, METRIC_LABEL, STATEMENTS, brandName, waveLabel,
+  ACCOUNT_BRAND, BRANDS, DIMENSIONS, WAVES, DIMENSION_NAMES, LATEST_WAVE, METRIC_LABEL, STATEMENTS, brandName, plainGroup, waveLabel,
   type BrandId, type Dimension, type Filters, type Indicator, type Metric,
 } from "../lib/domain.ts";
 import { minimumDetectableChange, type ChangeTest } from "../lib/stats.ts";
 import { getDb } from "./db.ts";
+import { ApiError } from "./errors.ts";
+export { incomeRange, plainGroup } from "../lib/domain.ts";
 import { ANTHROPIC_MODEL, llmProvider, openRouterComplete } from "./llm.ts";
 import {
   aiPerception, compare, describeFilters, describeWindow, events, previousWindow, segmentChanges, statementChange,
@@ -30,7 +32,17 @@ const fmtP = (p: number) => (p < 0.001 ? "p < 0.001" : `p = ${p.toPrecision(2)}`
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
 const COL: Record<Metric, string> = { PROMPTED_AWARENESS: "aware", CONSIDERATION: "consider", INVESTIGATION: "investigate", USAGE: "usage", PREFERENCE: "prefer" };
 
-export interface DiagnoseInput { brand_id?: BrandId; metric?: Metric; end?: number; filters?: Filters }
+export interface DiagnoseInput {
+  brand_id?: BrandId;
+  metric?: Metric;
+  /** Last month of the later period (default: the latest). */
+  end?: number;
+  /** Last month of the earlier period to compare with (default: the period just before). */
+  from?: number;
+  /** Months in each period, like the dashboard's rolling average (default 3). */
+  smoothing?: number;
+  filters?: Filters;
+}
 
 export interface Hypothesis {
   id: string;
@@ -87,8 +99,13 @@ export async function diagnose(input: DiagnoseInput, opts: { narrate?: boolean }
   const brand = input.brand_id ?? ACCOUNT_BRAND;
   const metric = input.metric ?? "CONSIDERATION";
   const filters = input.filters ?? {};
-  const current = windowEnding(input.end ?? LATEST_WAVE);
-  const previous = previousWindow(current);
+  const size = input.smoothing ?? 3;
+  const current = windowEnding(input.end ?? LATEST_WAVE, size);
+  // The Timeline compares any month with the last one; the significance test needs the two periods apart.
+  const previous = input.from === undefined ? previousWindow(current) : windowEnding(input.from, size);
+  if (previous.end >= current.start) {
+    throw new ApiError(400, "overlapping_periods", `The two periods overlap. Compare with a month at least ${size} months before the end month.`);
+  }
   const label = METRIC_LABEL[metric];
   const name = brandName(brand);
 
@@ -164,11 +181,14 @@ export async function diagnose(input: DiagnoseInput, opts: { narrate?: boolean }
   const ai = aiPerception(brand);
   const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(xs.length, 1);
   const inWin = (w: Window) => ai.filter((r) => r.wave >= w.start && r.wave <= w.end);
-  const baselineRows = ai.filter((r) => r.wave < previous.start);
+  // Baseline: the months before the earlier period, or the earlier period itself when it starts at the first month.
+  const before = ai.filter((r) => r.wave < previous.start);
+  const [baselineRows, watchFrom] = before.length ? [before, previous.start] : [inWin(previous), previous.end + 1];
   const baseline = mean(baselineRows.map((r) => r.sentiment));
   const seenBefore = new Set(baselineRows.flatMap((r) => r.associations));
-  const new_associations = [...new Set(ai.filter((r) => r.wave >= previous.start && r.wave <= current.end).flatMap((r) => r.associations))].filter((a) => !seenBefore.has(a));
-  const firstMove = ai.find((r) => r.wave >= previous.start && Math.abs(r.sentiment - baseline) > 0.1);
+  const watched = ai.filter((r) => r.wave >= watchFrom && r.wave <= current.end);
+  const new_associations = [...new Set(watched.flatMap((r) => r.associations))].filter((a) => !seenBefore.has(a));
+  const firstMove = watched.find((r) => Math.abs(r.sentiment - baseline) > 0.1);
   const ai_signal = {
     sentiment_before: mean(inWin(previous).map((r) => r.sentiment)),
     sentiment_after: mean(inWin(current).map((r) => r.sentiment)),
@@ -177,31 +197,41 @@ export async function diagnose(input: DiagnoseInput, opts: { narrate?: boolean }
     sample_answer: ai.filter((r) => r.wave <= current.end).reverse().find((r) => r.sample_answer)?.sample_answer ?? null,
   };
   const evts = events(previous.start, current.end);
-  // When matching timing, prefer what the team entered (logged, or added by hand on the Timeline) over web finds.
-  const teamFirst = [...evts].sort((a, b) => Number(a.source === "web") - Number(b.source === "web"));
+  const cited = new Set<number>(); // events a hypothesis cites: cited once, never listed as decoys
 
-  // 8. Hypotheses, scored by the number of INDEPENDENT evidence lines that support them.
+  // 8. Hypotheses, scored by the number of INDEPENDENT evidence lines that support them. Each reads the
+  // right way round for a rise or a fall, and the next steps are for the client brand: when the brand
+  // asked about is a competitor, the next step is what the client should do about it.
   const hypotheses: Hypothesis[] = [];
-  let usedEvent: (typeof evts)[number] | undefined; // the event the perception hypothesis cites, so the competitor one cites another
+  const own = brand === ACCOUNT_BRAND;
+  const ours = brandName(ACCOUNT_BRAND);
+  const up = dir > 0;
   const boostStep =
     concentration && concentration.indicator !== "RELIABLE"
       ? `Make the segment read solid: ${concentration.label} is ${concentration.indicator} (${concentration.size} respondents) — see the reliability fixer.`
       : null;
+  const cite = (e: Event) => {
+    cited.add(e.id);
+    return { evidence: `Timing lines up with ${SOURCE_WORDS[e.source]}: ${eventName(e)} (${waveLabel(e.wave)}).`, plain: linesUp(e) };
+  };
 
   const top = statement_drivers[0];
   if (top && top.test.significant && Math.sign(top.test.diff) === dir && top.lift > 0.05) {
-    const keyword = top.statement.toLowerCase().includes("value") ? /price|pric|value|premium|cost|cheap/i : new RegExp(top.statement.split(" ").pop()!, "i");
+    const belief = top.statement.replace(/^Is /, "").toLowerCase();
+    const isValue = belief.includes("value");
+    const keyword = isValue ? /price|pric|value|premium|cost|cheap/i : new RegExp(top.statement.split(" ").pop()!, "i");
     const matching = ai_signal.new_associations.filter((a) => keyword.test(a));
     const evidence = [
       `Belief that ${name} "${top.statement.toLowerCase()}" moved ${pts(top.test.diff)} among people aware of it (${pct(top.previous)} → ${pct(top.current)}, ${fmtP(top.test.pValue)}).`,
       `It's a driver, not a bystander: people who hold that belief are ${(top.lift * 100).toFixed(0)} pts more likely to be at ${label.toLowerCase()}.`,
     ];
     const plainPoints = [
-      `${dir < 0 ? "Down" : "Up"} ${points(top.test.diff)} (${whole(top.previous)} → ${whole(top.current)}) among people who know ${name}.`,
+      `${up ? "Up" : "Down"} ${points(top.test.diff)} (${whole(top.previous)} → ${whole(top.current)}) among people who know ${name}.`,
       `People who agree are ${points(top.lift)} more likely to ${VERB[metric]} ${name}, so this belief matters.`,
     ];
     let score = 2;
-    if (matching.length || ai_signal.sentiment_after < ai_signal.sentiment_before - 0.08) {
+    const aiMoved = up ? ai_signal.sentiment_after > ai_signal.sentiment_before + 0.08 : ai_signal.sentiment_after < ai_signal.sentiment_before - 0.08;
+    if (matching.length || aiMoved) {
       plainPoints.push(
         `AI assistants started describing ${name} as ${(matching.length ? matching : ai_signal.new_associations).slice(0, 2).map((a) => `"${a}"`).join(" and ")}${ai_signal.first_move ? ` from ${monthName(ai_signal.first_move)}` : ""}, before the survey moved.`,
       );
@@ -210,78 +240,123 @@ export async function diagnose(input: DiagnoseInput, opts: { narrate?: boolean }
         `AI assistants changed their description first${ai_signal.first_move ? ` (from ${ai_signal.first_move})` : ""}: new associations ${(matching.length ? matching : ai_signal.new_associations).slice(0, 3).map((a) => `"${a}"`).join(", ")}; sentiment ${ai_signal.sentiment_before.toFixed(2)} → ${ai_signal.sentiment_after.toFixed(2)}.`,
       );
     }
-    // Which event does the timing line up with? For a value belief, a competitor that gained at the
-    // same time cutting its prices or running offers (a price war); otherwise the brand's own price
-    // change or launch. A brand's own price cut would read as the cause of a value drop, so it isn't
-    // used for a value belief.
+    // Which event does the timing line up with? A value belief that fell: a competitor gaining at the same
+    // time with offers or price cuts (a price war). One that rose: the brand's own offers or price cuts.
+    // Any other belief: the brand's own launch, campaign or price change.
     const gainer = competitors.find((c) => c.test.significant && Math.sign(c.test.diff) === -dir);
-    const own = top.statement.toLowerCase().includes("value") && gainer
-      ? lastOfKinds(teamFirst.filter((e) => e.brand_id === gainer.brand_id), ["promotion", "pricing"])
-      : teamFirst.find((e) => e.brand_id === brand && (e.kind === "pricing" || e.kind === "product"));
-    if (own) usedEvent = own;
-    if (own) {
+    const ev = isValue
+      ? up ? pickEvent(evts, brand, ["promotion", "pricing"], cited) : gainer && pickEvent(evts, gainer.brand_id, ["promotion", "pricing"], cited)
+      : pickEvent(evts, brand, ["product", "campaign", "pricing"], cited);
+    if (ev) {
+      const c = cite(ev);
       score++;
-      evidence.push(`Timing lines up with a logged event: ${eventName(own)} (${waveLabel(own.wave)}).`);
-      plainPoints.push(`It lines up with: ${eventName(own)} (${monthName(waveLabel(own.wave))}).`);
+      evidence.push(c.evidence);
+      plainPoints.push(c.plain);
     }
     hypotheses.push({
       id: "perception",
-      title: `Weaker "${top.statement.toLowerCase()}" perception is pulling ${label.toLowerCase()} ${dir < 0 ? "down" : "up"}`,
+      title: `${up ? "Stronger" : "Weaker"} "${top.statement.toLowerCase()}" perception is pulling ${label.toLowerCase()} ${up ? "up" : "down"}`,
       confidence: score >= 4 ? "high" : score === 3 ? "medium" : "low",
       score, evidence,
       caveats: ["Survey data shows association, not proof — the statement and the metric could both be reacting to something else."],
-      confirm_with: [`Add a one-wave diagnostic question next survey, e.g. "Why wouldn't you consider ${name}?"`, ...(boostStep ? [boostStep] : [])],
+      confirm_with: own
+        ? [`Add a one-wave diagnostic question next survey, e.g. "Why wouldn't you consider ${name}?"`, ...(boostStep ? [boostStep] : [])]
+        : [`Track ${name} and ${ours} on "${top.statement}" next wave.`],
       plain: {
-        title: `${dir < 0 ? "Fewer" : "More"} people see ${name} as "${top.statement.replace(/^Is /, "").toLowerCase()}"`,
+        title: `${up ? "More" : "Fewer"} people see ${name} as "${belief}"`,
         points: plainPoints,
-        next_step: `Strengthen the "${top.statement.replace(/^Is /, "").toLowerCase()}" message, and ask "Why wouldn't you ${VERB[metric]} ${name}?" in the next survey to confirm the reason.`,
+        next_step: own
+          ? `Strengthen the "${belief}" message, and ask "Why wouldn't you ${VERB[metric]} ${name}?" in the next survey to confirm the reason.`
+          : up
+            ? `Compare ${ours} with ${name} on "${belief}" on the Statements page, and decide how ${ours} answers it.`
+            : `${name} is losing ground on "${belief}": see whether ${ours} can win those people with its own "${belief}" message.`,
       },
     });
   }
 
-  const winner = competitors[0];
-  if (winner && winner.test.significant && Math.sign(winner.test.diff) === -dir) {
-    const evidence = [`${winner.brand_name} ${label.toLowerCase()} moved ${pts(winner.test.diff)} over the same period (${fmtP(winner.test.pValue)}).`];
-    const plainPoints = [`${winner.brand_name}'s ${label.toLowerCase()} ${winner.test.diff > 0 ? "rose" : "fell"} ${points(winner.test.diff)} over the same months.`];
+  // A competitor moving the opposite way: who the brand is winning people from, or losing them to.
+  const rival = competitors[0];
+  if (rival && rival.test.significant && Math.sign(rival.test.diff) === -dir) {
+    const [winner, loser] = up ? [name, rival.brand_name] : [rival.brand_name, name];
+    const evidence = [`${rival.brand_name} ${label.toLowerCase()} moved ${pts(rival.test.diff)} over the same period (${fmtP(rival.test.pValue)}).`];
+    const plainPoints = [`${rival.brand_name}'s ${label.toLowerCase()} ${rival.test.diff > 0 ? "rose" : "fell"} ${points(rival.test.diff)} over the same months.`];
     let score = 2;
-    if (winner.segment_test && concentration && Math.sign(winner.segment_test.diff) === -dir) {
+    if (rival.segment_test && concentration && Math.sign(rival.segment_test.diff) === -dir) {
+      const where = `${up ? "gained" : "lost"} most`;
       plainPoints.push(
-        `Among ${plainGroup(concentration.filters)}, where ${name} lost most, ${winner.brand_name} ${winner.segment_test.diff > 0 ? "rose" : "fell"} ${points(winner.segment_test.diff)}${winner.segment_test.significant ? "" : " (an early signal)"}.`,
+        `Among ${plainGroup(concentration.filters)}, where ${name} ${where}, ${rival.brand_name} ${rival.segment_test.diff > 0 ? "rose" : "fell"} ${points(rival.segment_test.diff)}${rival.segment_test.significant ? "" : " (an early signal)"}.`,
       );
       score++;
-      evidence.push(`Among ${concentration.label} — where ${name} lost most — ${winner.brand_name} moved ${pts(winner.segment_test.diff)}${winner.segment_test.significant ? "" : " (directional)"}.`);
+      evidence.push(`Among ${concentration.label} — where ${name} ${where} — ${rival.brand_name} moved ${pts(rival.segment_test.diff)}${rival.segment_test.significant ? "" : " (directional)"}.`);
     }
-    // The winner's most telling move in the window: an offer, then a launch, then a campaign, then a price change.
-    const ev = lastOfKinds(teamFirst.filter((e) => e.brand_id === winner.brand_id && e !== usedEvent), ["promotion", "product", "campaign", "pricing"]);
+    // When the brand fell: the gaining competitor's most telling move (an offer, then a launch, a campaign,
+    // a price change). When it rose, its own moves are the perception and campaign causes instead.
+    const ev = up ? undefined : pickEvent(evts, rival.brand_id, ["promotion", "product", "campaign", "pricing"], cited);
     if (ev) {
+      const c = cite(ev);
       score++;
-      evidence.push(`${waveLabel(ev.wave)}: ${eventName(ev)}.`);
-      plainPoints.push(`It lines up with: ${eventName(ev)} (${monthName(waveLabel(ev.wave))}).`);
+      evidence.push(c.evidence);
+      plainPoints.push(c.plain);
     }
     hypotheses.push({
       id: "competitor",
-      title: `${winner.brand_name} is picking up the people ${name} is losing`,
+      title: `${winner} is picking up the people ${loser} is losing`,
       confidence: score >= 4 ? "high" : score === 3 ? "medium" : "low",
       score, evidence,
       caveats: ["Inferred from aggregate movement — the survey doesn't follow the same people over time."],
-      confirm_with: [`Check whether ${winner.brand_name} now leads on "${top?.statement ?? "key statements"}".`],
+      confirm_with: [`Check whether ${winner} now leads on "${top?.statement ?? "key statements"}".`],
       plain: {
-        title: `${winner.brand_name} is winning the people ${name} is losing`,
+        title: `${winner} is winning the people ${loser} is losing`,
         points: plainPoints,
-        next_step: `Compare ${name} with ${winner.brand_name} on the Statements page to see where ${winner.brand_name} now beats you.`,
+        next_step:
+          winner === ours ? `Find out what's winning these people from ${loser}, and keep doing it.`
+          : loser === ours ? `Compare ${ours} with ${winner} on the Statements page to see where ${winner} now beats you.`
+          : `Check whether ${winner} is also taking people from ${ours}: compare them on the Statements page.`,
       },
     });
   }
 
   if (metric !== "PROMPTED_AWARENESS" && aw.test.significant && Math.sign(aw.test.diff) === dir) {
     hypotheses.push({
-      id: "reach", title: "Reach changed: fewer (or more) people know the brand", confidence: "medium", score: 2,
+      id: "reach", title: `Reach changed: ${aw.test.diff < 0 ? "fewer" : "more"} people know ${name}`, confidence: "medium", score: 2,
       evidence: [`Awareness moved ${pts(aw.test.diff)} (${fmtP(aw.test.pValue)}).`], caveats: [],
       confirm_with: ["Compare media weight and share of voice for the period."],
       plain: {
         title: `${aw.test.diff < 0 ? "Fewer" : "More"} people have heard of ${name}`,
         points: [`Awareness ${aw.test.diff < 0 ? "fell" : "rose"} ${points(aw.test.diff)} over the same months.`],
-        next_step: "Check media spend and share of voice for those months.",
+        next_step: own ? "Check media spend and share of voice for those months." : `Check ${name}'s advertising in those months against ${ours}'s share of voice.`,
+      },
+    });
+  }
+
+  // A rise the brand's own campaign, offer or launch lines up with (once nothing above already cites one).
+  // This is where the team's own milestones and kept web finds matter most: e.g. a giveaway they found.
+  const ownCited = [...cited].some((id) => evts.find((e) => e.id === id)?.brand_id === brand);
+  const campaign = up && !ownCited ? pickEvent(evts.filter((e) => e.wave >= previous.end), brand, ["campaign", "promotion", "product"], cited) : undefined;
+  if (campaign && head.test.significant) {
+    const c = cite(campaign);
+    const what = KIND_WORD[campaign.kind] ?? "campaign";
+    const evidence = [c.evidence];
+    const plainPoints = [c.plain];
+    let score = 2;
+    if (concentration?.test.significant) {
+      score++;
+      evidence.push(`The rise is concentrated among ${concentration.label} (${pts(concentration.test.diff)}).`);
+      plainPoints.push(`The rise is biggest among ${plainGroup(concentration.filters)}: check that's who the ${what} was aimed at.`);
+    }
+    hypotheses.push({
+      id: "campaign",
+      title: `${name}'s own ${what} lines up with the rise`,
+      confidence: score >= 3 ? "medium" : "low",
+      score, evidence,
+      caveats: ["Timing alone doesn't prove the campaign caused it."],
+      confirm_with: [own ? "Compare with the campaign's own results (test drives, enquiries, sales) for those months." : `Look at what ${name}'s ${what} offered and who it targeted.`],
+      plain: {
+        title: `${name}'s ${what} lines up with the rise`,
+        points: plainPoints,
+        next_step: own
+          ? `Check the ${what}'s own results (test drives, enquiries) for those months, and plan the next one.`
+          : `${name}'s ${what} is working: decide whether ${ours} needs a response for these buyers.`,
       },
     });
   }
@@ -298,19 +373,35 @@ export async function diagnose(input: DiagnoseInput, opts: { narrate?: boolean }
         next_step: "Check again after the next survey, or look at a wider group or a longer period.",
       },
     });
+  } else if (!hypotheses.length) {
+    // A real move nothing explains yet: say so, and point at where the missing cause could come from.
+    hypotheses.push({
+      id: "unexplained", title: "A real change with no matching cause in the data yet", confidence: "low", score: 1,
+      evidence: [`No perception, competitor or awareness move lines up, and no ${name} campaign is on the timeline for ${months({ start: previous.start, end: current.end })}.`],
+      caveats: ["Something not on the timeline (a campaign, an offer, news) may explain it."],
+      confirm_with: [`Use Find campaigns on the Timeline to look for ${name}'s campaigns in those months.`],
+      plain: {
+        title: "Nothing on the timeline explains it yet",
+        points: [`${name}'s perceptions, competitors and awareness didn't move with it, and no ${name} campaign is on the timeline for those months.`],
+        next_step: `Use Find campaigns on the Timeline to look for ${name}'s campaigns in those months, or add a milestone if you know what happened.`,
+      },
+    });
   }
 
   // Decoys: events in the window that don't fit the pattern are named and ruled out. Only events from
-  // brands whose own metric didn't move (a campaign that moved nothing can't explain this), at most four:
-  // with a full market calendar, listing every event in six months would bury the answer.
+  // brands whose own metric didn't move (a campaign that moved nothing can't explain this), and none a
+  // cause cites, at most four: with a full market calendar, listing every event would bury the answer.
   const moved = new Set(competitors.filter((c) => c.test.significant).map((c) => c.brand_id));
+  const plausibleOwn = (e: Event) => (up ? ["campaign", "promotion", "product", "pricing"] : ["pricing", "product"]).includes(e.kind);
   const ruled_out = evts
-    .filter((e) => (e.brand_id === brand ? !(e.kind === "pricing" || e.kind === "product") : !moved.has(e.brand_id as BrandId)))
+    .filter((e) => !cited.has(e.id) && (e.brand_id === brand ? !plausibleOwn(e) : !moved.has(e.brand_id as BrandId)))
     .slice(-4)
     .map((e) => `${eventName(e)} (${monthName(waveLabel(e.wave))}): the timing and the people affected don't match.`);
   if (metric === "USAGE") ruled_out.push("Seasonality: car buying peaks with end-of-year deals (Dec–Jan) and the March financial year-end, so compare the same season year on year before crediting a campaign.");
 
-  hypotheses.sort((a, b) => b.score - a.score);
+  // Most evidence first; on a tie, the brand's own story (its perception, its campaign) before rivals and reach.
+  const ORDER = ["noise", "perception", "campaign", "competitor", "reach", "unexplained"];
+  hypotheses.sort((a, b) => b.score - a.score || ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
 
   const report: Diagnosis = {
     question: `Why did ${name}'s ${label.toLowerCase()} change?`,
@@ -332,7 +423,7 @@ export async function diagnose(input: DiagnoseInput, opts: { narrate?: boolean }
           ? null
           : aw.test.significant
             ? `Awareness moved too, so part of it is how many people know ${name}.`
-            : `Just as many people know ${name}, but fewer of them ${VERB[metric]} it.`,
+            : `Just as many people know ${name}, but ${head.test.diff > 0 ? "more" : "fewer"} of them ${VERB[metric]} it.`,
       group: concentration && head.test.significant
         ? `${plainGroup(concentration.filters)}: ${whole(concentration.previous)} → ${whole(concentration.current)}${concentration.indicator === "DIRECTIONAL" ? " (an early signal)" : ""}`
         : null,
@@ -363,53 +454,31 @@ const months = (w: { start: number; end: number }) => {
 /** Lower-cases the first letter to continue a sentence, but never a brand name ("BYD …"). */
 const continueWith = (t: string) => (BRANDS.some((b) => t.startsWith(b.name)) ? t : t.charAt(0).toLowerCase() + t.slice(1));
 
-/** "Age:18 to 24 years", "Age:25 to 34 years", "Region:Auckland" → "18–34-year-olds in Auckland". */
-export function plainGroup(filters: string[]): string {
-  const by = (d: string) => filters.filter((f) => f.startsWith(`${d}:`)).map((f) => f.slice(d.length + 1));
-  const ages = by("Age").flatMap((a) => a.match(/\d+/g)?.map(Number) ?? []);
-  const plus = by("Age").some((a) => a.includes("+"));
-  const gender = by("Gender").map((g) => (g === "Female" ? "women" : g === "Male" ? "men" : g));
-  const who = ages.length
-    ? `${Math.min(...ages)}${plus ? "+" : `–${Math.max(...ages)}`}-year-old${gender.length === 1 ? ` ${gender[0]}` : "s"}`
-    : gender.length === 1 ? gender[0] : "people";
-  const where = by("Region");
-  const income = incomeRange(by("Household income"));
-  return [who, where.length ? `in ${where.join(" or ")}` : "", income ? `earning ${income}` : ""].filter(Boolean).join(" ");
-}
-
-/**
- * Adjacent income bands read as one range: "$50,000 - $99,999" + "$100,000 - $149,999" → "$50,000–$149,999";
- * a range from the lowest band reads "under $150,000", one up to the top band "$100,000 or more".
- */
-export function incomeRange(bands: string[]): string {
-  const order = DIMENSIONS["Household income"] as readonly string[];
-  const idx = bands.map((b) => order.indexOf(b)).filter((i) => i >= 0).sort((x, y) => x - y);
-  if (!idx.length) return "";
-  const contiguous = idx.every((v, i) => i === 0 || v === idx[i - 1] + 1);
-  if (!contiguous || idx.length === 1) return idx.map((i) => order[i]).join(" or ");
-  const amounts = (s: string) => s.match(/\$[\d,]+/g) ?? [];
-  const lo = order[idx[0]];
-  const hi = order[idx[idx.length - 1]];
-  const top = amounts(hi).at(-1) ?? "";
-  if (/and above/i.test(hi)) return `${amounts(lo)[0]} or more`;
-  if (/less than/i.test(lo)) return `under $${(Number(top.replace(/[$,]/g, "")) + 1).toLocaleString("en-NZ")}`;
-  return `${amounts(lo)[0]}–${top}`;
-}
-
 /** An event in a sentence: its label, led by the brand when the label doesn't name it (real campaign labels often don't). */
 const eventName = (e: { label: string; brand_id: string }) => {
   const label = e.label.replace(/\s*\(fictional\)\s*$/i, "");
   const name = brandName(e.brand_id);
   return label.toLowerCase().includes(name.toLowerCase()) ? label : `${name} – ${label}`;
 };
-/** The latest event of the first kind in `kinds` that has one (events arrive in date order). */
-function lastOfKinds<E extends { kind: string }>(evts: E[], kinds: string[]): E | undefined {
-  for (const k of kinds) {
-    const hit = evts.filter((e) => e.kind === k).at(-1);
-    if (hit) return hit;
-  }
-  return undefined;
+type Event = ReturnType<typeof events>[number];
+/** Ranks the team's own entries first: a milestone they added, then a web find they kept, then the logged calendar. */
+const SOURCE_RANK: Record<EventSource, number> = { manual: 0, web: 1, logged: 2 };
+/** How a cause names where its event came from, so the team sees their own milestones being used. */
+const SOURCE_WORDS: Record<EventSource, string> = { manual: "your team's milestone", web: "a campaign your team found and kept", logged: "a logged event" };
+const KIND_WORD: Record<string, string> = { campaign: "campaign", promotion: "offer", product: "launch", pricing: "price change", seasonality: "season" };
+/**
+ * The event that best explains a move for `brand`: the team's own entries first, then the kind that
+ * best fits (`kinds` in order of preference), then the latest. Skips events another cause already cites.
+ */
+export function pickEvent<E extends { id: number; brand_id: string; kind: string; source: EventSource; wave: number }>(
+  evts: E[], brand: string, kinds: string[], skip: Set<number>,
+): E | undefined {
+  return evts
+    .filter((e) => e.brand_id === brand && kinds.includes(e.kind) && !skip.has(e.id))
+    .sort((a, b) => SOURCE_RANK[a.source] - SOURCE_RANK[b.source] || kinds.indexOf(a.kind) - kinds.indexOf(b.kind) || b.wave - a.wave)[0];
 }
+const linesUp = (e: Event) =>
+  `It lines up with${e.source === "logged" ? "" : ` ${SOURCE_WORDS[e.source]}`}: ${eventName(e)} (${monthName(waveLabel(e.wave))}).`;
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 /** "Aug 26" (a wave label) → "August 2026". */
 export function monthName(label: string): string {

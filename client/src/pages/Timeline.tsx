@@ -6,7 +6,7 @@
 // Campaigns show like Tracksuit's milestones: a dashed line through the chart with a marker on top,
 // solid for logged, kept or hand-added ones, hollow for web finds waiting for review.
 import { useEffect, useMemo, useState } from "react";
-import { BRANDS, CATEGORY_VIEW, METRICS, METRIC_LABEL, WAVES, waveLabel, type Metric } from "../../../lib/domain.ts";
+import { BRANDS, CATEGORY_VIEW, METRICS, METRIC_LABEL, WAVES, waveLabel, type BrandId, type Metric } from "../../../lib/domain.ts";
 import { api, labs, pct, type FunnelItem } from "../api.ts";
 import { AddMilestone } from "../components/AddMilestone.tsx";
 import { FindCampaigns, MarkCard, type ActiveMark, type Mark } from "../components/CampaignFinder.tsx";
@@ -14,7 +14,7 @@ import { FilterBar } from "../components/FilterBar.tsx";
 import { MenuItem, MenuLabel, TitleDropdown } from "../components/Menu.tsx";
 import { ReliabilityMeter } from "../components/ReliabilityMeter.tsx";
 import { twoProportionTest } from "../../../lib/stats.ts";
-import { toFilterStrings, useHashParam, useView, whyQuestionBetween } from "../state.ts";
+import { toFilterStrings, useHashParam, useView, whyAsk } from "../state.ts";
 import { askAi, useAsync } from "../useAsync.ts";
 
 const W = 820;
@@ -320,8 +320,12 @@ export function Timeline() {
     }
     return m;
   }, [series.data, fromWave, state.endWave, state.smoothing]);
-  const explain = (i: FunnelItem, c: Change) =>
-    askAi(whyQuestionBetween(i.brand_name, METRIC_LABEL[metric], c.diff, waveLabel(fromWave), waveLabel(state.endWave)));
+  const explain = (i: FunnelItem, c: Change) => {
+    const { question, call } = whyAsk({
+      brand_id: i.brand_id as BrandId, metric, diff: c.diff, fromWave, endWave: state.endWave, smoothing: state.smoothing, filters: toFilterStrings(state.filters),
+    });
+    askAi(question, call);
+  };
   const [hoverBrand, setHoverBrand] = useState<string | null>(null);
   const focus = hoverBrand && picked.includes(hoverBrand) ? hoverBrand : picked.find((id) => (series.data ?? []).some((p) => p.brand_id === id));
   const bandShown = !!focus && (series.data ?? []).some((p) => p.brand_id === focus && isWeak(p));

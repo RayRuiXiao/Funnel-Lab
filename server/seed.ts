@@ -153,7 +153,7 @@ function considerShift(b: BrandId, r: Resp, beliefs: Set<Statement>): number {
   }
   if (b === "tesla") s -= ramp(r.wave, 9, [0.2, 0.3, 0.4]) * warExposure(r);
   if (b === "byd") s += ramp(r.wave, 9, [0.35, 0.6, 0.7]) * warExposure(r) * 0.6;
-  s += 0.45 * preludeGiveaway(b, r); // a chance to win a Prelude puts Honda on young buyers' lists
+  s += 0.2 * preludeGiveaway(b, r); // a chance to win a Prelude puts Honda on a few more young buyers' lists
   return s;
 }
 
@@ -267,7 +267,7 @@ function main() {
         const usage = consider && u.usage < sigmoid(logit(USE_GIVEN_CONSIDER[b]) + seasonal(r.wave)) ? 1 : 0;
         // Nested funnel: everyone who uses investigated first; some considerers investigate and stop there.
         // The giveaway's entry route is a test drive, so it lifts investigation most.
-        const investigateP = sigmoid(logit(INVESTIGATE_NONUSER[b]) + 1.6 * preludeGiveaway(b, r));
+        const investigateP = sigmoid(logit(INVESTIGATE_NONUSER[b]) + 2.6 * preludeGiveaway(b, r));
         const investigate = usage ? 1 : consider && u.investigate < investigateP ? 1 : 0;
         answers.set(b, { aware, consider, investigate, usage });
       }

@@ -3,11 +3,11 @@
 // right (penetration ring, what it means, the screener question, a link to the profile).
 import { ChevronRight, Info } from "lucide-react";
 import { useState } from "react";
-import { BRANDS, CATEGORY_QUESTION, CATEGORY_VIEW, METRICS, METRIC_ABOUT, METRIC_LABEL, brandName, type Metric } from "../../../lib/domain.ts";
+import { BRANDS, CATEGORY_QUESTION, CATEGORY_VIEW, METRICS, METRIC_ABOUT, METRIC_LABEL, brandName, type BrandId, type Metric } from "../../../lib/domain.ts";
 import { api, pct, type FunnelItem } from "../api.ts";
 import { IndicatorBadge } from "../components/IndicatorBadge.tsx";
 import { HoverCard, LikelyCard, RangeEnd, barPos, isWeak } from "../components/Likely.tsx";
-import { periodOf, toFilterStrings, useView, whyQuestion } from "../state.ts";
+import { periodOf, toFilterStrings, useView, whyAsk } from "../state.ts";
 import { askAi, useAsync } from "../useAsync.ts";
 
 const BAR_ORIGIN = "3rem"; // room for the % label inside the bar; 0% starts here (see barPos)
@@ -43,6 +43,7 @@ function Stage({ metric, rows, accountId, hidden, onToggle, months }: {
   metric: Metric; rows: FunnelItem[]; accountId: string; hidden: string[]; onToggle: (id: string) => void; months: number;
 }) {
   const [open, setOpen] = useState(false);
+  const { state } = useView();
   const mine = rows.find((r) => r.brand_id === accountId);
   const rivals = rows.filter((r) => r.brand_id !== accountId);
   const avg = rivals.length ? rivals.reduce((s, r) => s + r.value.percent, 0) / rivals.length : null;
@@ -84,7 +85,14 @@ function Stage({ metric, rows, accountId, hidden, onToggle, months }: {
         {ch?.is_significant && (
           <button
             type="button"
-            onClick={() => askAi(whyQuestion(brandName(accountId), METRIC_LABEL[metric], ch.diff, months))}
+            onClick={() => {
+              // The change shown is against the period just before (same length), so compare the month before it.
+              const { question, call } = whyAsk({
+                brand_id: accountId as BrandId, metric, diff: ch.diff, fromWave: state.endWave - months, endWave: state.endWave,
+                smoothing: months, filters: toFilterStrings(state.filters),
+              });
+              askAi(question, call);
+            }}
             className={`group flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold hover:bg-white ${ch.diff > 0 ? "text-mint-600" : "text-red-ok"}`}
             title="A statistically significant change. Ask AI why."
           >

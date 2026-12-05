@@ -165,6 +165,55 @@ export type FilterString = `${string}:${string}`;
 /** Parsed filters: values OR within a dimension, dimensions AND together. */
 export type Filters = Partial<Record<Dimension, string[]>>;
 
+/** "February 2026". */
+export const monthYear = (i: number) => new Date(WAVES[i] + "T00:00:00").toLocaleString("en-NZ", { month: "long", year: "numeric" });
+/** "February and November 2026", or "December 2025 and November 2026" across a year end. */
+export function monthSpan(from: number, to: number): string {
+  const [a, b] = [monthYear(from), monthYear(to)];
+  return a.slice(-4) === b.slice(-4) ? `${a.slice(0, -5)} and ${b}` : `${a} and ${b}`;
+}
+
+/** "Age:18 to 24 years", "Age:25 to 34 years", "Region:Auckland" → "18–34-year-olds in Auckland". */
+export function plainGroup(filters: string[]): string {
+  const by = (d: string) => filters.filter((f) => f.startsWith(`${d}:`)).map((f) => f.slice(d.length + 1));
+  const ages = by("Age").flatMap((a) => a.match(/\d+/g)?.map(Number) ?? []);
+  const plus = by("Age").some((a) => a.includes("+"));
+  const gender = by("Gender").map((g) => (g === "Female" ? "women" : g === "Male" ? "men" : g));
+  const who = ages.length
+    ? `${Math.min(...ages)}${plus ? "+" : `–${Math.max(...ages)}`}-year-old${gender.length === 1 ? ` ${gender[0]}` : "s"}`
+    : gender.length === 1 ? gender[0] : "people";
+  const where = by("Region");
+  const income = incomeRange(by("Household income"));
+  return [who, where.length ? `in ${where.join(" or ")}` : "", income ? `earning ${income}` : ""].filter(Boolean).join(" ");
+}
+
+/**
+ * Adjacent income bands read as one range: "$50,000 - $99,999" + "$100,000 - $149,999" → "$50,000–$149,999";
+ * a range from the lowest band reads "under $150,000", one up to the top band "$100,000 or more".
+ */
+export function incomeRange(bands: string[]): string {
+  const order = DIMENSIONS["Household income"] as readonly string[];
+  const idx = bands.map((b) => order.indexOf(b)).filter((i) => i >= 0).sort((x, y) => x - y);
+  if (!idx.length) return "";
+  const contiguous = idx.every((v, i) => i === 0 || v === idx[i - 1] + 1);
+  if (!contiguous || idx.length === 1) return idx.map((i) => order[i]).join(" or ");
+  const amounts = (s: string) => s.match(/\$[\d,]+/g) ?? [];
+  const lo = order[idx[0]];
+  const hi = order[idx[idx.length - 1]];
+  const top = amounts(hi).at(-1) ?? "";
+  if (/and above/i.test(hi)) return `${amounts(lo)[0]} or more`;
+  if (/less than/i.test(lo)) return `under $${(Number(top.replace(/[$,]/g, "")) + 1).toLocaleString("en-NZ")}`;
+  return `${amounts(lo)[0]}–${top}`;
+}
+
+/**
+ * An automatic prompt (a "Why?" button, a suggested question) carries the exact tool call it needs, made
+ * with the settings on screen. The server runs that call itself, so the answer is about exactly what the
+ * user clicked, and the model only writes it up. Typed questions leave the model to choose its tools.
+ */
+export const PREFILL_TOOLS = ["diagnose_change", "check_reliability", "get_statements", "get_ai_perception"] as const;
+export interface AskCall { name: (typeof PREFILL_TOOLS)[number]; input: Record<string, unknown> }
+
 export const SMOOTHING_DEFAULT = "3mo";
 
 export type Indicator = "RELIABLE" | "DIRECTIONAL" | "INSUFFICIENT";
