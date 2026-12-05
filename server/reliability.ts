@@ -96,8 +96,8 @@ export function reliabilityReport(q: ReliabilityQuery) {
     for (const sm of [6, 12].filter((m) => m > smoothing && m <= end + 1)) {
       const r = tryCut(q.filters, sm);
       candidates.push({
-        kind: "extend_period", title: `Extend to a ${sm === 12 ? "12-month" : `${sm}-month`} rolling period`,
-        detail: `Pools more waves, at the cost of reacting more slowly to change.`,
+        kind: "extend_period", title: `Use a ${sm}-month rolling period`,
+        detail: "More people, but slower to show change.",
         cost: "free", result: r, apply: { smoothing: sm }, disruption: sm === 6 ? 1 : 2,
       });
     }
@@ -111,16 +111,16 @@ export function reliabilityReport(q: ReliabilityQuery) {
         for (const n of neighbours) {
           const f = { ...q.filters, [d]: [...vals, n] };
           candidates.push({
-            kind: "widen_filter", title: `Add ${n} to your ${d.toLowerCase()} filter`,
-            detail: `Keeps the cut close to what you asked for, with more people in it.`,
+            kind: "widen_filter", title: d === "Household income" ? "Add the next income band" : `Add ${n}`,
+            detail: "Stays close to your group, with more people.",
             cost: "free", result: tryCut(f, smoothing), apply: { filters: toFilterStrings(f) }, disruption: 1.5,
           });
         }
       }
       const { [d]: _drop, ...rest } = q.filters;
       candidates.push({
-        kind: "remove_filter", title: `Remove the ${d.toLowerCase()} filter`,
-        detail: `Broadens the group to all ${d === "Gender" ? "genders" : d === "Region" ? "regions" : d === "Age" ? "ages" : "incomes"}.`,
+        kind: "remove_filter", title: `Remove the ${d === "Household income" ? "income" : d.toLowerCase()} filter`,
+        detail: `Includes all ${d === "Gender" ? "genders" : d === "Region" ? "regions" : d === "Age" ? "ages" : "incomes"}.`,
         cost: "free", result: tryCut(rest, smoothing), apply: { filters: toFilterStrings(rest) }, disruption: 3,
       });
     }
@@ -139,7 +139,7 @@ export function reliabilityReport(q: ReliabilityQuery) {
     fixes.push({
       kind: "boost",
       title: "Boost this group",
-      detail: `About ${est.extra_completes_per_month[0]}–${est.extra_completes_per_month[1]} extra people a month for ${est.months_until_readable} months to make this read Solid.`,
+      detail: `${est.extra_completes_per_month[0]}–${est.extra_completes_per_month[1]} extra people a month for ${est.months_until_readable} months.`,
       cost: "paid", result: { indicator: "RELIABLE", size: RELIABLE_MIN_N }, boost: est,
     });
   }

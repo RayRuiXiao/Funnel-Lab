@@ -27,7 +27,7 @@ export function FilterBar({ showBrands = true, showDemographics = true, right, e
   const months = (m: number) => (m === 12 ? "12 months" : m === 1 ? "1 month" : `${m} months`);
 
   return (
-    <div className="flex flex-wrap items-center gap-3">
+    <div className="flex flex-wrap items-center gap-3 sm:flex-nowrap">
       <Dropdown label="Rolling period" value={`${waveLabel(Math.max(0, state.endWave - state.smoothing + 1))} — ${waveLabel(state.endWave)}`} width="w-60">
         <MenuLabel>Rolling average</MenuLabel>
         {SMOOTHING.map((m) => (
@@ -47,7 +47,7 @@ export function FilterBar({ showBrands = true, showDemographics = true, right, e
       </Dropdown>
 
       {showDemographics && (
-        <Dropdown label="Demographics" value={demoLabel} width="w-72">
+        <Dropdown label="Demographics" value={demoLabel} width="w-72" shrink>
           <MenuNote>Stack groups freely (e.g. Female + 18 to 24 + Auckland). The reliability meter says when a group gets too small, and how to fix it.</MenuNote>
           <div className="max-h-80 overflow-auto">
             {DIMENSION_NAMES.map((d) => (
@@ -92,7 +92,7 @@ export function FilterBar({ showBrands = true, showDemographics = true, right, e
           })}
         </Dropdown>
       )}
-      {right && <div className="ml-auto">{right}</div>}
+      {right && <div className="ml-auto shrink-0">{right}</div>}
     </div>
   );
 }

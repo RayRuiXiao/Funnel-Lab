@@ -33,16 +33,17 @@ export const Panel = ({ children, width, align = "left" }: { children: ReactNode
 );
 
 /** The filter-row dropdown: small label above the value, chevron on the right. */
-export function Dropdown({ label, value, children, width = "w-64", align }: { label: string; value: string; children: Children; width?: string; align?: "left" | "right" }) {
+/** `shrink`: may narrow (value truncates) so a filter row fits on one line; others keep their full width. */
+export function Dropdown({ label, value, children, width = "w-64", align, shrink }: { label: string; value: string; children: Children; width?: string; align?: "left" | "right"; shrink?: boolean }) {
   const { open, setOpen, ref } = usePopover();
   return (
-    <div className="relative" ref={ref}>
+    <div className={`relative ${shrink ? "min-w-32 shrink" : "shrink-0"}`} ref={ref}>
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-haspopup="menu"
-        className={`flex h-12 min-w-44 max-w-72 items-center justify-between gap-3 rounded-xl border bg-white px-3.5 text-left transition ${open ? "border-lavender-500" : "border-[#e4dfec] hover:border-lavender-300"}`}
+        className={`flex h-12 w-full max-w-72 items-center ${shrink ? "min-w-0" : "min-w-40"} justify-between gap-3 rounded-xl border bg-white px-3.5 text-left transition ${open ? "border-lavender-500" : "border-[#e4dfec] hover:border-lavender-300"}`}
       >
         <span className="min-w-0">
           <span className="block text-[10px] leading-tight text-ink-soft">{label}</span>

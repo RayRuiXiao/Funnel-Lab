@@ -8,6 +8,7 @@ import { METRIC_LABEL, brandName, CATEGORY_VIEW, type Dimension, type Indicator 
 import { labs, pct, type BoostLead, type Fix, type ReliabilityReport } from "../api.ts";
 import { periodOf, toFilterStrings, useView } from "../state.ts";
 import { useAsync } from "../useAsync.ts";
+import { RangeEnd } from "./Likely.tsx";
 
 const TONE = {
   green: { dot: "bg-emerald-500", chip: "border-emerald-200 bg-emerald-50 text-emerald-800", bar: "bg-emerald-400" },
@@ -17,22 +18,28 @@ const TONE = {
 const toneOf = (i: Indicator) => (i === "RELIABLE" ? "green" : i === "DIRECTIONAL" ? "amber" : "red");
 const ICON = { extend_period: CalendarRange, widen_filter: Users, remove_filter: Filter, boost: Rocket };
 
-/** Visual of the plausible range on a 0–100% track. */
-function RangeBar({ value, range, tone }: { value: number; range: [number, number]; tone: keyof typeof TONE }) {
+/** The value as a bar with its likely range, drawn like the charts' ranges. */
+function RangeBar({ value, range }: { value: number; range: [number, number] }) {
   return (
-    <div className="relative mt-2 h-3 rounded-full bg-lavender-50" aria-hidden>
-      <div className={`absolute h-3 rounded-full opacity-40 ${TONE[tone].bar}`} style={{ left: `${range[0] * 100}%`, width: `${(range[1] - range[0]) * 100}%` }} />
-      <div className="absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-ink" style={{ left: `${value * 100}%` }} />
+    <div className="relative mt-2 h-5 rounded-full bg-white">
+      <div className="h-5 rounded-full bg-lavender-500" style={{ width: `max(1.25rem, ${value * 100}%)` }} />
+      <RangeEnd value={value} ci={range} color="var(--color-lavender-500)" minWidth="1.25rem" />
     </div>
   );
 }
 
-/** "Household income:$100,000 - $149,999" → "Income $100k–$149k", so it never reads as a price. Other filters show their value. */
-function groupChip(filter: string) {
-  const [dim, value] = filter.split(":");
-  if (dim !== "Household income") return value;
-  const short = value.replace(/\$(\d{1,3}),\d{3}/g, "$$$1k").replace(" - ", "–").replace("Less than", "Under");
-  return `Income ${short}`;
+/** One chip per filter. Household income shows as "Income band" (no money amounts); hover shows the band. */
+function GroupChips({ filters, className = "" }: { filters: string[]; className?: string }) {
+  if (!filters.length) return <span className={`text-sm ${className}`}>All category buyers</span>;
+  return (
+    <span className={`flex flex-wrap gap-1.5 ${className}`}>
+      {filters.map((f) => {
+        const [dim, value] = f.split(":");
+        const income = dim === "Household income";
+        return <span key={f} title={income ? value : undefined} className="rounded-full bg-lavender-100 px-2.5 py-0.5 text-xs">{income ? "Income band" : value}</span>;
+      })}
+    </span>
+  );
 }
 
 function BoostDialog({ report, onClose }: { report: ReliabilityReport; onClose: () => void }) {
@@ -63,9 +70,7 @@ function BoostDialog({ report, onClose }: { report: ReliabilityReport; onClose: 
           <h3 id="boost-title" className="text-xl">Request a boost</h3>
           <button type="button" onClick={onClose} aria-label="Close" className="rounded-md p-1 hover:bg-lavender-50"><X className="size-4" /></button>
         </div>
-        <div className="mb-4 flex flex-wrap gap-1.5">
-          {report.filters.map((f) => <span key={f} className="rounded-full bg-lavender-100 px-2.5 py-0.5 text-xs">{groupChip(f)}</span>)}
-        </div>
+        <GroupChips filters={report.filters} className="mb-4" />
         {lead ? (
           <div className="space-y-3 text-sm">
             <p className="flex items-center gap-2 font-semibold text-emerald-700"><CheckCircle2 className="size-5" /> Request #{lead.id} sent</p>
@@ -111,7 +116,7 @@ export function ReliabilityMeter() {
   }, [boosting]);
 
   const r = report.data;
-  if (!r) return <div className="h-11 w-44 animate-pulse rounded-lg bg-lavender-50" />;
+  if (!r) return <div className="h-12 w-44 animate-pulse rounded-xl bg-lavender-50" />;
   const tone = r.status.tone;
 
   const apply = (fix: Fix) => {
@@ -134,35 +139,34 @@ export function ReliabilityMeter() {
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 text-left shadow-sm ${TONE[tone].chip}`}
+        className={`flex h-12 items-center gap-2 whitespace-nowrap rounded-xl border px-3.5 text-left ${TONE[tone].chip}`}
         aria-expanded={open}
         aria-label={`Reliability: ${r.status.label}. Show details`}
       >
         <span className={`size-2.5 rounded-full ${TONE[tone].dot}`} />
         <span>
-          <span className="block text-[10px] opacity-80">Reliability · {r.sample.size.toLocaleString()} people</span>
+          <span className="hidden text-[10px] opacity-80 lg:block">Reliability · {r.sample.size.toLocaleString()} people</span>
           <span className="block text-sm font-semibold">{r.status.label}</span>
         </span>
         <ChevronRight className={`size-4 transition-transform ${open ? "rotate-90" : ""}`} aria-hidden />
       </button>
 
       {open && (
-        <div className="absolute right-0 z-30 mt-1 w-[22rem] rounded-2xl border border-lavender-100 bg-white p-4 shadow-xl">
-          <p className="text-[10px] font-semibold tracking-widest text-ink-soft">CAN I ACT ON THIS CUT?</p>
-          <p className="mt-1 font-semibold">{r.group}</p>
-          <p className="text-xs text-ink-soft">{r.period} · {r.sample.size.toLocaleString()} people · {r.status.meaning}</p>
+        <div className="absolute right-0 z-30 mt-1 w-[22rem] max-w-[calc(100vw-2rem)] rounded-2xl border border-[#e4dfec] bg-[#fbf9f5] p-4 shadow-[0_8px_24px_rgba(59,47,92,0.12)]">
+          <GroupChips filters={r.filters} />
+          <p className="mt-1.5 text-xs text-ink-soft">{r.sample.size.toLocaleString()} people · {r.period}</p>
 
           <div className="mt-3 rounded-xl bg-lavender-50/60 p-3">
-            <p className="text-xs">
-              {brandName(CATEGORY_VIEW.account_brand_id)} {METRIC_LABEL[r.metric].toLowerCase()}: <b>{pct(r.value)}</b>, realistically <b>{pct(r.range[0])}–{pct(r.range[1])}</b>
+            <p className="text-sm">
+              {METRIC_LABEL[r.metric]} <b>{pct(r.value)}</b> <span className="text-ink-soft">· likely {pct(r.range[0])}–{pct(r.range[1])}</span>
             </p>
-            <RangeBar value={r.value} range={r.range} tone={tone} />
-            <p className="mt-2 text-[11px] text-ink-soft">Moves smaller than ~{Math.max(1, Math.round(r.smallest_detectable_change * 100))} pts can't be told apart from noise.</p>
+            <RangeBar value={r.value} range={r.range} />
+            <p className="mt-2 text-[11px] text-ink-soft">Changes under {Math.max(1, Math.round(r.smallest_detectable_change * 100))} pts could be noise.</p>
           </div>
 
           {r.fixes.length > 0 && (
             <>
-              <p className="mt-4 mb-1.5 text-xs font-semibold">Ways to make this solid</p>
+              <p className="mt-4 mb-1.5 text-xs font-semibold">Make it solid</p>
               <ul className="space-y-1.5">
                 {r.fixes.map((f) => {
                   const Icon = ICON[f.kind];
@@ -179,7 +183,7 @@ export function ReliabilityMeter() {
                           <span className={`flex items-center gap-1 rounded-full border px-1.5 text-[10px] font-semibold ${TONE[t].chip}`}>
                             <span className={`size-1.5 rounded-full ${TONE[t].dot}`} />{f.result?.indicator === "RELIABLE" ? "Solid" : "Directional"}
                           </span>
-                          <span className="text-[10px] text-ink-soft">{f.cost === "free" ? "Free · instant" : `Paid · ${f.boost?.months_until_readable} mo`}</span>
+                          <span className="text-[10px] text-ink-soft">{f.cost === "free" ? "Free" : `Paid · ${f.boost?.months_until_readable} mo`}</span>
                         </span>
                       </button>
                     </li>
@@ -188,7 +192,7 @@ export function ReliabilityMeter() {
               </ul>
             </>
           )}
-          <p className="mt-3 text-[10px] text-ink-soft">Bands follow Tracksuit's API: Solid = 200+ people, Directional = 100–199, Too thin = under 100. Ranges are 95% intervals that account for weighting.</p>
+          <p className="mt-3 text-[10px] text-ink-soft">Solid: 200+ people · Directional: 100–199 · Too thin: under 100</p>
         </div>
       )}
       {boosting && <BoostDialog report={r} onClose={() => { setBoosting(false); setOpen(false); }} />}
