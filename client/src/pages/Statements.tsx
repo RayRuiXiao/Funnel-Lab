@@ -2,11 +2,12 @@
 // asked ("Those who are aware of the brand believe it…", expandable), each statement is a dot
 // strip, and clicking brands in the legend turns their dots into labelled pills. Like Tracksuit, pills
 // that would overlap are packed side by side (a small dot stays at each true value), and hovering any
-// dot or pill brings it to the front with its number.
+// dot or pill brings it to the front with its number. A "Competitor average" series (the mean of the
+// shown competitors on each statement) sits next to the brand by default, as in Tracksuit.
 import { ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { BRANDS, CATEGORY_VIEW, STATEMENTS, waveLabel } from "../../../lib/domain.ts";
-import { api2, pct } from "../api.ts";
+import { api2, pct, type StatementItem } from "../api.ts";
 import { FilterBar } from "../components/FilterBar.tsx";
 import { HoverCard, LikelyCard, isWeak } from "../components/Likely.tsx";
 import { Dropdown, MenuItem } from "../components/Menu.tsx";
@@ -15,6 +16,30 @@ import { periodOf, toFilterStrings, useHashParam, useView } from "../state.ts";
 import { useAsync } from "../useAsync.ts";
 
 const PILL_W = 40; // px, a "57%" pill
+
+/** The competitor-average series: a light lavender pill with purple text, like Tracksuit's. */
+const AVG = "competitor-average";
+const AVG_COLOR = "#d6cdf3";
+const colorOf = (id: string) => (id === AVG ? AVG_COLOR : BRANDS.find((b) => b.id === id)?.color ?? "#999");
+const nameOf = (id: string) => (id === AVG ? "Competitor average" : BRANDS.find((b) => b.id === id)?.name ?? id);
+
+/** Mean of the shown competitors per statement (needs at least two competitors to mean anything). */
+export function competitorAverage(rows: StatementItem[], accountId: string): StatementItem[] {
+  const rivals = rows.filter((r) => r.brand_id !== accountId);
+  if (new Set(rivals.map((r) => r.brand_id)).size < 2) return [];
+  return [...new Set(rivals.map((r) => r.statement))].map((statement) => {
+    const xs = rivals.filter((r) => r.statement === statement);
+    const percent = xs.reduce((sum, r) => sum + r.value.percent, 0) / xs.length;
+    return {
+      ...xs[0],
+      brand_id: AVG as StatementItem["brand_id"],
+      brand_name: "Competitor average",
+      value: { ...xs[0].value, percent },
+      // An average of brands, not a sample of people: no likely range or hollow dot for it.
+      sample: { indicator: "RELIABLE", size: xs.length },
+    };
+  });
+}
 const GAP = 2;
 
 /** Packs pills so none overlap, keeping their order: centres in px, within [PILL_W/2, width - PILL_W/2]. */
@@ -59,13 +84,15 @@ export function Statements() {
     if (metricParam && GATES.some((g) => g.id === metricParam)) setGate(metricParam);
   }, [metricParam]);
   const [open, setOpen] = useState(false);
-  const [picked, setPicked] = useState<string[]>([CATEGORY_VIEW.account_brand_id]);
+  const [picked, setPicked] = useState<string[]>([CATEGORY_VIEW.account_brand_id, AVG]);
   const data = useAsync(
     () => api2.statements(state.viewId, { ...periodOf(state), filters: toFilterStrings(state.filters), metric: gate }),
     [state.viewId, state.endWave, state.smoothing, JSON.stringify(state.filters), gate],
   );
   const g = GATES.find((x) => x.id === gate)!;
   const shown = (data.data ?? []).filter((d) => state.brands.includes(d.brand_id));
+  const avgRows = competitorAverage(shown, CATEGORY_VIEW.account_brand_id);
+  const series = [...shown, ...avgRows];
   const max = Math.min(1, Math.ceil((Math.max(0.3, ...shown.map((d) => d.value.percent)) + 0.05) * 10) / 10);
   // One brand's likely range at a time, as on the Timeline: the legend row you hover, else the first highlighted brand.
   const [hoverBrand, setHoverBrand] = useState<string | null>(null);
@@ -107,13 +134,14 @@ export function Statements() {
             <div className="space-y-7" ref={stripRef}>
               <div className="flex justify-between text-[10px] text-ink-soft"><span>0%</span><span>{pct(max)}</span></div>
               {STATEMENTS.map((st) => {
-                const rows = shown.filter((d) => d.statement === st);
+                const rows = series.filter((d) => d.statement === st);
                 const dots = rows.filter((r) => !picked.includes(r.brand_id));
                 const pills = rows.filter((r) => picked.includes(r.brand_id)).sort((a, b) => a.value.percent - b.value.percent);
                 const trueX = (v: number) => (v / max) * width;
                 const packed = packPills(pills.map((r) => trueX(r.value.percent)), width);
                 const cardFor = (r: (typeof rows)[number]) => {
-                  const name = BRANDS.find((x) => x.id === r.brand_id)!.name;
+                  const name = nameOf(r.brand_id);
+                  if ((r.brand_id as string) === AVG) return <><b>{name}</b> {pct(r.value.percent)} <span className="text-ink-soft">· mean of {r.sample.size} brands</span></>;
                   return isWeak(r.sample)
                     ? <LikelyCard title={name} value={r.value.percent} ci={r.precision.ci} people={r.sample.size} />
                     : <><b>{name}</b> {pct(r.value.percent)} <span className="text-ink-soft">· {r.sample.size} people</span></>;
@@ -125,7 +153,7 @@ export function Statements() {
                       {/* The focus brand's likely range first, under the dots, when it rests on under 200 people. */}
                       {rows.filter((r) => r.brand_id === focus && isWeak(r.sample)).map((r) => {
                         const [lo, hi] = r.precision.ci;
-                        const color = BRANDS.find((x) => x.id === r.brand_id)!.color;
+                        const color = colorOf(r.brand_id);
                         return (
                           <span
                             key={`range-${r.brand_id}`}
@@ -137,7 +165,7 @@ export function Statements() {
                       })}
                       {/* Other brands: small dots at their values (hollow = under 200 people). */}
                       {dots.map((r) => {
-                        const color = BRANDS.find((x) => x.id === r.brand_id)!.color;
+                        const color = colorOf(r.brand_id);
                         return (
                           <HoverCard key={r.brand_id} className="absolute top-1/2 z-[1] -translate-x-1/2 -translate-y-1/2 outline-none hover:z-30 focus:z-30" style={{ left: trueX(r.value.percent) }} card={cardFor(r)}>
                             <span
@@ -150,7 +178,7 @@ export function Statements() {
                       {/* Highlighted brands: labelled pills, packed so numbers never overlap. A pill moved off its
                           value leaves a small dot on the strip at the true value. */}
                       {pills.map((r, i) => {
-                        const color = BRANDS.find((x) => x.id === r.brand_id)!.color;
+                        const color = colorOf(r.brand_id);
                         const moved = Math.abs(packed[i] - trueX(r.value.percent)) > 4;
                         return (
                           <span key={r.brand_id}>
@@ -159,8 +187,8 @@ export function Statements() {
                             )}
                             <HoverCard className="absolute top-1/2 z-10 -translate-x-1/2 -translate-y-1/2 outline-none hover:z-30 focus:z-30" style={{ left: packed[i] }} card={cardFor(r)}>
                               <span
-                                className="block rounded-full py-0.5 text-center text-[10px] font-semibold text-white ring-2 ring-[#fbf9f5]"
-                                style={{ width: PILL_W, background: color }}
+                                className="block rounded-full py-0.5 text-center text-[10px] font-semibold ring-2 ring-[#fbf9f5]"
+                                style={{ width: PILL_W, background: color, color: (r.brand_id as string) === AVG ? "var(--color-lavender-700)" : "white" }}
                               >
                                 {pct(r.value.percent)}
                               </span>
@@ -175,7 +203,11 @@ export function Statements() {
             </div>
             <div>
               <ul className="space-y-1.5">
-                {BRANDS.filter((b) => state.brands.includes(b.id)).map((b) => {
+                {[
+                  ...BRANDS.filter((b) => b.id === CATEGORY_VIEW.account_brand_id && state.brands.includes(b.id)),
+                  ...(avgRows.length ? [{ id: AVG, name: nameOf(AVG), color: AVG_COLOR }] : []),
+                  ...BRANDS.filter((b) => b.id !== CATEGORY_VIEW.account_brand_id && state.brands.includes(b.id)),
+                ].map((b) => {
                   const on = picked.includes(b.id);
                   return (
                     <li key={b.id}>
@@ -195,7 +227,7 @@ export function Statements() {
                 })}
               </ul>
               <p className="mt-3 px-1 text-[11px] leading-snug text-ink-soft">
-                Click a brand to show its scores. Hollow dots: under 200 people. Shaded: {BRANDS.find((b) => b.id === focus)?.name ?? "a highlighted brand"}'s likely range; hover a brand to switch.
+                Click a brand to show its scores. Hollow dots: under 200 people. Shaded: {focus ? nameOf(focus) : "a highlighted brand"}'s likely range; hover a brand to switch.
               </p>
             </div>
           </div>
