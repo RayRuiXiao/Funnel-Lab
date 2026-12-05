@@ -99,7 +99,12 @@ function whereFor(w: Window, filters: Filters): { sql: string; params: SQLInputV
 }
 
 // ---------- core aggregation ----------
-interface Agg { n: number; w: number; w2: number; aware: number; consider: number; investigate: number; usage: number; prefer: number }
+interface Agg {
+  n: number; w: number; w2: number; aware: number; consider: number; investigate: number; usage: number; prefer: number;
+  /** Per-stage respondent counts and squared weights: the base of a conversion rate is the people at the earlier stage. */
+  n_aware: number; n_consider: number; n_investigate: number; n_usage: number;
+  w2_aware: number; w2_consider: number; w2_investigate: number; w2_usage: number;
+}
 
 export function sampleOf(agg: Pick<Agg, "n" | "w" | "w2">): Sample & { n_eff: number } {
   return { indicator: indicatorFor(agg.n), size: agg.n, n_eff: kishNeff(agg.w, agg.w2) };
@@ -132,7 +137,10 @@ function brandAggs(w: Window, filters: Filters, groupBy?: Dimension) {
     .prepare(
       `SELECT b.brand_id${grp}, COUNT(*) n, SUM(r.weight) w, SUM(r.weight*r.weight) w2,
               SUM(r.weight*b.aware) aware, SUM(r.weight*b.consider) consider, SUM(r.weight*b.investigate) investigate,
-              SUM(r.weight*b.usage) usage, SUM(r.weight*b.prefer) prefer
+              SUM(r.weight*b.usage) usage, SUM(r.weight*b.prefer) prefer,
+              SUM(b.aware) n_aware, SUM(b.consider) n_consider, SUM(b.investigate) n_investigate, SUM(b.usage) n_usage,
+              SUM(r.weight*r.weight*b.aware) w2_aware, SUM(r.weight*r.weight*b.consider) w2_consider,
+              SUM(r.weight*r.weight*b.investigate) w2_investigate, SUM(r.weight*r.weight*b.usage) w2_usage
        FROM brand_responses b JOIN respondents r ON r.id = b.respondent_id
        WHERE ${sql} GROUP BY b.brand_id${grpBy}`,
     )
@@ -220,7 +228,8 @@ export function funnelSeries(q: FunnelQuery) {
 
 /** GET /category-views/{id}/conversion — stage-to-stage rates within the aware base. */
 export function conversion(w: Window, filters: Filters, brand_ids?: BrandId[]) {
-  const pairs: Record<ConversionMetric, [keyof Agg, keyof Agg]> = {
+  type Stage = "aware" | "consider" | "investigate" | "usage";
+  const pairs: Record<ConversionMetric, [Stage, keyof Agg]> = {
     "PROMPTED_AWARENESS-CONSIDERATION": ["aware", "consider"],
     "CONSIDERATION-INVESTIGATION": ["consider", "investigate"],
     "INVESTIGATION-USAGE": ["investigate", "usage"],
@@ -233,10 +242,16 @@ export function conversion(w: Window, filters: Filters, brand_ids?: BrandId[]) {
         const [from, to] = pairs[metric];
         const fw = a[from] as number;
         const tw = a[to] as number;
+        const rate = fw > 0 ? tw / fw : 0;
+        // The rate's base is the people at the earlier stage, so its range uses their count, not the whole sample.
+        const base = sampleOf({ n: a[`n_${from}`], w: fw, w2: a[`w2_${from}`] });
+        const p = Math.min(1, rate); // a later stage isn't always a strict subset; keep the interval maths in 0..1
         return {
           period: WAVES[w.end], brand_id: a.brand_id, brand_name: brandName(a.brand_id), metric,
-          value: { from_weight: fw, to_weight: tw, base_weight: a.w, conversion_rate: fw > 0 ? tw / fw : 0 },
+          value: { from_weight: fw, to_weight: tw, base_weight: a.w, conversion_rate: rate },
           sample: sampleOf(a),
+          base_sample: { indicator: base.indicator, size: base.size },
+          precision: { n_eff: base.n_eff, ci: wilson(p, base.n_eff), moe: marginOfError(base.n_eff, p) },
         };
       }),
     );

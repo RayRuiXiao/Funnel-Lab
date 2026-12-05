@@ -24,3 +24,12 @@ body {
   background: var(--color-cream);
   color: var(--color-ink);
 }
+
+/* Focus in the brand purple, not the browser's accent colour (orange on some Macs). */
+:focus-visible {
+  outline: 2px solid var(--color-lavender-500);
+  outline-offset: 2px;
+}
+input, textarea, select {
+  accent-color: var(--color-lavender-500);
+}

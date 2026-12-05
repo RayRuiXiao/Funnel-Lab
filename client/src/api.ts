@@ -91,6 +91,9 @@ export interface ConversionItem {
   period: string; brand_id: BrandId; brand_name: string; metric: string;
   value: { from_weight: number; to_weight: number; base_weight: number; conversion_rate: number };
   sample: { indicator: Indicator; size: number };
+  /** People at the earlier stage: the base the rate is measured on. */
+  base_sample: { indicator: Indicator; size: number };
+  precision: { n_eff: number; ci: [number, number]; moe: number };
 }
 export interface StatementItem extends MetricPoint { brand_id: BrandId; brand_name: string; statement: string; metric: string }
 export interface ProfileItem extends MetricPoint {

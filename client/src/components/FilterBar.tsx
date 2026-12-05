@@ -47,7 +47,7 @@ export function FilterBar({ showBrands = true, showDemographics = true, right, e
       </Dropdown>
 
       {showDemographics && (
-        <Dropdown label="Demographics" value={demoLabel} width="w-72">
+        <Dropdown label="Demographics" value={demoLabel} width="w-72" shrink>
           <MenuNote>Stack groups freely (e.g. Female + 18 to 24 + Auckland). The reliability meter says when a group gets too small, and how to fix it.</MenuNote>
           <div className="max-h-80 overflow-auto">
             {DIMENSION_NAMES.map((d) => (
@@ -92,7 +92,7 @@ export function FilterBar({ showBrands = true, showDemographics = true, right, e
           })}
         </Dropdown>
       )}
-      {right && <div className="ml-auto">{right}</div>}
+      {right && <div className="ml-auto shrink-0">{right}</div>}
     </div>
   );
 }
