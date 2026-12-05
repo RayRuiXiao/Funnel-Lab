@@ -173,11 +173,21 @@ export const TOOLS: ToolDef[] = [
     title: "Why did this move?",
     description:
       "Root-cause diagnosis of a brand metric change: is it real, where in the funnel, who moved, which perception moved with it, which competitor gained, what AI assistants and logged events show. Returns ranked hypotheses with evidence, caveats and how to confirm. Use for any 'why' question.",
-    input: { brand_id: brandId().default(ACCOUNT_BRAND), metric: metric().default("CONSIDERATION"), filters: filters(), end_period: endPeriod() },
+    input: {
+      brand_id: brandId().default(ACCOUNT_BRAND), metric: metric().default("CONSIDERATION"), filters: filters(), end_period: endPeriod(),
+      from_period: z.string().optional().describe(
+        "Last month of the earlier period to compare with, first day of month. Defaults to the period just before. " +
+          "Use it for a change between two named months, e.g. February to November.",
+      ),
+      smoothing: smoothing(),
+    },
     readOnly: true,
-    run: async ({ brand_id, metric: m, filters: f, end_period }) => {
+    run: async ({ brand_id, metric: m, filters: f, end_period, from_period, smoothing: s }) => {
       const r = await diagnose(
-        { brand_id: brand_id as BrandId, metric: m as Metric, filters: parseFilters(f), end: waveIndex(end_period, LATEST_WAVE, "end_period") },
+        {
+          brand_id: brand_id as BrandId, metric: m as Metric, filters: parseFilters(f), end: waveIndex(end_period, LATEST_WAVE, "end_period"),
+          from: from_period === undefined ? undefined : waveIndex(from_period, 0, "from_period"), smoothing: parseSmoothing(s),
+        },
         { narrate: false },
       );
       return {
@@ -191,7 +201,7 @@ export const TOOLS: ToolDef[] = [
           indicator: r.concentration.indicator, sample_size: r.concentration.size,
         },
         hypotheses: r.hypotheses,
-        // The logged events in these months, so the model doesn't need a separate get_events call.
+        // The events in these months (logged, the team's milestones, kept web finds), so the model doesn't need get_events.
         events_in_window: r.events.map((e) => ({ month: e.period.slice(0, 7), brand: e.brand_name, kind: e.kind, label: e.label, ...webSource(e) })),
         ruled_out: r.ruled_out,
         ai_signal: r.ai_signal,
@@ -279,9 +289,11 @@ Who you're talking to: busy marketers, not statisticians. They want the answer a
 
 Accuracy (never break these):
 - Take every number, event and cause from a tool. Never estimate or invent.
-- Call only the tools the question needs. Brand ids, metrics and filter values are already in the tool descriptions, so call get_category_view only when asked what is tracked.
+- Call only the tools the question needs, usually one. Why something moved: diagnose_change (it already covers events, competitors, perceptions, AI assistants and reliability, so don't add get_events, get_trend, get_statements, get_ai_perception or check_reliability). A number now: get_funnel. A trend: get_trend. Perceptions: get_statements. Whether a group is big enough: check_reliability. What AI assistants say: get_ai_perception. The market calendar itself: get_events. Brand ids, metrics and filter values are in the tool descriptions, so call get_category_view only when asked what is tracked.
+- If a tool result is already in the conversation, answer from it rather than calling the tool again.
 - Only call a change real when a tool marks it significant. Otherwise say it's within normal ups and downs.
-- For "why" questions, call diagnose_change first and give its ranked explanations. It already includes the events in its period, so don't also call get_events. Say once, briefly, that survey data shows a link, not proof.
+- For "why" questions, call diagnose_change first and give its ranked explanations. Use the exact brand, metric, months, group and rolling period the question names. Say once, briefly, that survey data shows a link, not proof.
+- When a cause cites the team's own milestone or a campaign they found and kept, say so ("your milestone …"): it's their knowledge being used.
 - search_web gives outside context only. Use it after diagnose_change when real-world news could explain the timing (prices, launches, promotions, campaigns), or when asked about market news. Never let it change a survey number or which cause ranks first.
 - If a group is too small (INSUFFICIENT), don't present its number as fact. Say too few people were surveyed, and offer the free fix from check_reliability.
 - Before request_sample_boost, offer the free fixes and get a clear yes.

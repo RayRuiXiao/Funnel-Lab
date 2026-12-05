@@ -30,4 +30,12 @@ describe("dashboard buttons for a chat answer", () => {
     const [v] = viewsFor([{ name: "get_trend", input: { metric: "NOPE", brand_id: "nope", filters: [1, "Gender:Female"] }, ok: true }]);
     expect(v).toMatchObject({ metric: "CONSIDERATION", brand: undefined, filters: ["Gender:Female"] });
   });
+
+  it("keeps the month and rolling window an answer used, when they aren't the defaults", () => {
+    const [v] = viewsFor([{ name: "diagnose_change", input: { brand_id: "honda", metric: "INVESTIGATION", end_period: "2026-07-01", smoothing: "6mo", filters: [] }, ok: true }]);
+    expect(v).toMatchObject({ end_period: "2026-07-01", smoothing: "6mo", label: "Open Timeline · Investigation · to Jul 26" });
+    const [d] = viewsFor([{ name: "diagnose_change", input: { end_period: "2026-11-01", smoothing: "3mo" }, ok: true }]);
+    expect(d).not.toHaveProperty("end_period");
+    expect(d).not.toHaveProperty("smoothing");
+  });
 });

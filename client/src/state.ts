@@ -1,5 +1,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
-import { ACCOUNT_BRAND, BRANDS, LATEST_WAVE, WAVES, brandName, type BrandId, type Dimension } from "../../lib/domain.ts";
+import {
+  ACCOUNT_BRAND, BRANDS, LATEST_WAVE, METRIC_LABEL, WAVES, brandName, monthSpan, plainGroup, type AskCall, type BrandId, type Dimension, type Metric,
+} from "../../lib/domain.ts";
 
 /** Dashboard-wide view state, shared by every page (like the filter row in Tracksuit's dashboard). */
 export interface ViewState {
@@ -60,16 +62,31 @@ export function useHashParam(name: string): string | null {
   return value;
 }
 
-/** "Why?" for a change between two named months (the Timeline's start-to-end badges). */
-export const whyQuestionBetween = (brand: string, metric: string, diff: number, from: string, to: string) => {
+/**
+ * A "Why?" button's question and the exact diagnosis it needs, built from the settings on screen: the
+ * brand, metric, the two months being compared, the rolling window and the group. The question names
+ * all of them, so it reads right in the chat; the call carries them, so the answer is about exactly that.
+ * A competitor's move is asked from your side: what it means for you, and what you should do.
+ */
+export function whyAsk(o: {
+  brand_id: BrandId; metric: Metric; diff: number; fromWave: number; endWave: number; smoothing: number; filters: string[];
+}): { question: string; call: AskCall } {
   const ours = brandName(ACCOUNT_BRAND);
-  const move = `${brand}'s ${metric.toLowerCase()} ${diff < 0 ? "fall" : "rise"} ${Math.round(Math.abs(diff) * 100)} points between ${from} and ${to}`;
-  // A competitor's move is asked about from our side: what it means for us, and what we should do.
-  return brand === ours
-    ? `Why did ${move}? What are the likely causes, and what should we do?`
-    : `Why did ${move}? What does it mean for ${ours}, and what should we do?`;
-};
-
-/** The question a "Why?" button sends to Ask AI for a significant change in your own brand. */
-export const whyQuestion = (brand: string, metric: string, diff: number, months: number) =>
-  `Why did ${brand}'s ${metric.toLowerCase()} ${diff < 0 ? "fall" : "rise"} ${Math.round(Math.abs(diff) * 100)} points over the latest ${months} months? What are the likely causes, and what should we do?`;
+  const group = o.filters.length ? ` among ${plainGroup(o.filters)}` : "";
+  const window = o.smoothing === 3 ? "" : o.smoothing === 1 ? " (single months)" : ` (${o.smoothing}-month averages)`;
+  const move =
+    `${brandName(o.brand_id)}'s ${METRIC_LABEL[o.metric].toLowerCase()} ${o.diff < 0 ? "fall" : "rise"} ` +
+    `${Math.round(Math.abs(o.diff) * 100)} points between ${monthSpan(o.fromWave, o.endWave)}${window}${group}`;
+  return {
+    question: o.brand_id === ACCOUNT_BRAND
+      ? `Why did ${move}? What are the likely causes, and what should we do?`
+      : `Why did ${move}? What does it mean for ${ours}, and what should we do?`,
+    call: {
+      name: "diagnose_change",
+      input: {
+        brand_id: o.brand_id, metric: o.metric, filters: o.filters,
+        from_period: WAVES[o.fromWave], end_period: WAVES[o.endWave], smoothing: `${o.smoothing}mo`,
+      },
+    },
+  };
+}

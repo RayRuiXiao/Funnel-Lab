@@ -4,6 +4,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { app } from "./app.ts";
 import { setClientFactory } from "./chat.ts";
+import { setOpenRouterFetch } from "./llm.ts";
 
 const URL_ = "/v2/labs/category-views/cv_new_cars_nz/chat";
 const msg = (content: unknown[], stop_reason: string) => ({
@@ -28,8 +29,8 @@ function script(replies: object[]) {
   );
   return requests;
 }
-const post = async (messages: unknown) => {
-  const res = await app.request(URL_, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages }) });
+const post = async (messages: unknown, call?: object) => {
+  const res = await app.request(URL_, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages, call }) });
   return { status: res.status, body: (await res.json()) as any };
 };
 
@@ -99,5 +100,75 @@ describe("chat via Anthropic", () => {
     const off = await post([{ role: "user", content: "hi" }]);
     expect(off.status).toBe(503);
     expect(off.body.error_code).toBe("llm_disabled");
+  });
+});
+
+// Automatic prompts (Why? buttons, suggested questions) carry their exact tool call: the server runs it
+// once with the settings on screen and offers the model only what can add to it.
+const WHY = {
+  name: "diagnose_change",
+  input: { brand_id: "byd", metric: "CONSIDERATION", filters: [], from_period: "2026-02-01", end_period: "2026-11-01", smoothing: "3mo" },
+};
+
+describe("automatic prompts via Anthropic", () => {
+  beforeEach(() => { delete process.env.FUNNEL_LAB_DISABLE_LLM; process.env.LLM_PROVIDER = "anthropic"; });
+  afterEach(() => { process.env.FUNNEL_LAB_DISABLE_LLM = "1"; delete process.env.LLM_PROVIDER; });
+
+  it("runs a Why? button's diagnosis once, with exactly its settings, and offers only a web search", async () => {
+    const requests = script([
+      // The model tries the diagnosis again with other settings: refused, not run.
+      msg([{ type: "tool_use", id: "tu_1", name: "diagnose_change", input: { brand_id: "byd" } }], "tool_use"),
+      msg([{ type: "text", text: "BYD is winning on value." }], "end_turn"),
+    ]);
+    const { status, body } = await post([{ role: "user", content: "Why did BYD's consideration rise 7 points between February and November 2026?" }], WHY);
+    expect(status).toBe(200);
+    expect(body.tool_calls).toEqual([{ name: "diagnose_change", title: "Why did this move?", input: WHY.input, ok: true }]);
+    expect(requests[0].tools.map((t: any) => t.name).sort()).toEqual(["diagnose_change", "search_web"]);
+    expect(requests[0].system).toMatch(/came from a button on the dashboard/);
+    const [, toolUse, toolResult] = requests[0].messages;
+    expect(toolUse.content[0]).toMatchObject({ type: "tool_use", name: "diagnose_change", input: WHY.input });
+    expect(JSON.parse(toolResult.content[0].content).comparison).toBe("Dec 25 – Feb 26 vs Sept 26 – Nov 26");
+    expect(JSON.stringify(requests[1].messages.at(-1).content)).toMatch(/already_run/);
+    expect(body.views[0]).toMatchObject({ page: "funnel/timeline", metric: "CONSIDERATION", brand: "byd" });
+  });
+});
+
+describe("automatic prompts via OpenRouter", () => {
+  let requests: any[] = [];
+  beforeEach(() => {
+    delete process.env.FUNNEL_LAB_DISABLE_LLM;
+    process.env.LLM_PROVIDER = "openrouter";
+    process.env.OPENROUTER_API_KEY = "test";
+    requests = [];
+    setOpenRouterFetch((async (_u: string, init: RequestInit) => {
+      requests.push(JSON.parse(String(init.body)));
+      const body = { model: "test", choices: [{ finish_reason: "stop", message: { content: "Yes: that group is solid." } }] };
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    }) as typeof fetch);
+  });
+  afterEach(() => {
+    process.env.FUNNEL_LAB_DISABLE_LLM = "1";
+    delete process.env.LLM_PROVIDER;
+    delete process.env.OPENROUTER_API_KEY;
+  });
+
+  it("hands the model a suggestion's call already made, with no other tools", async () => {
+    const call = { name: "check_reliability", input: { brand_id: "tesla", metric: "CONSIDERATION", filters: ["Gender:Female", "Age:25 to 34 years", "Region:Auckland"] } };
+    const { body } = await post([{ role: "user", content: "Can I trust the numbers for women aged 25–34 in Auckland?" }], call);
+    expect(body.reply).toBe("Yes: that group is solid.");
+    expect(body.tool_calls).toEqual([expect.objectContaining({ name: "check_reliability", input: call.input, ok: true })]);
+    expect(requests).toHaveLength(1);
+    expect(requests[0].tools.map((t: any) => t.function.name)).toEqual(["check_reliability"]);
+    const [, question, made, result] = requests[0].messages;
+    expect(question).toEqual({ role: "user", content: "Can I trust the numbers for women aged 25–34 in Auckland?" });
+    expect(made).toMatchObject({ role: "assistant", tool_calls: [{ function: { name: "check_reliability", arguments: JSON.stringify(call.input) } }] });
+    expect(result).toMatchObject({ role: "tool", tool_call_id: made.tool_calls[0].id });
+  });
+
+  it("only takes calls the app's own prompts use", async () => {
+    const { status, body } = await post([{ role: "user", content: "hi" }], { name: "request_sample_boost", input: { filters: ["Region:Otago"] } });
+    expect(status).toBe(422);
+    expect(body.error_code).toBe("validation_failed");
+    expect(requests).toHaveLength(0);
   });
 });

@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
+import type { AskCall } from "../../lib/domain.ts";
 
 // Failed requests are reported app-wide (App shows one banner with Retry) instead of each page
 // silently rendering empty charts. Retry re-runs every hook on the page.
 export const API_ERROR = "funnel-lab:api-error";
 export const API_OK = "funnel-lab:api-ok";
 export const RETRY = "funnel-lab:retry";
-/** Opens Ask AI and sends a question (detail: the question text). */
+/** Opens Ask AI and sends a question, with the exact tool call it needs when the app knows it. */
 export const ASK = "funnel-lab:ask";
-export const askAi = (question: string) => window.dispatchEvent(new CustomEvent(ASK, { detail: question }));
+export interface AskDetail { question: string; call?: AskCall }
+export const askAi = (question: string, call?: AskCall) => window.dispatchEvent(new CustomEvent<AskDetail>(ASK, { detail: { question, call } }));
 
 /** Minimal data hook: re-runs when deps change or on Retry, ignores stale responses. */
 export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {

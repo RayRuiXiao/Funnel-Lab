@@ -4,6 +4,7 @@
 // explain noise. The LLM is disabled in tests (FUNNEL_LAB_DISABLE_LLM=1), so narratives are templated.
 import { describe, expect, it } from "vitest";
 import { app } from "./app.ts";
+import { pickEvent } from "./diagnose.ts";
 
 const LABS = "/v2/labs/category-views/cv_new_cars_nz";
 const get = async (path: string) => {
@@ -123,5 +124,75 @@ describe("Find campaigns demo", () => {
   it("leaves the giveaway out of the calendar, for Find campaigns to discover", async () => {
     const { body } = await get(`${LABS}/events`);
     expect(body.items.some((e: any) => e.brand_id === "honda" && /win|giveaway|draw/i.test(e.label))).toBe(false);
+  });
+});
+
+describe("diagnosis behind every Why? button", () => {
+  it("compares the two months a Timeline badge compares, with the same numbers", async () => {
+    const params = new URLSearchParams({
+      start_period: "2026-02-01", end_period: "2026-11-01", smoothing: "3mo", brand_ids: '["byd"]', metrics: '["CONSIDERATION"]', minimum_indicator: "INSUFFICIENT",
+    });
+    const { body: funnel } = await get(`/v2/category-views/cv_new_cars_nz/funnel?${params}`);
+    const at = (p: string) => funnel.items.find((i: any) => i.period === p).value.percent as number;
+    const { body } = await diagnosis({ brand_id: "byd", from_period: "2026-02-01", end_period: "2026-11-01" });
+    expect(body.headline.diff).toBeCloseTo(at("2026-11-01") - at("2026-02-01"), 6);
+    expect(body.plain.period).toBe("Sept–Nov 2026 vs Dec 2025–Feb 2026");
+  });
+
+  it("uses the rolling window on screen, and refuses periods that overlap", async () => {
+    const { body } = await diagnosis({ end_period: "2026-11-01", smoothing: "6mo" });
+    expect(body.periods).toMatchObject({ current: { start: 6, end: 11 }, previous: { start: 0, end: 5 } });
+    const bad = await diagnosis({ from_period: "2026-10-01" });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error_code).toBe("overlapping_periods");
+  });
+
+  it("reads a competitor's rise the right way round, with next steps for Tesla", async () => {
+    const { body } = await diagnosis({ brand_id: "byd" });
+    expect(body.plain.stage).toBe("Just as many people know BYD, but more of them consider it.");
+    const [perception, competitor] = body.hypotheses;
+    expect(perception.plain.title).toBe('More people see BYD as "good value for money"');
+    expect(perception.plain.points.join(" ")).toMatch(/BYD – 'Pick Your Perk'/); // its own offer, not a Tesla promotion
+    expect(perception.plain.next_step).toMatch(/^Compare Tesla with BYD on "good value for money"/);
+    expect(competitor.plain.title).toBe("BYD is winning the people Tesla is losing");
+    expect(competitor.plain.points.join(" ")).toMatch(/where BYD gained most, Tesla fell/);
+    expect(competitor.plain.next_step).toBe("Compare Tesla with BYD on the Statements page to see where BYD now beats you.");
+    expect(body.ruled_out.join(" ")).not.toMatch(/Pick Your Perk/); // a cause, not a decoy
+  });
+
+  it("credits a rise to the brand's own campaign, and to the team's milestone first", async () => {
+    // Honda's giveaway months among 18–34s: the logged Prelude launch lines up, until the team adds what they know.
+    const q = { brand_id: "honda", metric: "INVESTIGATION", end_period: "2026-07-01", filters: JSON.stringify(["Age:18 to 24 years", "Age:25 to 34 years"]) };
+    const campaign = async () => (await diagnosis(q)).body.hypotheses.find((h: any) => h.id === "campaign");
+    expect((await campaign()).plain.points[0]).toMatch(/^It lines up with: Honda – All-new Prelude hybrid coupe launched/);
+    const added = await app.request(`${LABS}/events`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ brand_id: "honda", period: "2026-05", kind: "promotion", label: "Test drive to win a Prelude" }),
+    });
+    const { id } = (await added.json()) as { id: number };
+    try {
+      const after = await campaign();
+      expect(after.plain.title).toBe("Honda's offer lines up with the rise");
+      expect(after.plain.points[0]).toBe("It lines up with your team's milestone: Honda – Test drive to win a Prelude (May 2026).");
+      expect(after.plain.next_step).toMatch(/decide whether Tesla needs a response/);
+    } finally {
+      await app.request(`${LABS}/events/${id}`, { method: "DELETE" });
+    }
+  });
+
+  it("says when nothing explains a real change, and where to look", async () => {
+    const { body } = await diagnosis({ brand_id: "kia", metric: "USAGE", end_period: "2026-08-01" });
+    expect(body.headline.significant).toBe(true);
+    expect(body.hypotheses.map((h: any) => h.id)).toEqual(["unexplained"]);
+    expect(body.hypotheses[0].plain.next_step).toMatch(/^Use Find campaigns on the Timeline to look for Kia's campaigns/);
+  });
+
+  it("ranks the team's milestones, then kept web finds, then the logged calendar", () => {
+    const e = (id: number, source: "logged" | "web" | "manual", kind: string, wave: number) => ({ id, brand_id: "byd", kind, source, wave });
+    const evts = [e(1, "logged", "promotion", 10), e(2, "web", "pricing", 8), e(3, "manual", "campaign", 6), e(4, "logged", "promotion", 11)];
+    expect(pickEvent(evts, "byd", ["promotion", "pricing"], new Set())?.id).toBe(2); // the milestone isn't a kind asked for
+    expect(pickEvent(evts, "byd", ["promotion", "pricing", "campaign"], new Set())?.id).toBe(3);
+    expect(pickEvent(evts.filter((x) => x.source === "logged"), "byd", ["promotion"], new Set())?.id).toBe(4); // then the latest
+    expect(pickEvent(evts, "byd", ["promotion"], new Set([1, 4]))).toBeUndefined(); // already cited by another cause
   });
 });

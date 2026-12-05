@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { WAVES } from "../../lib/domain.ts";
-import { initialState, periodOf, toFilterStrings, whyQuestionBetween } from "./state.ts";
+import { initialState, periodOf, toFilterStrings, whyAsk } from "./state.ts";
 
 describe("view state helpers", () => {
   it("serialises filters in the API's Dimension:Value format", () => {
@@ -18,14 +18,28 @@ describe("view state helpers", () => {
 });
 
 describe("Why? questions", () => {
-  it("asks about your own brand's change directly", () => {
-    expect(whyQuestionBetween("Tesla", "Consideration", -0.07, "Dec 2025", "Nov 2026")).toBe(
-      "Why did Tesla's consideration fall 7 points between Dec 2025 and Nov 2026? What are the likely causes, and what should we do?",
-    );
+  const base = { metric: "CONSIDERATION" as const, fromWave: 2, endWave: 11, smoothing: 3, filters: [] as string[] };
+  it("asks about your own brand's change directly, naming the months", () => {
+    const { question, call } = whyAsk({ ...base, brand_id: "tesla", diff: -0.07 });
+    expect(question).toBe("Why did Tesla's consideration fall 7 points between February and November 2026? What are the likely causes, and what should we do?");
+    expect(call).toEqual({
+      name: "diagnose_change",
+      input: { brand_id: "tesla", metric: "CONSIDERATION", filters: [], from_period: "2026-02-01", end_period: "2026-11-01", smoothing: "3mo" },
+    });
   });
   it("asks about a competitor's change from your side", () => {
-    expect(whyQuestionBetween("BYD", "Consideration", 0.06, "Dec 2025", "Nov 2026")).toBe(
-      "Why did BYD's consideration rise 6 points between Dec 2025 and Nov 2026? What does it mean for Tesla, and what should we do?",
+    expect(whyAsk({ ...base, brand_id: "byd", diff: 0.06 }).question).toBe(
+      "Why did BYD's consideration rise 6 points between February and November 2026? What does it mean for Tesla, and what should we do?",
     );
+  });
+  it("names the group, the rolling window and a year end, and passes them on", () => {
+    const { question, call } = whyAsk({
+      ...base, brand_id: "honda", metric: "INVESTIGATION", diff: 0.11, fromWave: 0, endWave: 7, smoothing: 6,
+      filters: ["Age:18 to 24 years", "Age:25 to 34 years"],
+    });
+    expect(question).toBe(
+      "Why did Honda's investigation rise 11 points between December 2025 and July 2026 (6-month averages) among 18–34-year-olds? What does it mean for Tesla, and what should we do?",
+    );
+    expect(call.input).toMatchObject({ filters: ["Age:18 to 24 years", "Age:25 to 34 years"], from_period: "2025-12-01", end_period: "2026-07-01", smoothing: "6mo" });
   });
 });

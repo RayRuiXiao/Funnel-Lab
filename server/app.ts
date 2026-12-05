@@ -14,7 +14,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { z } from "zod";
-import { ACCOUNT_BRAND, BRANDS, CATEGORY_VIEW, LATEST_WAVE, METRICS, SYNTHETIC_NOTICE, type BrandId, type Indicator, type Metric } from "../lib/domain.ts";
+import { ACCOUNT_BRAND, BRANDS, CATEGORY_VIEW, LATEST_WAVE, METRICS, PREFILL_TOOLS, SYNTHETIC_NOTICE, type BrandId, type Indicator, type Metric } from "../lib/domain.ts";
 import { ApiError } from "./errors.ts";
 import { chat } from "./chat.ts";
 import { diagnose } from "./diagnose.ts";
@@ -216,8 +216,9 @@ app.get("/v2/labs/category-views/:id/diagnosis", async (c) => {
     c.req.query(),
   );
   const end = waveIndex(c.req.query("end_period"), LATEST_WAVE, "end_period");
+  const from = c.req.query("from_period") ? waveIndex(c.req.query("from_period"), 0, "from_period") : undefined;
   const report = await diagnose(
-    { brand_id: q.brand_id, metric: q.metric, end, filters: parseFilters(c.req.query("filters")) },
+    { brand_id: q.brand_id, metric: q.metric, end, from, smoothing: parseSmoothing(c.req.query("smoothing")), filters: parseFilters(c.req.query("filters")) },
     // A written summary is a paid model call; over the limit, the template summary is used instead.
     { narrate: q.narrate === "true" && takeModelCall(visitor(c)).ok },
   );
@@ -236,13 +237,15 @@ app.get("/v2/labs/category-views/:id/ai-perception", (c) => {
 const chatBody = z.object({
   messages: z.array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().min(1).max(4000) })).min(1).max(40)
     .refine((m) => m.at(-1)!.role === "user", "the last message must be from the user"),
+  // An automatic prompt's exact tool call (see server/chat.ts). Its input is validated by the tool itself.
+  call: z.object({ name: z.enum(PREFILL_TOOLS), input: z.record(z.string(), z.unknown()) }).optional(),
 });
 app.post("/v2/labs/category-views/:id/chat", async (c) => {
   requireView(c);
   const body = validate(chatBody, await c.req.json().catch(() => ({})));
   const allowed = takeModelCall(visitor(c));
   if (!allowed.ok) throw new ApiError(429, "rate_limited", allowed.reason);
-  return c.json({ ...(await chat(body.messages)), notice: SYNTHETIC_NOTICE });
+  return c.json({ ...(await chat(body.messages, body.call)), notice: SYNTHETIC_NOTICE });
 });
 
 // Market events used to line up timing: the fictional logged ones, web-found campaigns a person kept,

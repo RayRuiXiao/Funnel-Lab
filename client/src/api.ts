@@ -2,7 +2,7 @@
 // with Tracksuit's public API: discover the category view, read metadata, then
 // pull metric endpoints and follow next_token until it is null.
 
-import type { BrandId, Indicator, Metric, MetricPoint } from "../../lib/domain.ts";
+import type { AskCall, BrandId, Indicator, Metric, MetricPoint } from "../../lib/domain.ts";
 
 /**
  * Where the API lives. Empty means the same address as the page: Vite's proxy in development, and
@@ -165,13 +165,14 @@ export const labs = {
 export interface ChatTurn { role: "user" | "assistant"; content: string }
 export interface PendingBoost { filters: string[]; group: string; end_period: string; smoothing: string; note?: string; estimate: { extra_completes_per_month: [number, number]; months_until_readable: number; notes: string[] } }
 /** A dashboard view behind a chat answer: page, metric and filters (from the tools it used). */
-export interface DashboardView { page: string; label: string; metric?: string; filters: string[]; brand?: string }
+export interface DashboardView { page: string; label: string; metric?: string; filters: string[]; brand?: string; end_period?: string; smoothing?: string }
 export interface ChatReply { reply: string; tool_calls: { name: string; title: string; input: unknown; ok: boolean }[]; pending_boost: PendingBoost | null; model: string; views: DashboardView[] }
 
 export const chatApi = {
-  send: async (id: string, messages: ChatTurn[]) => {
+  /** `call`: an automatic prompt's exact tool call, run by the server with the settings on screen. */
+  send: async (id: string, messages: ChatTurn[], call?: AskCall) => {
     const res = await fetch(`${API_BASE}/v2/labs/category-views/${id}/chat`, {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages }),
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages, call }),
     });
     return readJson<ChatReply>(res);
   },
