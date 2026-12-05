@@ -48,6 +48,7 @@ export const barPos = (p: number, origin: string) => `calc(${origin} + ${p} * (1
 
 const RING_INSET = 2; // px: the ring sits on the bar's end, a touch inside so it reads as part of the bar
 const RING_CLEAR = 7; // px: caps never come closer than this to the ring's centre (ring radius + a gap)
+const RING_MIN = 5; // px: on a bar that starts at zero, a tiny value's ring still sits inside the track
 
 /**
  * Likely range for a weak bar, drawn over its track (which must be `relative`) as |--•--| on the
@@ -59,8 +60,8 @@ export function RangeEnd({ value, ci, color, origin }: { value: number; ci: [num
   const lo = Math.max(0, Math.min(ci[0], value));
   const hi = Math.min(1, Math.max(ci[1], value));
   const barEnd = barPos(value, origin);
-  const ring = `calc(${barEnd} - ${RING_INSET}px)`;
-  const loX = `min(${barPos(lo, origin)}, calc(${ring} - ${RING_CLEAR}px))`;
+  const ring = `max(${RING_MIN}px, calc(${barEnd} - ${RING_INSET}px))`;
+  const loX = `max(0px, min(${barPos(lo, origin)}, calc(${ring} - ${RING_CLEAR}px)))`;
   const hiX = `max(${barPos(hi, origin)}, calc(${ring} + ${RING_CLEAR}px))`;
   const range = (stroke: string) => (
     <>

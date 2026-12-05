@@ -108,9 +108,14 @@ export const CATEGORY_QUESTION = {
   options: ["Bought one in the past 12 months (qualifies)", "Planning to buy in the next 12 months (qualifies)", "Neither"],
 };
 
-/** Consecutive conversion pairs, named like the v2 `conversion_metrics` field. */
+/**
+ * Conversion pairs, named like the v2 `conversion_metrics` field: each stage to the next, then the two
+ * longer steps the Conversion page's Display menu offers (as in Tracksuit): Consideration to Usage,
+ * and Consideration to Preference (part of "Recommended").
+ */
 export const CONVERSION_METRICS = [
   "PROMPTED_AWARENESS-CONSIDERATION", "CONSIDERATION-INVESTIGATION", "INVESTIGATION-USAGE", "USAGE-PREFERENCE",
+  "CONSIDERATION-USAGE", "CONSIDERATION-PREFERENCE",
 ] as const;
 export type ConversionMetric = (typeof CONVERSION_METRICS)[number];
 

@@ -234,6 +234,8 @@ export function conversion(w: Window, filters: Filters, brand_ids?: BrandId[]) {
     "CONSIDERATION-INVESTIGATION": ["consider", "investigate"],
     "INVESTIGATION-USAGE": ["investigate", "usage"],
     "USAGE-PREFERENCE": ["usage", "prefer"],
+    "CONSIDERATION-USAGE": ["consider", "usage"],
+    "CONSIDERATION-PREFERENCE": ["consider", "prefer"],
   };
   return brandAggs(w, filters)
     .filter((a) => !brand_ids?.length || brand_ids.includes(a.brand_id))
