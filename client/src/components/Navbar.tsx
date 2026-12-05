@@ -1,6 +1,6 @@
 // Top navbar, laid out like Tracksuit's: logo left, sections centred, brand block right, all
-// full width. It sizes to its own column (container queries), so docking the Ask AI sidebar
-// reflows it the same way a smaller window does:
+// full width, including when the Ask AI sidebar is docked (it sits under the navbar). It sizes
+// to its own width (container queries):
 //   wide   → one row: logo · sections · brand
 //   narrow → menu button + logo · brand; sections open from the menu
 // The brand block never wraps onto its own row; it truncates as a last resort.

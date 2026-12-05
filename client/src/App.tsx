@@ -83,50 +83,53 @@ export function App() {
   const set = useCallback((patch: Partial<ViewState>) => setState((s) => (s ? { ...s, ...patch } : s)), []);
   const ctx = useMemo(() => (state ? { state, set } : null), [state, set]);
 
+  const navbar = <Navbar view={view} routes={ROUTES} current={route} />;
   const dashboard = (
-    <div className="min-w-0 flex-1">
-      <Navbar view={view} routes={ROUTES} current={route} />
-
-      <main className="mx-auto max-w-6xl space-y-4 px-4 py-5">
-        {apiError && (
-          <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl bg-red-100 px-4 py-3 text-sm text-red-ok">
-            <span className="flex-1">
-              Couldn't load data: {apiError}.{" "}
-              {API_BASE || import.meta.env.PROD ? (
-                "The API sleeps when nobody has used it for a while and takes up to a minute to wake. Retry shortly."
-              ) : (
-                <>Check the API is running (<code>npm run dev</code>).</>
-              )}
-            </span>
-            <button onClick={() => window.dispatchEvent(new Event(RETRY))} className="rounded-full bg-white px-3 py-1 font-semibold">
-              Retry
-            </button>
-          </div>
-        )}
-        {ctx && (
-          <>
-            {!route.ownFilters && (
-              <FilterBar
-                showBrands={route.brandsFilter !== false}
-                showDemographics={route.demographicsFilter !== false}
-                right={route.demographicsFilter !== false ? <ReliabilityMeter /> : undefined}
-              />
+    <main className="mx-auto max-w-6xl space-y-4 px-4 py-5">
+      {apiError && (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl bg-red-100 px-4 py-3 text-sm text-red-ok">
+          <span className="flex-1">
+            Couldn't load data: {apiError}.{" "}
+            {API_BASE || import.meta.env.PROD ? (
+              "The API sleeps when nobody has used it for a while and takes up to a minute to wake. Retry shortly."
+            ) : (
+              <>Check the API is running (<code>npm run dev</code>).</>
             )}
-            {route.render()}
-          </>
-        )}
-      </main>
-    </div>
+          </span>
+          <button onClick={() => window.dispatchEvent(new Event(RETRY))} className="rounded-full bg-white px-3 py-1 font-semibold">
+            Retry
+          </button>
+        </div>
+      )}
+      {ctx && (
+        <>
+          {!route.ownFilters && (
+            <FilterBar
+              showBrands={route.brandsFilter !== false}
+              showDemographics={route.demographicsFilter !== false}
+              right={route.demographicsFilter !== false ? <ReliabilityMeter /> : undefined}
+            />
+          )}
+          {route.render()}
+        </>
+      )}
+    </main>
   );
 
-  if (!ctx) return <div className="min-h-screen">{dashboard}</div>;
-  // Ask AI: launcher at the bottom right → floating window → docked sidebar (its own column,
-  // narrowing the dashboard). One mounted component, so the conversation survives every switch.
+  if (!ctx) return <div className="min-h-screen">{navbar}{dashboard}</div>;
+  // Ask AI: launcher at the bottom right → floating window → docked sidebar. Docked, the page
+  // becomes a fixed-height shell (as in Tracksuit): the navbar stays across the top, the dashboard
+  // scrolls in its own column, and the sidebar fills the space under the navbar on the right.
+  // One mounted component, so the conversation survives every switch.
+  const docked = askMode === "docked";
   return (
     <ViewContext.Provider value={ctx}>
-      <div className="flex min-h-screen">
-        {dashboard}
-        <AskPanel mode={askMode} onMode={setAskMode} />
+      <div className={docked ? "flex h-dvh flex-col" : "min-h-screen"}>
+        {navbar}
+        <div className={docked ? "flex min-h-0 flex-1" : undefined}>
+          <div className={docked ? "min-w-0 flex-1 overflow-y-auto" : undefined}>{dashboard}</div>
+          <AskPanel mode={askMode} onMode={setAskMode} />
+        </div>
       </div>
     </ViewContext.Provider>
   );
