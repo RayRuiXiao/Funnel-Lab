@@ -343,7 +343,7 @@ export function Timeline() {
           )}
         </TitleDropdown>
       </h1>
-      <FilterBar right={<ReliabilityMeter />} />
+      <FilterBar right={<ReliabilityMeter metric={metric} />} />
 
       <section className="rounded-3xl bg-lavender-100 p-4 sm:p-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">

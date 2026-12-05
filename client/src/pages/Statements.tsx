@@ -6,7 +6,7 @@
 // shown competitors on each statement) sits next to the brand by default, as in Tracksuit.
 import { ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { BRANDS, CATEGORY_VIEW, STATEMENTS, waveLabel } from "../../../lib/domain.ts";
+import { BRANDS, CATEGORY_VIEW, METRICS, STATEMENTS, waveLabel, type Metric } from "../../../lib/domain.ts";
 import { api2, pct, type StatementItem } from "../api.ts";
 import { FilterBar } from "../components/FilterBar.tsx";
 import { HoverCard, LikelyCard, isWeak } from "../components/Likely.tsx";
@@ -105,7 +105,7 @@ export function Statements() {
   return (
     <div className="space-y-5">
       <FilterBar
-        right={<ReliabilityMeter />}
+        right={<ReliabilityMeter metric={(METRICS as readonly string[]).includes(gate) ? (gate as Metric) : "PROMPTED_AWARENESS"} />}
         extra={
           <Dropdown label="Metric" value={g.label} width="w-56">
             {(close) => GATES.map((x) => (
