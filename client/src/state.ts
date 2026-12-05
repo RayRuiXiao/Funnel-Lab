@@ -58,5 +58,9 @@ export function useHashParam(name: string): string | null {
 }
 
 /** The question a "Why?" button sends to Ask AI for a significant change. */
+/** "Why?" for a change between two named months (the Timeline's start-to-end badges). */
+export const whyQuestionBetween = (brand: string, metric: string, diff: number, from: string, to: string) =>
+  `Why did ${brand}'s ${metric.toLowerCase()} ${diff < 0 ? "fall" : "rise"} ${Math.round(Math.abs(diff) * 100)} points between ${from} and ${to}? What are the likely causes, and what should we do?`;
+
 export const whyQuestion = (brand: string, metric: string, diff: number, months: number) =>
   `Why did ${brand}'s ${metric.toLowerCase()} ${diff < 0 ? "fall" : "rise"} ${Math.round(Math.abs(diff) * 100)} points over the latest ${months} months? What are the likely causes, and what should we do?`;
