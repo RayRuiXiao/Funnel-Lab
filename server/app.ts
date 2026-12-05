@@ -157,7 +157,7 @@ app.get("/v2/category-views/:id/profile", (c) => {
   if (c.req.query("filters")) throw new ApiError(400, "bad_request", "profile doesn't accept filters — it returns every demographic slice at once");
   const q = validate(z.object({ metric: metricEnum, brand_ids: brandIds }), c.req.query());
   const brands = (q.brand_ids?.length ? q.brand_ids : [CATEGORY_VIEW.account_brand_id]) as BrandId[];
-  return paginate(c, brands.flatMap((b) => profile(b, q.metric, { start, end })));
+  return paginate(c, profile(brands, q.metric, { start, end }));
 });
 
 // ---------- Funnel Lab extensions (NOT part of Tracksuit's API) ----------
