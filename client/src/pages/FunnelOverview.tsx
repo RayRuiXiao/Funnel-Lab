@@ -62,7 +62,7 @@ function Stage({ metric, rows, accountId, hidden, onToggle, months }: {
         >
           {pct(v)}
         </div>
-        {weak && <RangeEnd value={v} ci={item.precision.ci} color={TONE_COLOR[tone]} minWidth="8%" />}
+        {weak && <RangeEnd value={v} ci={item.precision.ci} color={TONE_COLOR[tone]} />}
       </div>
     );
     return weak ? (
