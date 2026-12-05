@@ -367,9 +367,19 @@ export function aiPerception(brand: BrandId) {
   });
 }
 
+/** logged: the team's calendar (fictional here). web: found by web search, kept by a person. manual: a milestone someone added on the Timeline. */
+export type EventSource = "logged" | "web" | "manual";
+type EventRow = { id: number; wave: number; brand_id: BrandId; kind: string; label: string; source: EventSource; url: string | null; sources: string | null; retailer: string | null; detail: string | null; dates: string | null };
+const EVENT_COLS = "id, wave, brand_id, kind, label, source, url, sources, retailer, detail, dates";
+const toEvent = (e: EventRow) => ({
+  ...e, sources: e.sources ? (JSON.parse(e.sources) as string[]) : e.url ? [e.url] : [], period: WAVES[e.wave], brand_name: brandName(e.brand_id),
+});
+
 export function events(from = 0, to = LATEST_WAVE) {
-  return (getDb().prepare("SELECT id, wave, brand_id, kind, label, source, url, sources, retailer, detail, dates FROM events WHERE wave BETWEEN ? AND ? ORDER BY wave, id").all(from, to) as unknown as
-    { id: number; wave: number; brand_id: BrandId; kind: string; label: string; source: "logged" | "web"; url: string | null; sources: string | null; retailer: string | null; detail: string | null; dates: string | null }[]).map((e) => ({
-    ...e, sources: e.sources ? (JSON.parse(e.sources) as string[]) : e.url ? [e.url] : [], period: WAVES[e.wave], brand_name: brandName(e.brand_id),
-  }));
+  return (getDb().prepare(`SELECT ${EVENT_COLS} FROM events WHERE wave BETWEEN ? AND ? ORDER BY wave, id`).all(from, to) as unknown as EventRow[]).map(toEvent);
+}
+
+export function eventById(id: number) {
+  const row = getDb().prepare(`SELECT ${EVENT_COLS} FROM events WHERE id = ?`).get(id) as unknown as EventRow | undefined;
+  return row ? toEvent(row) : undefined;
 }

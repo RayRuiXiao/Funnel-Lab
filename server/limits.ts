@@ -64,5 +64,10 @@ export function takeCampaignEdit(who: string): Verdict {
   return take(`campaign:${who}`, 60, HOUR) ? { ok: true } : { ok: false, reason: "You've reviewed 60 campaigns this hour. Try again later." };
 }
 
+/** Adding or deleting a milestone writes to the shared timeline too: capped per visitor. */
+export function takeMilestoneEdit(who: string): Verdict {
+  return take(`milestone:${who}`, 60, HOUR) ? { ok: true } : { ok: false, reason: "You've changed 60 milestones this hour. Try again later." };
+}
+
 /** Tests only. */
 export const resetLimits = () => hits.clear();

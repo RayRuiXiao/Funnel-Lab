@@ -4,10 +4,11 @@
 // Like Tracksuit's, the badge is the change across the chart: the first month to the last. Hovering a
 // month or a milestone makes that month the start, for every highlighted brand.
 // Campaigns show like Tracksuit's milestones: a dashed line through the chart with a marker on top,
-// solid for logged or kept ones, hollow for web finds waiting for review.
+// solid for logged, kept or hand-added ones, hollow for web finds waiting for review.
 import { useEffect, useMemo, useState } from "react";
 import { BRANDS, CATEGORY_VIEW, METRICS, METRIC_LABEL, WAVES, waveLabel, type Metric } from "../../../lib/domain.ts";
 import { api, labs, pct, type FunnelItem } from "../api.ts";
+import { AddMilestone } from "../components/AddMilestone.tsx";
 import { FindCampaigns, MarkCard, type ActiveMark, type Mark } from "../components/CampaignFinder.tsx";
 import { FilterBar } from "../components/FilterBar.tsx";
 import { MenuItem, MenuLabel, TitleDropdown } from "../components/Menu.tsx";
@@ -287,7 +288,7 @@ export function Timeline() {
     [state.viewId, state.endWave, state.smoothing, JSON.stringify(state.filters), state.brands.join(), metric],
   );
   const waves = Array.from({ length: state.endWave - firstWave + 1 }, (_, i) => firstWave + i);
-  // Market events and web-found campaigns; `rev` reloads them after a search or a review.
+  // Market events and web-found campaigns; `rev` reloads them after a search, a review or a milestone change.
   const [rev, setRev] = useState(0);
   const events = useAsync(() => labs.events(state.viewId), [state.viewId, rev]);
   const pending = useAsync(() => labs.campaignSuggestions(state.viewId), [state.viewId, rev]);
@@ -324,6 +325,8 @@ export function Timeline() {
   const [hoverBrand, setHoverBrand] = useState<string | null>(null);
   const focus = hoverBrand && picked.includes(hoverBrand) ? hoverBrand : picked.find((id) => (series.data ?? []).some((p) => p.brand_id === id));
   const bandShown = !!focus && (series.data ?? []).some((p) => p.brand_id === focus && isWeak(p));
+  // After a search or a new milestone: highlight that brand (markers show for highlighted brands) and reload.
+  const showMarks = (id: string) => { setPicked((p) => (p.includes(id) ? p : [...p, id])); setRev((r) => r + 1); };
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const f = toFilterStrings(state.filters).map((s) => s.split(":")[1]);
   const filteredBy = [`${waveLabel(Math.max(0, state.endWave - state.smoothing + 1))} — ${waveLabel(state.endWave)}`, f.length ? f.join(", ") : "All demographics", CATEGORY_VIEW.category.name, CATEGORY_VIEW.geography.name];
@@ -348,10 +351,10 @@ export function Timeline() {
       <section className="rounded-3xl bg-lavender-100 p-4 sm:p-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg">{METRIC_LABEL[metric]} over time</h2>
-          <FindCampaigns
-            viewId={state.viewId}
-            onSearched={(id) => { setPicked((p) => (p.includes(id) ? p : [...p, id])); setRev((r) => r + 1); }}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <FindCampaigns viewId={state.viewId} onSearched={showMarks} />
+            <AddMilestone viewId={state.viewId} months={waves} onAdded={showMarks} />
+          </div>
         </div>
         <div className="rounded-2xl bg-[#fbf9f5] p-4 sm:p-5">
           <p className="mb-3 text-[11px] text-ink-soft">Filtered by: {filteredBy.join("  |  ")}</p>
@@ -394,7 +397,7 @@ export function Timeline() {
               </ul>
               <p className="mt-2 flex items-start gap-2 px-1 text-[11px] leading-snug text-ink-soft">
                 <svg viewBox="0 0 12 12" className="mt-0.5 size-3 shrink-0" aria-hidden><circle cx="6" cy="6" r="4.5" fill="#fbf9f5" stroke="#6b6185" strokeWidth="1.4" strokeDasharray="2.5 2" /></svg>
-                Markers are campaigns. Hollow ones are web finds: click to review.
+                Markers are milestones. Hollow ones are web finds: click to review.
               </p>
               <p className="mt-3 px-1 text-[11px] leading-snug text-ink-soft">
                 Changes compare <b className="font-semibold text-ink">{waveLabel(fromWave)}</b> with <b className="font-semibold text-ink">{waveLabel(state.endWave)}</b>; hover a month or milestone to compare from there. Filled arrows are real changes: click one to ask why.

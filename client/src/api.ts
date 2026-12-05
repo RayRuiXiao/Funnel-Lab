@@ -128,8 +128,10 @@ export interface ReliabilityReport {
   value: number; range: [number, number]; smallest_detectable_change: number; plain_language: string; fixes: Fix[];
 }
 export interface BoostLead { id: number; status: string; group: string; next_step: string }
-/** A market event on the timeline: logged by the team, or found by web search and kept by a person. */
-export interface MarketEvent { id: number; period: string; brand_id: BrandId; brand_name: string; kind: string; label: string; source: "logged" | "web"; url: string | null; sources: string[]; retailer: string | null; detail: string | null; dates: string | null }
+/** A market event on the timeline: logged by the team, found by web search and kept by a person, or added by hand. */
+export interface MarketEvent { id: number; period: string; brand_id: BrandId; brand_name: string; kind: string; label: string; source: "logged" | "web" | "manual"; url: string | null; sources: string[]; retailer: string | null; detail: string | null; dates: string | null }
+/** A milestone to add by hand. `period` is a survey month, YYYY-MM. */
+export interface NewMilestone { brand_id: string; period: string; kind: string; label: string; detail?: string; dates?: string; retailer?: string }
 export interface CampaignSuggestion {
   id: number; brand_id: BrandId; brand_name: string; period: string; kind: string; label: string; retailer: string; url: string; sources: string[]; detail: string | null; dates: string | null;
   status: "pending" | "kept" | "dismissed"; found_at: string; event_id: number | null;
@@ -150,6 +152,9 @@ export const labs = {
     return readJson<BoostLead>(res);
   },
   events: (id: string) => getAll<MarketEvent>(`/labs/category-views/${id}/events`, {}),
+  addMilestone: (id: string, body: NewMilestone) => postJson<MarketEvent>(`/labs/category-views/${id}/events`, body),
+  deleteMilestone: async (id: string, eventId: number) =>
+    readJson<MarketEvent>(await fetch(`${API_BASE}/v2/labs/category-views/${id}/events/${eventId}`, { method: "DELETE" })),
   campaignSuggestions: (id: string) => getAll<CampaignSuggestion>(`/labs/category-views/${id}/campaign-suggestions`, { status: "pending" }),
   findCampaigns: (id: string, brand_id: string) => postJson<CampaignSearch>(`/labs/category-views/${id}/campaign-suggestions/search`, { brand_id }),
   reviewCampaign: (id: string, suggestionId: number, action: "keep" | "dismiss") =>
