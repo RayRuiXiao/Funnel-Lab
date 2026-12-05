@@ -33,11 +33,11 @@ export const Panel = ({ children, width, align = "left" }: { children: ReactNode
 );
 
 /** The filter-row dropdown: small label above the value, chevron on the right. */
-/** `shrink`: may narrow (value truncates) so a filter row fits on one line; others keep their full width. */
+/** `shrink`: starts narrow and grows into spare room (value truncates), so a filter row fits on one line where it can. */
 export function Dropdown({ label, value, children, width = "w-64", align, shrink }: { label: string; value: string; children: Children; width?: string; align?: "left" | "right"; shrink?: boolean }) {
   const { open, setOpen, ref } = usePopover();
   return (
-    <div className={`relative ${shrink ? "min-w-32 shrink" : "shrink-0"}`} ref={ref}>
+    <div className={`relative ${shrink ? "min-w-32 max-w-72 shrink grow basis-32" : "shrink-0"}`} ref={ref}>
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}

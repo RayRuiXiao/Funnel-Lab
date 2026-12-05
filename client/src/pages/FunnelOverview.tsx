@@ -6,10 +6,11 @@ import { useState } from "react";
 import { BRANDS, CATEGORY_QUESTION, CATEGORY_VIEW, METRICS, METRIC_ABOUT, METRIC_LABEL, brandName, type Metric } from "../../../lib/domain.ts";
 import { api, pct, type FunnelItem } from "../api.ts";
 import { IndicatorBadge } from "../components/IndicatorBadge.tsx";
-import { HoverCard, LikelyCard, RangeEnd, isWeak } from "../components/Likely.tsx";
+import { HoverCard, LikelyCard, RangeEnd, barPos, isWeak } from "../components/Likely.tsx";
 import { periodOf, toFilterStrings, useView, whyQuestion } from "../state.ts";
 import { askAi, useAsync } from "../useAsync.ts";
 
+const BAR_ORIGIN = "3rem"; // room for the % label inside the bar; 0% starts here (see barPos)
 const people = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : `${Math.round(n / 1e3)}k`);
 
 function Disclosure({ label, children }: { label: string; children: React.ReactNode }) {
@@ -57,12 +58,12 @@ function Stage({ metric, rows, accountId, hidden, onToggle, months }: {
           className={`flex h-8 items-center rounded-full px-3 text-xs font-semibold transition-[width] duration-500 ${
             tone === "mine" ? "bg-lavender-500 text-white" : tone === "avg" ? "bg-lavender-300 text-white" : "bg-[#4f3f8a] text-white"
           }`}
-          style={{ width: `${Math.max(v * 100, 8)}%` }}
+          style={{ width: barPos(v, BAR_ORIGIN) }}
           title={weak ? undefined : label}
         >
           {pct(v)}
         </div>
-        {weak && <RangeEnd value={v} ci={item.precision.ci} color={TONE_COLOR[tone]} minWidth="8%" />}
+        {weak && <RangeEnd value={v} ci={item.precision.ci} color={TONE_COLOR[tone]} origin={BAR_ORIGIN} />}
       </div>
     );
     return weak ? (

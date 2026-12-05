@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { BRANDS, CATEGORY_VIEW, INDICATOR_RANK, METRICS, METRIC_LABEL, waveLabel, type Indicator, type Metric } from "../../../lib/domain.ts";
 import { api, api2, pct } from "../api.ts";
 import { IndicatorBadge } from "../components/IndicatorBadge.tsx";
-import { HoverCard, LikelyCard, RangeEnd, isWeak } from "../components/Likely.tsx";
+import { HoverCard, LikelyCard, RangeEnd, barPos, isWeak } from "../components/Likely.tsx";
 import { periodOf, toFilterStrings, useView } from "../state.ts";
 import { useAsync } from "../useAsync.ts";
 
@@ -14,6 +14,7 @@ const ROW = 56; // px per stage row
 const HEAD = 44; // px for the brand-name row
 const LABEL_W = { wide: 132, narrow: 112 };
 const COL_MIN = 210;
+const BAR_ORIGIN = "2rem"; // 0% is a circle as wide as the bar is tall (see barPos)
 
 interface Column {
   id: string;
@@ -157,11 +158,11 @@ function Row({ metric, index, chunk }: { metric: Metric; index: number; chunk: C
             {v !== undefined && (
               <div
                 className={`h-8 rounded-full`}
-                style={{ width: `max(2rem, ${v * 100}%)`, background: SHADE[index], opacity: v === 0 ? 0.15 : 1 }}
+                style={{ width: barPos(v, BAR_ORIGIN), background: SHADE[index], opacity: v === 0 ? 0.15 : 1 }}
                 title={range ? undefined : `${METRIC_LABEL[metric]}: ${pct(v, 1)}`}
               />
             )}
-            {v !== undefined && range && <RangeEnd value={v} ci={range.ci} color={SHADE[index]} minWidth={v === 0 ? "0px" /* the faded 0% pill is too pale for white */ : "2rem"} />}
+            {v !== undefined && range && <RangeEnd value={v} ci={range.ci} color={SHADE[index]} origin={BAR_ORIGIN} />}
           </div>
         );
         return (

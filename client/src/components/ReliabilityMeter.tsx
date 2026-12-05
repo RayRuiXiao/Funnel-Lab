@@ -8,7 +8,7 @@ import { METRIC_LABEL, brandName, CATEGORY_VIEW, type Dimension, type Indicator 
 import { labs, pct, type BoostLead, type Fix, type ReliabilityReport } from "../api.ts";
 import { periodOf, toFilterStrings, useView } from "../state.ts";
 import { useAsync } from "../useAsync.ts";
-import { RangeEnd } from "./Likely.tsx";
+import { RangeEnd, barPos } from "./Likely.tsx";
 
 const TONE = {
   green: { dot: "bg-emerald-500", chip: "border-emerald-200 bg-emerald-50 text-emerald-800", bar: "bg-emerald-400" },
@@ -22,8 +22,8 @@ const ICON = { extend_period: CalendarRange, widen_filter: Users, remove_filter:
 function RangeBar({ value, range }: { value: number; range: [number, number] }) {
   return (
     <div className="relative mt-2 h-5 rounded-full bg-white">
-      <div className="h-5 rounded-full bg-lavender-500" style={{ width: `max(1.25rem, ${value * 100}%)` }} />
-      <RangeEnd value={value} ci={range} color="var(--color-lavender-500)" minWidth="1.25rem" />
+      <div className="h-5 rounded-full bg-lavender-500" style={{ width: barPos(value, "1.25rem") }} />
+      <RangeEnd value={value} ci={range} color="var(--color-lavender-500)" origin="1.25rem" />
     </div>
   );
 }

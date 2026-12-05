@@ -1,7 +1,7 @@
 // Likely ranges, shown the same way on every chart: only when a value rests on under 200 people
 // (Directional or Insufficient), as a soft shape over the range, with the numbers on hover.
 //   Timeline   → a shaded band for one brand, hollow dots
-//   Bars       → |--•--| over the bar: quiet caps at the low and high ends, a ring on the bar's end
+//   Bars       → |--•--| on the bar's own scale: caps at the low and high ends, a ring on the bar's end
 //   Dots       → a shaded capsule for highlighted brands, hollow dots for the rest
 //   Rates      → a dashed chip
 import type { CSSProperties, ReactNode } from "react";
@@ -39,33 +39,34 @@ export function LikelyCard({ title, value, ci, people }: { title?: string; value
 }
 
 /**
- * Likely range for a weak bar, drawn over its track (which must be `relative`) as |--•--|, kept quiet,
- * with a small ring in the bar's colour set just inside the bar's rounded end.
- *
- * The range is coloured by what's underneath it: white over the bar, faint ink past it. The split is
- * the bar's visible end (`minWidth` or the value, whichever is wider), not the value: short bars are
- * padded to a minimum width, so part of the range right of the value still sits on the bar. Two copies
- * of the range are drawn, each clipped to its side of that edge.
- *
- * The ring marks the value itself, so the range is always centred on the number shown. Only on a bar
- * longer than its minimum width does it tuck a few px back into the rounded end (fading in as the bar
- * grows); on a padded short bar it sits exactly at the value (3% → 3% of the track), never at the
- * padded end, so the caps around it are true to the numbers.
+ * Bars on a scale that starts after a minimum: 0% is a circle `origin` wide (so tiny values stay
+ * visible), and the bar's end is exactly its value on the rest of the track. Every bar in a chart
+ * shares the origin, so differences between bars stay proportional, and the end of any bar, its
+ * range caps and its ring all sit on the same scale.
  */
-const RING_INSET = 6; // px back into the rounded end, on bars longer than their minimum width
-const RING_EDGE = 4; // px: keep a 0% ring fully visible at the track's left edge
+export const barPos = (p: number, origin: string) => `calc(${origin} + ${p} * (100% - ${origin}))`;
 
-export function RangeEnd({ value, ci, color, minWidth }: { value: number; ci: [number, number]; color: string; minWidth: string }) {
-  const lo = Math.max(0, Math.min(ci[0], value)) * 100;
-  const hi = Math.min(1, Math.max(ci[1], value)) * 100;
-  const barEnd = `max(${minWidth}, ${value * 100}%)`;
-  const v = `${value * 100}%`;
-  const ring = `max(${RING_EDGE}px, calc(${v} - min(${RING_INSET}px, max(0px, ${v} - ${minWidth}))))`;
+const RING_INSET = 2; // px: the ring sits on the bar's end, a touch inside so it reads as part of the bar
+const RING_CLEAR = 7; // px: caps never come closer than this to the ring's centre (ring radius + a gap)
+
+/**
+ * Likely range for a weak bar, drawn over its track (which must be `relative`) as |--•--| on the
+ * same scale as the bar (`barPos`): white over the bar, faint ink past it, and a small ring in the
+ * bar's colour on the bar's end, which is the value. A cap that would touch the ring (a narrow range)
+ * is nudged just clear of it rather than hidden under it.
+ */
+export function RangeEnd({ value, ci, color, origin }: { value: number; ci: [number, number]; color: string; origin: string }) {
+  const lo = Math.max(0, Math.min(ci[0], value));
+  const hi = Math.min(1, Math.max(ci[1], value));
+  const barEnd = barPos(value, origin);
+  const ring = `calc(${barEnd} - ${RING_INSET}px)`;
+  const loX = `min(${barPos(lo, origin)}, calc(${ring} - ${RING_CLEAR}px))`;
+  const hiX = `max(${barPos(hi, origin)}, calc(${ring} + ${RING_CLEAR}px))`;
   const range = (stroke: string) => (
     <>
-      <span className="absolute top-1/2 h-px -translate-y-1/2" style={{ left: `${lo}%`, width: `${hi - lo}%`, background: stroke }} />
-      {lo > 0 && <span className="absolute top-1/2 h-2.5 w-px -translate-x-1/2 -translate-y-1/2" style={{ left: `${lo}%`, background: stroke }} />}
-      <span className="absolute top-1/2 h-2.5 w-px -translate-x-1/2 -translate-y-1/2" style={{ left: `${hi}%`, background: stroke }} />
+      <span className="absolute top-1/2 h-px -translate-y-1/2" style={{ left: lo < value ? loX : ring, width: `calc(${hiX} - ${lo < value ? loX : ring})`, background: stroke }} />
+      {lo < value && <span className="absolute top-1/2 h-2.5 w-px -translate-x-1/2 -translate-y-1/2" style={{ left: loX, background: stroke }} />}
+      {hi > value && <span className="absolute top-1/2 h-2.5 w-px -translate-x-1/2 -translate-y-1/2" style={{ left: hiX, background: stroke }} />}
     </>
   );
   return (
