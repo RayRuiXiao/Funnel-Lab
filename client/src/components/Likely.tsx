@@ -39,32 +39,35 @@ export function LikelyCard({ title, value, ci, people }: { title?: string; value
 }
 
 /**
- * Likely range for a weak bar, drawn over its track (which must be `relative`) as |--•--|, kept quiet:
- * a thin white line and cap on the bar, a faint ink line and cap past it, and a small ring in the bar's
- * colour set just inside the bar's rounded end so it sits balanced on the bar.
+ * Likely range for a weak bar, drawn over its track (which must be `relative`) as |--•--|, kept quiet,
+ * with a small ring in the bar's colour set just inside the bar's rounded end.
  *
- * The ring follows the value (less a few px to sit inside the rounded end), never the bar's minimum
- * width: short bars are padded to a minimum width, and placing the ring at that padded end made a 0%
- * value look like it sat at the end of a full pill. On a padded bar it stays near the left, at least
- * RING_MIN from the start, inside the visible pill.
+ * The range is coloured by what's underneath it: white over the bar, faint ink past it. The split is
+ * the bar's visible end (`minWidth` or the value, whichever is wider), not the value: short bars are
+ * padded to a minimum width, so part of the range right of the value still sits on the bar. Two copies
+ * of the range are drawn, each clipped to its side of that edge.
+ *
+ * The ring follows the value (less a few px), never the padded end, so a 0% bar doesn't look full.
  */
 const RING_INSET = 6; // px from the value back into the bar's rounded end
 const RING_MIN = 14; // px: keep the ring inside the left cap of a tiny bar
 
-export function RangeEnd({ value, ci, color }: { value: number; ci: [number, number]; color: string }) {
+export function RangeEnd({ value, ci, color, minWidth }: { value: number; ci: [number, number]; color: string; minWidth: string }) {
   const lo = Math.max(0, Math.min(ci[0], value)) * 100;
   const hi = Math.min(1, Math.max(ci[1], value)) * 100;
+  const barEnd = `max(${minWidth}, ${value * 100}%)`;
   const ring = `max(${RING_MIN}px, calc(${value * 100}% - ${RING_INSET}px))`;
-  const line = "pointer-events-none absolute top-1/2 h-px -translate-y-1/2";
-  const cap = "pointer-events-none absolute top-1/2 h-2.5 w-px -translate-x-1/2 -translate-y-1/2";
-  const onBar = "rgba(255,255,255,0.75)";
-  const offBar = "rgba(59,47,92,0.35)";
+  const range = (stroke: string) => (
+    <>
+      <span className="absolute top-1/2 h-px -translate-y-1/2" style={{ left: `${lo}%`, width: `${hi - lo}%`, background: stroke }} />
+      {lo > 0 && <span className="absolute top-1/2 h-2.5 w-px -translate-x-1/2 -translate-y-1/2" style={{ left: `${lo}%`, background: stroke }} />}
+      <span className="absolute top-1/2 h-2.5 w-px -translate-x-1/2 -translate-y-1/2" style={{ left: `${hi}%`, background: stroke }} />
+    </>
+  );
   return (
     <span className="pointer-events-none absolute inset-0 z-[2]" aria-hidden>
-      <span className={line} style={{ left: `${lo}%`, width: `max(0px, calc(${ring} - ${lo}%))`, background: onBar }} />
-      {lo > 0 && <span className={cap} style={{ left: `${lo}%`, background: onBar }} />}
-      <span className={line} style={{ left: ring, width: `max(0px, calc(${hi}% - ${ring}))`, background: offBar }} />
-      <span className={cap} style={{ left: `max(${hi}%, calc(${ring} + 8px))`, background: offBar }} />
+      <span className="absolute inset-0" style={{ clipPath: `inset(0 calc(100% - ${barEnd}) 0 0)` }}>{range("rgba(255,255,255,0.8)")}</span>
+      <span className="absolute inset-0" style={{ clipPath: `inset(0 0 0 ${barEnd})` }}>{range("rgba(59,47,92,0.35)")}</span>
       <span className="absolute top-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white" style={{ left: ring, boxShadow: `0 0 0 1.5px ${color}` }} />
     </span>
   );

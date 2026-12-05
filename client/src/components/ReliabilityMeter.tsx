@@ -23,7 +23,7 @@ function RangeBar({ value, range }: { value: number; range: [number, number] }) 
   return (
     <div className="relative mt-2 h-5 rounded-full bg-white">
       <div className="h-5 rounded-full bg-lavender-500" style={{ width: `max(1.25rem, ${value * 100}%)` }} />
-      <RangeEnd value={value} ci={range} color="var(--color-lavender-500)" />
+      <RangeEnd value={value} ci={range} color="var(--color-lavender-500)" minWidth="1.25rem" />
     </div>
   );
 }
