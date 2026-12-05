@@ -128,7 +128,7 @@ export interface ReliabilityReport {
   value: number; range: [number, number]; smallest_detectable_change: number; plain_language: string; fixes: Fix[];
 }
 export interface BoostLead { id: number; status: string; group: string; next_step: string }
-/** A market event on the timeline: logged by the team, found by web search and kept by a person, or added by hand. */
+/** A market event on the timeline: from the market calendar, found by web search and kept by a person, or added by hand. */
 export interface MarketEvent { id: number; period: string; brand_id: BrandId; brand_name: string; kind: string; label: string; source: "logged" | "web" | "manual"; url: string | null; sources: string[]; retailer: string | null; detail: string | null; dates: string | null }
 /** A milestone to add by hand. `period` is a survey month, YYYY-MM. */
 export interface NewMilestone { brand_id: string; period: string; kind: string; label: string; detail?: string; dates?: string; retailer?: string }

@@ -248,7 +248,7 @@ app.post("/v2/labs/category-views/:id/chat", async (c) => {
   return c.json({ ...(await chat(body.messages, body.call)), notice: SYNTHETIC_NOTICE });
 });
 
-// Market events used to line up timing: the fictional logged ones, web-found campaigns a person kept,
+// Market events used to line up timing: the market calendar, web-found campaigns a person kept,
 // and milestones added by hand on the Timeline.
 app.get("/v2/labs/category-views/:id/events", (c) => {
   requireView(c);

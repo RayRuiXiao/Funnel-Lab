@@ -8,7 +8,7 @@
 // Pipeline: is the move real? → where in the funnel? → who moved (shift-share)?
 // → where is it concentrated? → which perception moved with it (statement
 // drivers)? → who benefited (competitors)? → what external signals line up (AI
-// perception, logged events)? → ranked, falsifiable hypotheses + how to confirm.
+// perception, the market calendar and the team's milestones)? → ranked, falsifiable hypotheses + how to confirm.
 
 import Anthropic from "@anthropic-ai/sdk";
 import {
@@ -177,7 +177,7 @@ export async function diagnose(input: DiagnoseInput, opts: { narrate?: boolean }
     }))
     .sort((a, b) => dir * (b.test.diff - a.test.diff) * -1);
 
-  // 7. External signals: what AI assistants say (alternative data) + logged events.
+  // 7. External signals: what AI assistants say (alternative data) + events (market calendar, the team's milestones, kept web finds).
   const ai = aiPerception(brand);
   const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(xs.length, 1);
   const inWin = (w: Window) => ai.filter((r) => r.wave >= w.start && r.wave <= w.end);
@@ -461,10 +461,10 @@ const eventName = (e: { label: string; brand_id: string }) => {
   return label.toLowerCase().includes(name.toLowerCase()) ? label : `${name} – ${label}`;
 };
 type Event = ReturnType<typeof events>[number];
-/** Ranks the team's own entries first: a milestone they added, then a web find they kept, then the logged calendar. */
+/** Ranks the team's own entries first: a milestone they added, then a web find they kept, then the market calendar. */
 const SOURCE_RANK: Record<EventSource, number> = { manual: 0, web: 1, logged: 2 };
 /** How a cause names where its event came from, so the team sees their own milestones being used. */
-const SOURCE_WORDS: Record<EventSource, string> = { manual: "your team's milestone", web: "a campaign your team found and kept", logged: "a logged event" };
+const SOURCE_WORDS: Record<EventSource, string> = { manual: "your team's milestone", web: "a campaign your team found and kept", logged: "a campaign on the market calendar" };
 const KIND_WORD: Record<string, string> = { campaign: "campaign", promotion: "offer", product: "launch", pricing: "price change", seasonality: "season" };
 /**
  * The event that best explains a move for `brand`: the team's own entries first, then the kind that
