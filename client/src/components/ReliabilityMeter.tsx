@@ -86,7 +86,7 @@ function BoostDialog({ report, onClose }: { report: ReliabilityReport; onClose: 
             <ul className="list-disc space-y-1 pl-5 text-[13px] text-ink-soft">{b.notes.map((n) => <li key={n}>{n}</li>)}</ul>
             <label className="block text-xs text-ink-soft">
               What's it for? (optional)
-              <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={2} className="mt-1 w-full rounded-xl border border-[#e4dfec] p-2.5 text-sm text-ink outline-none focus:border-lavender-500 focus:ring-2 focus:ring-lavender-100" placeholder="e.g. Q1 Auckland student campaign" />
+              <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={2} className="mt-1 w-full rounded-xl border border-[#e4dfec] p-2.5 text-sm text-ink outline-none focus:border-lavender-500 focus:ring-2 focus:ring-lavender-100" placeholder="e.g. Q1 Auckland EV test-drive campaign" />
             </label>
             {error && <p className="text-xs text-red-ok">{error}</p>}
             <button type="button" disabled={busy} onClick={send} className="w-full rounded-full bg-lavender-500 py-2.5 font-semibold text-white disabled:opacity-60">

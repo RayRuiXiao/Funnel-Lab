@@ -4,31 +4,37 @@
 // category views, PROMPTED_AWARENESS-style metric enums, "Age:18 to 24 years"
 // demographic filters, RELIABLE / DIRECTIONAL / INSUFFICIENT indicators.
 //
-// Brand names are real; every number and event in this demo is SYNTHETIC.
+// Brand names are real. Survey numbers are SYNTHETIC; logged events are real, sourced campaigns.
 
 export const SYNTHETIC_NOTICE =
-  "Synthetic demo data — not real survey results. Brand names are used for illustration only.";
+  "Synthetic demo survey data — not real survey results. Brand names are used for illustration; logged campaigns are real and sourced.";
 
 export const CATEGORY_VIEW = {
-  id: "cv_dermo_skincare_nz",
-  category: { id: "dermocosmetic-skincare", name: "Dermocosmetic skincare" },
+  id: "cv_new_cars_nz",
+  category: { id: "new-cars", name: "New cars" },
   geography: { id: "nz", name: "New Zealand" },
-  account_brand_id: "la-roche-posay",
+  account_brand_id: "tesla",
   adults: 3_950_000,
-  penetration: 0.46, // share of adults who buy the category (screener; fixed in this demo)
+  penetration: 0.12, // share in the market for a new car (screener; fixed in this demo)
+  in_category: "have bought a new car in the past year or plan to in the next",
 };
 
+/** Tesla is the client. Traditional brands (mass and luxury) and the newer Chinese brands it competes with. */
 export const BRANDS = [
-  { id: "la-roche-posay", name: "La Roche-Posay", color: "#8f7fd0", is_account_brand: true },
-  { id: "cerave", name: "CeraVe", color: "#5aa9d6" },
-  { id: "cetaphil", name: "Cetaphil", color: "#e6b65c" },
-  { id: "avene", name: "Avène", color: "#e88f7a" },
-  { id: "bioderma", name: "Bioderma", color: "#d495c0" },
-  { id: "aveeno", name: "Aveeno", color: "#8cc9a3" },
-  { id: "neutrogena", name: "Neutrogena", color: "#7c8db0" },
+  { id: "tesla", name: "Tesla", color: "#8f7fd0", is_account_brand: true },
+  { id: "toyota", name: "Toyota", color: "#e88f7a" },
+  { id: "honda", name: "Honda", color: "#5aa9d6" },
+  { id: "kia", name: "Kia", color: "#7c8db0" },
+  { id: "mercedes-benz", name: "Mercedes-Benz", color: "#9aa0a6" },
+  { id: "bmw", name: "BMW", color: "#b0b86a" },
+  { id: "audi", name: "Audi", color: "#d495c0" },
+  { id: "porsche", name: "Porsche", color: "#e6b65c" },
+  { id: "byd", name: "BYD", color: "#6fc2c0" },
+  { id: "mg", name: "MG", color: "#f0a35e" },
+  { id: "jaecoo", name: "Jaecoo", color: "#8cc9a3" },
 ] as const;
 export type BrandId = (typeof BRANDS)[number]["id"];
-export const ACCOUNT_BRAND: BrandId = "la-roche-posay";
+export const ACCOUNT_BRAND: BrandId = "tesla";
 export const brandName = (id: string) => BRANDS.find((b) => b.id === id)?.name ?? id;
 
 /** Funnel metrics (API v2 enum names). Every value is a share of category buyers, 0–1. */
@@ -45,24 +51,24 @@ export const METRIC_LABEL: Record<Metric, string> = {
 export const METRIC_ABOUT: Record<Metric, { means: string; question: string }> = {
   PROMPTED_AWARENESS: {
     means: "who are aware of the brand when prompted",
-    question: "Which of these skincare brands have you heard of? (Brand logos are shown.)",
+    question: "Which of these car brands have you heard of? (Brand logos are shown.)",
   },
   CONSIDERATION: {
-    means: "who would consider buying the brand",
-    question: "Which of these brands would you consider next time you buy skincare?",
+    means: "who would consider the brand for their next car",
+    question: "Which of these brands would you consider for your next car?",
   },
   INVESTIGATION: {
     means: "who have looked into the brand",
-    question: "Which of these brands have you looked into, for example by reading reviews, checking ingredients or asking a pharmacist?",
+    question: "Which of these brands have you looked into, for example by visiting a showroom, booking a test drive or reading reviews?",
   },
-  USAGE: { means: "who have bought the brand recently", question: "Which of these brands have you bought in the last 12 months?" },
-  PREFERENCE: { means: "who prefer the brand over all others", question: "Which one of these brands would you most prefer to buy?" },
+  USAGE: { means: "who own the brand or bought it recently", question: "Which of these brands do you own, or have you bought in the last 12 months?" },
+  PREFERENCE: { means: "who prefer the brand over all others", question: "Which one of these brands would you most prefer for your next car?" },
 };
 
 /** The screener that decides who is in the category (the base for category penetration). */
 export const CATEGORY_QUESTION = {
-  question: "In the past 12 months, have you bought any dermocosmetic skincare, for example from a pharmacy?",
-  options: ["Yes (qualifies)", "No", "Not yet, but likely in the next 12 months (qualifies)"],
+  question: "Have you bought a new car in the past 12 months, or are you planning to buy one in the next 12 months?",
+  options: ["Bought one in the past 12 months (qualifies)", "Planning to buy in the next 12 months (qualifies)", "Neither"],
 };
 
 /** Consecutive conversion pairs, named like the v2 `conversion_metrics` field. */
@@ -83,19 +89,20 @@ export const DIMENSION_NAMES = Object.keys(DIMENSIONS) as Dimension[];
 /** DB column per dimension (internal). */
 export const DIMENSION_COLUMN: Record<Dimension, string> = { Gender: "gender", Age: "age", Region: "region", "Household income": "income" };
 
-/** Category-buyer profile used as weighting targets (skincare buyers skew female). */
+/** Category-buyer profile used as weighting targets (new-car buyers in NZ skew male, older and higher-income). */
 export const CATEGORY_PROFILE: Record<Dimension, number[]> = {
-  Gender: [0.66, 0.34],
-  Age: [0.15, 0.21, 0.18, 0.16, 0.14, 0.16],
-  Region: [0.35, 0.12, 0.12, 0.09, 0.07, 0.05, 0.2],
-  "Household income": [0.24, 0.33, 0.24, 0.19],
+  Gender: [0.42, 0.58],
+  Age: [0.07, 0.16, 0.2, 0.2, 0.19, 0.18],
+  Region: [0.35, 0.11, 0.13, 0.09, 0.07, 0.05, 0.2],
+  "Household income": [0.18, 0.32, 0.27, 0.23],
 };
 
 export const STATEMENTS = [
-  "Is recommended by dermatologists",
-  "Is gentle on sensitive skin",
-  "Gets visible results",
   "Is good value for money",
+  "Is reliable",
+  "Is innovative",
+  "Is a premium brand",
+  "Has good after-sales service",
   "Is a brand I trust",
   "Is for people like me",
 ] as const;

@@ -8,8 +8,8 @@ import { getDb } from "./db.ts";
 import { resetLimits } from "./limits.ts";
 import { setOpenRouterFetch } from "./llm.ts";
 
-const LABS = "/v2/labs/category-views/cv_dermo_skincare_nz";
-const BRAND = "avene"; // Dec 2025 – Jan 2026 for Avène: outside every window the other test files diagnose
+const LABS = "/v2/labs/category-views/cv_new_cars_nz";
+const BRAND = "porsche"; // Dec 2025 for Porsche: outside every window the other test files diagnose
 
 const reply = (items: object[], cited: string[]) => ({
   model: "test",
@@ -37,16 +37,16 @@ const req = async (path: string, init?: { method: string; body?: object }) => {
 };
 const search = () => req("/campaign-suggestions/search", { method: "POST", body: { brand_id: BRAND } });
 
-const CW = "https://www.chemistwarehouse.co.nz/avene-sun-sale/";
-const FARMERS = "https://www.farmers.co.nz/avene-summer";
-const CW2 = "https://www.chemistwarehouse.co.nz/catalogue";
-const base = { month: "2025-12", kind: "promotion", retailer: "Chemist Warehouse", channel: "major retailer", scope: "range", dates: "1–14 Dec 2025" };
+const CW = "https://www.porsche.com/nz/offers/macan-finance/";
+const FARMERS = "https://www.nzautocar.co.nz/porsche-macan-finance-offer";
+const CW2 = "https://www.porsche.com/nz/models/";
+const base = { month: "2025-12", kind: "promotion", retailer: "Porsche Centres", channel: "major retailer", scope: "range", dates: "1–14 Dec 2025" };
 const CANDIDATES = [
-  { ...base, label: "Avène 30% off all sun care", detail: "30% off the Avène sun care range in store and online.", sources: [CW] }, // 0: kept
-  { ...base, label: "Avène gift set reduced", scope: "single product", sources: [CW, FARMERS] }, // 1: one product
-  { ...base, label: "Avène summer catalogue", sources: [CW, CW2] }, // 2: two pages, same site
-  { ...base, label: "Avène pop-up", sources: [CW, FARMERS] }, // 3: not verified
-  { ...base, label: "Avène old sale", month: "2024-03", sources: [CW, FARMERS] }, // 4: before the survey
+  { ...base, label: "Porsche 1.9% finance on the Macan range", detail: "1.9% finance on every Macan model at Porsche Centres nationwide.", sources: [CW] }, // 0: kept
+  { ...base, label: "Porsche one demo car reduced", scope: "single product", sources: [CW, FARMERS] }, // 1: one product
+  { ...base, label: "Porsche summer brochure", sources: [CW, CW2] }, // 2: two pages, same site
+  { ...base, label: "Porsche pop-up", sources: [CW, FARMERS] }, // 3: not verified
+  { ...base, label: "Porsche old offer", month: "2024-03", sources: [CW, FARMERS] }, // 4: before the survey
   { month: "soon", kind: "promotion", label: "x" }, // unreadable
 ];
 const VERDICTS = [
@@ -72,11 +72,11 @@ describe("campaign finder", () => {
     expect(status).toBe(200);
     expect(requests).toHaveLength(2);
     expect(requests[0].plugins).toEqual([{ id: "web", max_results: 10 }]);
-    expect(requests[0].messages[0].content).toMatch(/markdown on one product or one gift set is NOT a campaign/);
-    expect(requests[1].messages[1].content).toMatch(/^0\. Avène: Avène 30% off all sun care/);
+    expect(requests[0].messages[0].content).toMatch(/one-off deal from a single dealership on one car is NOT a campaign/);
+    expect(requests[1].messages[1].content).toMatch(/^0\. Porsche: Porsche 1\.9% finance on the Macan range/);
     expect(body.found).toHaveLength(1);
     expect(body.found[0]).toMatchObject({
-      label: "Avène 30% off all sun care", period: "2025-12-01", status: "pending", url: CW,
+      label: "Porsche 1.9% finance on the Macan range", period: "2025-12-01", status: "pending", url: CW,
       sources: [CW, FARMERS], // the made-up link is dropped: no search returned it
     });
     expect(body.dropped).toEqual({ not_verified: 1, not_a_campaign: 1, too_few_sources: 1, outside_survey: 1, duplicate: 0, unreadable: 1 });
@@ -102,7 +102,7 @@ describe("campaign finder", () => {
     const kept = await req(`/campaign-suggestions/${pending[0].id}/keep`, { method: "POST" });
     expect(kept.body).toMatchObject({ status: "kept", event_id: expect.any(Number) });
     expect((await req("/events")).body.items).toContainEqual(expect.objectContaining({
-      brand_id: BRAND, source: "web", url: CW, sources: [CW, FARMERS], label: "Avène 30% off all sun care", retailer: "Chemist Warehouse", period: "2025-12-01",
+      brand_id: BRAND, source: "web", url: CW, sources: [CW, FARMERS], label: "Porsche 1.9% finance on the Macan range", retailer: "Porsche Centres", period: "2025-12-01",
     }));
     expect((await req(`/campaign-suggestions/${pending[0].id}/dismiss`, { method: "POST" })).status).toBe(409);
   });

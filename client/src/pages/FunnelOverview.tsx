@@ -179,10 +179,10 @@ export function FunnelOverview() {
         <hr className="my-4 border-[#bfe5c8]" />
         <p className="flex items-center justify-center gap-1 text-sm">
           Category penetration
-          <Info className="size-3.5 text-ink-soft" aria-label="The share of adults who buy in the category" />
+          <Info className="size-3.5 text-ink-soft" aria-label="The share of adults in the category" />
         </p>
         <div className="my-2 flex justify-center"><Ring value={CATEGORY_VIEW.penetration} /></div>
-        <p className="text-sm">{pct(CATEGORY_VIEW.penetration)} of people we surveyed have bought in this category.</p>
+        <p className="text-sm">{pct(CATEGORY_VIEW.penetration)} of adults we surveyed {CATEGORY_VIEW.in_category}.</p>
         <p className="mt-2 text-sm text-ink-soft">
           That's about {people(inCategory)} adults out of {people(CATEGORY_VIEW.adults)} in {CATEGORY_VIEW.geography.name} who are active in the category.
         </p>

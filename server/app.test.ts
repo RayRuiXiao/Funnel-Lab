@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { app } from "./app.ts";
 
-const VIEW = "/v2/category-views/cv_dermo_skincare_nz";
+const VIEW = "/v2/category-views/cv_new_cars_nz";
 const get = async (path: string) => {
   const res = await app.request(path);
   return { status: res.status, body: (await res.json()) as any };
@@ -13,7 +13,7 @@ describe("category views", () => {
   it("lists views with a null next_token on the last page", async () => {
     const { status, body } = await get("/v2/category-views");
     expect(status).toBe(200);
-    expect(body.items[0]).toMatchObject({ id: "cv_dermo_skincare_nz", brand: { name: "La Roche-Posay" } });
+    expect(body.items[0]).toMatchObject({ id: "cv_new_cars_nz", brand: { name: "Tesla" } });
     expect(body.next_token).toBeNull();
   });
   it("returns metadata with name/value dimensions", async () => {
@@ -33,15 +33,15 @@ describe("funnel", () => {
 
   it("returns percent as a 0–1 decimal with a sample indicator", async () => {
     const { body } = await get(`${VIEW}/funnel${q(base)}`);
-    const pt = body.items.find((i: any) => i.brand_id === "la-roche-posay" && i.metric === "CONSIDERATION");
+    const pt = body.items.find((i: any) => i.brand_id === "tesla" && i.metric === "CONSIDERATION");
     expect(pt.value.percent).toBeGreaterThan(0);
     expect(pt.value.percent).toBeLessThan(1);
     expect(pt.sample.indicator).toBe("RELIABLE");
     expect(pt.is_account_brand).toBe(true);
   });
 
-  it("detects the planted La Roche-Posay consideration drop as significant", async () => {
-    const { body } = await get(`${VIEW}/funnel${q({ ...base, brand_ids: '["la-roche-posay"]', metrics: '["CONSIDERATION"]' })}`);
+  it("detects the planted Tesla consideration drop as significant", async () => {
+    const { body } = await get(`${VIEW}/funnel${q({ ...base, brand_ids: '["tesla"]', metrics: '["CONSIDERATION"]' })}`);
     expect(body.items).toHaveLength(1);
     expect(body.items[0].change.diff).toBeLessThan(-0.03);
     expect(body.items[0].change.is_significant).toBe(true);
@@ -79,7 +79,7 @@ describe("funnel", () => {
       pages++;
     } while (token && pages < 50);
     expect(token).toBeNull();
-    expect(total).toBe(3 * 7 * 5); // periods × brands × metrics
+    expect(total).toBe(3 * 11 * 5); // periods × brands × metrics
   });
 
   it("rejects a tampered next_token", async () => {
@@ -119,7 +119,7 @@ describe("investigation stage", () => {
     const { body } = await get(`${VIEW}/funnel${q({ ...period, minimum_indicator: "INSUFFICIENT" })}`);
     const items = body.items as any[];
     const brands = [...new Set(items.map((i) => i.brand_id))];
-    expect(brands).toHaveLength(7);
+    expect(brands).toHaveLength(11);
     for (const b of brands) {
       const v = (m: string) => items.find((r) => r.brand_id === b && r.metric === m).value.percent;
       expect(v("INVESTIGATION")).toBeLessThanOrEqual(v("CONSIDERATION"));
@@ -127,7 +127,7 @@ describe("investigation stage", () => {
     }
   });
   it("adds two conversion steps: consideration → investigation → usage", async () => {
-    const { body } = await get(`${VIEW}/conversion${q({ ...period, brand_ids: '["la-roche-posay"]' })}`);
+    const { body } = await get(`${VIEW}/conversion${q({ ...period, brand_ids: '["tesla"]' })}`);
     expect(body.items.map((i: any) => i.metric)).toEqual([
       "PROMPTED_AWARENESS-CONSIDERATION", "CONSIDERATION-INVESTIGATION", "INVESTIGATION-USAGE", "USAGE-PREFERENCE",
     ]);

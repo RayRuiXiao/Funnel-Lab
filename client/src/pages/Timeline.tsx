@@ -269,7 +269,7 @@ export function Timeline() {
   const { state } = useView();
   const [metric, setMetric] = useState<Metric>("PROMPTED_AWARENESS");
   const [picked, setPicked] = useState<string[]>([CATEGORY_VIEW.account_brand_id]);
-  // Links from Ask AI: #/funnel/timeline?metric=CONSIDERATION&brand=cerave
+  // Links from Ask AI: #/funnel/timeline?metric=CONSIDERATION&brand=byd
   const metricParam = useHashParam("metric");
   const brandParam = useHashParam("brand");
   useEffect(() => {

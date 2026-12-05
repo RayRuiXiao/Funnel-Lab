@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { app } from "./app.ts";
 
-const LABS = "/v2/labs/category-views/cv_dermo_skincare_nz";
+const LABS = "/v2/labs/category-views/cv_new_cars_nz";
 const get = async (path: string) => {
   const res = await app.request(path);
   return { status: res.status, body: (await res.json()) as any };

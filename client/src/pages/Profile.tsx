@@ -154,7 +154,7 @@ function BreakdownCard({ dim, values, base, brand, className = "" }: { dim: Dime
   );
 }
 
-/** "Skews towards women (69% vs 66%) and Auckland (38% vs 35%)": the biggest over-indexes vs the comparison. */
+/** "Skews towards men (64% vs 58%) and Auckland (38% vs 35%)": the biggest over-indexes vs the comparison. */
 function KeyTakeaway({ brand, base, metric }: { brand: Series; base: Series; metric: Metric }) {
   const items = DIMENSION_NAMES.flatMap((d) =>
     Object.keys(base.shares)

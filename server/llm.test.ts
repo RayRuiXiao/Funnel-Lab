@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { app } from "./app.ts";
 import { OPENROUTER_DEFAULT_MODEL, llmProvider, setOpenRouterFetch } from "./llm.ts";
 
-const VIEW = "/v2/labs/category-views/cv_dermo_skincare_nz";
+const VIEW = "/v2/labs/category-views/cv_new_cars_nz";
 const choice = (message: object, finish_reason = "stop") => ({ model: "deepseek/deepseek-v4.1-flash-1017", choices: [{ finish_reason, message }] });
 const call = (id: string, name: string, args: unknown) => ({ id, type: "function", function: { name, arguments: typeof args === "string" ? args : JSON.stringify(args) } });
 
@@ -49,7 +49,7 @@ describe("chat via OpenRouter", () => {
 
   it("runs tools in a loop and returns the answer with its working", async () => {
     const requests = script([
-      choice({ content: null, tool_calls: [call("c1", "get_funnel", { filters: ["Region:Auckland"], brand_ids: ["la-roche-posay"] })] }, "tool_calls"),
+      choice({ content: null, tool_calls: [call("c1", "get_funnel", { filters: ["Region:Auckland"], brand_ids: ["tesla"] })] }, "tool_calls"),
       choice({ content: "In Auckland, consideration is 35%." }),
     ]);
     const { status, body } = await post("How is LRP doing in Auckland?");
@@ -131,9 +131,9 @@ describe("chat via OpenRouter", () => {
       ],
     } }] };
     const requests = script([
-      choice({ content: null, tool_calls: [call("c1", "diagnose_change", {}), call("c2", "search_web", { query: "La Roche-Posay New Zealand price 2026" })] }, "tool_calls"),
+      choice({ content: null, tool_calls: [call("c1", "diagnose_change", {}), call("c2", "search_web", { query: "Tesla New Zealand price 2026" })] }, "tool_calls"),
       search,
-      choice({ content: null, tool_calls: [call("c3", "search_web", { query: "CeraVe New Zealand promotion 2026" }), call("c4", "search_web", { query: "one too many" })] }, "tool_calls"),
+      choice({ content: null, tool_calls: [call("c3", "search_web", { query: "BYD New Zealand promotion 2026" }), call("c4", "search_web", { query: "one too many" })] }, "tool_calls"),
       search,
       choice({ content: "Consideration fell 7 points.\n\n**Outside context:** a price rise was reported [The Post](https://example.com/a)." }),
     ]);

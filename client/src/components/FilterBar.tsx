@@ -48,7 +48,7 @@ export function FilterBar({ showBrands = true, showDemographics = true, right, e
 
       {showDemographics && (
         <Dropdown label="Demographics" value={demoLabel} width="w-72" shrink>
-          <MenuNote>Stack groups freely (e.g. Female + 18 to 24 + Auckland). The reliability meter says when a group gets too small, and how to fix it.</MenuNote>
+          <MenuNote>Stack groups freely (e.g. Female + 25 to 34 + Auckland). The reliability meter says when a group gets too small, and how to fix it.</MenuNote>
           <div className="max-h-80 overflow-auto">
             {DIMENSION_NAMES.map((d) => (
               <MenuGroup key={d} label={d} count={state.filters[d]?.length} defaultOpen={!!state.filters[d]?.length}>

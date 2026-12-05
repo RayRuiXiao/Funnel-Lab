@@ -6,6 +6,7 @@ type DatabaseSync = DatabaseSyncT;
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ACCOUNT_BRAND } from "../lib/domain.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const DB_PATH = process.env.FUNNEL_LAB_DB ?? path.join(here, "..", "data", "funnel-lab.db");
@@ -29,7 +30,7 @@ CREATE TABLE IF NOT EXISTS brand_responses (
   brand_id TEXT NOT NULL,
   aware INTEGER NOT NULL,
   consider INTEGER NOT NULL,
-  investigate INTEGER NOT NULL,  -- looked into it (reviews, ingredients, asked a pharmacist)
+  investigate INTEGER NOT NULL,  -- looked into it (showroom visit, test drive, reviews)
   usage INTEGER NOT NULL,
   prefer INTEGER NOT NULL,
   PRIMARY KEY (respondent_id, brand_id)
@@ -123,6 +124,13 @@ export function getDb(): DatabaseSync {
       db.close();
       db = undefined;
       throw new Error(`${DB_PATH} was seeded by an older version (no Investigation stage). Run: npm run seed`);
+    }
+    // Seeded for a different example (e.g. the earlier skincare one): its brands aren't this category's.
+    const anyRow = db.prepare("SELECT 1 FROM brand_responses LIMIT 1").get();
+    if (anyRow && !db.prepare("SELECT 1 FROM brand_responses WHERE brand_id = ? LIMIT 1").get(ACCOUNT_BRAND)) {
+      db.close();
+      db = undefined;
+      throw new Error(`${DB_PATH} was seeded for a different example (no ${ACCOUNT_BRAND} data). Run: npm run seed`);
     }
     // Databases made before web events existed: add the columns in place (no reseed needed).
     const evCols = db.prepare("PRAGMA table_info(events)").all() as { name: string }[];

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { app } from "./app.ts";
 import { resetLimits } from "./limits.ts";
 
-const VIEW = "/v2/labs/category-views/cv_dermo_skincare_nz";
+const VIEW = "/v2/labs/category-views/cv_new_cars_nz";
 const OTHER_SITE = "https://example-dashboard.github.io";
 const from = (ip: string, init: RequestInit = {}) => ({ ...init, headers: { "x-forwarded-for": `${ip}, 10.0.0.1`, "content-type": "application/json", ...(init.headers ?? {}) } });
 
