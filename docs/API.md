@@ -202,8 +202,8 @@ With `narrate=false` you get only the computed evidence, quickly and without cal
 | `statement_drivers` | Beliefs that moved with the metric. |
 | `competitors` | Who gained. |
 | `ai_signal`, `events` | Outside signals used to line up timing. |
-| `hypotheses` | Ranked explanations, each with its `confidence`, `evidence`, a way to confirm it, and a `plain` version with a next step for the client brand (also when the brand asked about is a competitor). Kinds: `perception`, `competitor`, `campaign` (the brand's own campaign lines up with a rise), `reach`, `noise`, and `unexplained` (a real change nothing on the timeline explains yet: try Find campaigns). When citing an event, the team's own milestones come first, then web finds they kept, then the logged calendar. |
-| `ruled_out` | Logged events that were checked and don't explain the move. |
+| `hypotheses` | Ranked explanations, each with its `confidence`, `evidence`, a way to confirm it, and a `plain` version with a next step for the client brand (also when the brand asked about is a competitor). Kinds: `perception`, `competitor`, `campaign` (the brand's own campaign lines up with a rise), `reach`, `noise`, and `unexplained` (a real change nothing on the timeline explains yet: try Find campaigns). When citing an event, the team's own milestones come first, then web finds they kept, then the market calendar. |
+| `ruled_out` | Events that were checked and don't explain the move. |
 | `narrative` | The written summary. |
 
 When the headline isn't significant, `hypotheses` holds only "most likely noise".
@@ -216,7 +216,7 @@ How AI assistants describe each brand, by month (synthetic): `mention_rate`, `se
 
 Market events (campaigns, pack changes, seasonality) used to line up timing in a diagnosis.
 
-Each event has `source`: `logged` (the team's own calendar; fictional in this demo), `web` (found by the campaign finder below and kept by a person) or `manual` (a milestone added on the Timeline); `url` and `sources`, the source pages for web events; and, when known, `retailer` (where it ran), `detail` (what they did) and `dates` (when, as written). The Timeline shows them as milestone markers; diagnosis and Ask AI line changes up against all of them, preferring `logged` and `manual` events over `web` ones when several match.
+Each event has `source`: `logged` (the market calendar: real campaigns researched for this demo), `web` (found by the campaign finder below and kept by a person) or `manual` (a milestone added on the Timeline); `url` and `sources`, the source pages for web events; and, when known, `retailer` (where it ran), `detail` (what they did) and `dates` (when, as written). The Timeline shows them as milestone markers; diagnosis and Ask AI line changes up against all of them, citing `manual` first, then `web`, then `logged` when several match, and only call `manual` and `web` ones the team's.
 
 ### `POST /v2/labs/category-views/{id}/events`
 

@@ -39,12 +39,17 @@ export interface ToolDef<S extends z.ZodRawShape = z.ZodRawShape> {
   surfaces?: Surface[];
   run: (input: z.infer<z.ZodObject<S>>, ctx: ToolContext) => unknown | Promise<unknown>;
 }
-/** Web-found events say so and carry their link, so answers can cite them as outside context. Hand-added ones say who added them. */
+/** Where each event came from, so answers call only the team's own entries "yours". Web finds carry their link. */
+export const EVENT_SOURCE: Record<EventSource, string> = {
+  logged: "market calendar (researched for the demo, not added by the team)",
+  web: "web search, kept by the team",
+  manual: "added by the team on the timeline",
+};
 const webSource = (e: { source: EventSource; url: string | null; retailer?: string | null; detail?: string | null }) => ({
   ...(e.retailer ? { where: e.retailer } : {}),
   ...(e.detail ? { detail: e.detail } : {}),
-  ...(e.source === "web" ? { source: "web search, kept by the team", url: e.url } : {}),
-  ...(e.source === "manual" ? { source: "added by the team on the timeline" } : {}),
+  source: EVENT_SOURCE[e.source],
+  ...(e.source === "web" ? { url: e.url } : {}),
 });
 const tool = <S extends z.ZodRawShape>(t: ToolDef<S>) => t as unknown as ToolDef;
 
@@ -172,7 +177,7 @@ export const TOOLS: ToolDef[] = [
     name: "diagnose_change",
     title: "Why did this move?",
     description:
-      "Root-cause diagnosis of a brand metric change: is it real, where in the funnel, who moved, which perception moved with it, which competitor gained, what AI assistants and logged events show. Returns ranked hypotheses with evidence, caveats and how to confirm. Use for any 'why' question.",
+      "Root-cause diagnosis of a brand metric change: is it real, where in the funnel, who moved, which perception moved with it, which competitor gained, what AI assistants show, and which events line up (the market calendar plus the team's own milestones and kept web finds). Returns ranked hypotheses with evidence, caveats and how to confirm. Use for any 'why' question.",
     input: {
       brand_id: brandId().default(ACCOUNT_BRAND), metric: metric().default("CONSIDERATION"), filters: filters(), end_period: endPeriod(),
       from_period: z.string().optional().describe(
@@ -201,7 +206,7 @@ export const TOOLS: ToolDef[] = [
           indicator: r.concentration.indicator, sample_size: r.concentration.size,
         },
         hypotheses: r.hypotheses,
-        // The events in these months (logged, the team's milestones, kept web finds), so the model doesn't need get_events.
+        // The events in these months (market calendar, the team's milestones, kept web finds), so the model doesn't need get_events.
         events_in_window: r.events.map((e) => ({ month: e.period.slice(0, 7), brand: e.brand_name, kind: e.kind, label: e.label, ...webSource(e) })),
         ruled_out: r.ruled_out,
         ai_signal: r.ai_signal,
@@ -226,8 +231,9 @@ export const TOOLS: ToolDef[] = [
     name: "get_events",
     title: "Market events",
     description:
-      "Every campaign, pricing change and competitor activity on the timeline over all 12 months: the team's logged events (fictional in this demo) " +
-      "plus real promotions found by web search that a person kept (these carry a source link), plus milestones the team added on the timeline. " +
+      "Every campaign, pricing change and competitor activity on the timeline over all 12 months: the market calendar (real campaigns researched " +
+      "for this demo, not added by the team), plus promotions found by web search that a person kept (these carry a source link), plus milestones " +
+      "the team added on the timeline. Each event's source says which. " +
       "Don't call it after diagnose_change: that already includes the events in its period. Use it for questions about the market calendar itself.",
     input: {},
     readOnly: true,
@@ -294,6 +300,7 @@ Accuracy (never break these):
 - Only call a change real when a tool marks it significant. Otherwise say it's within normal ups and downs.
 - For "why" questions, call diagnose_change first and give its ranked explanations. Use the exact brand, metric, months, group and rolling period the question names. Say once, briefly, that survey data shows a link, not proof.
 - When a cause cites the team's own milestone or a campaign they found and kept, say so ("your milestone …"): it's their knowledge being used.
+- Market calendar events aren't the team's: name them plainly ("BYD's Pick Your Perk offer"), never "your milestone", "your logged event" or "your record".
 - search_web gives outside context only. Use it after diagnose_change when real-world news could explain the timing (prices, launches, promotions, campaigns), or when asked about market news. Never let it change a survey number or which cause ranks first.
 - If a group is too small (INSUFFICIENT), don't present its number as fact. Say too few people were surveyed, and offer the free fix from check_reliability.
 - Before request_sample_boost, offer the free fixes and get a clear yes.

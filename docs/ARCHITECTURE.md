@@ -50,7 +50,7 @@ flowchart LR
 4. **Where is it concentrated?** The top two dimensions that actually narrow the base, with reliability attached.
 5. **Which belief moved with it?** Each statement's change × its lift on the metric.
 6. **Who gained?** Competitors, overall and inside the segment.
-7. **What do outside signals show?** AI-assistant perception and logged events, used to line up timing.
+7. **What do outside signals show?** AI-assistant perception and events (the market calendar, the team's milestones and kept web finds), used to line up timing.
 8. **Ranked, falsifiable hypotheses,** each with a way to confirm it. Decoy events are named and ruled out.
 
 Only after that does a model write a summary, and only from that evidence. If the change isn't significant, step 1 returns "most likely noise" and nothing else.

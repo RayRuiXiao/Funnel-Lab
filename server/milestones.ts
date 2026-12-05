@@ -1,6 +1,6 @@
 // Milestones added by hand on the Timeline, as in Tracksuit: "Add milestones for yourself,
 // competitors or the category." They're stored as events with source 'manual', so the Timeline,
-// diagnosis and Ask AI treat them like the team's logged events. Only manual ones can be deleted.
+// diagnosis and Ask AI use them like any other event, and cite them first. Only manual ones can be deleted.
 
 import { BRANDS, WAVES, type BrandId } from "../lib/domain.ts";
 import { getDb } from "./db.ts";
@@ -34,12 +34,12 @@ export function addMilestone(m: NewMilestone) {
   return eventById(row.id)!;
 }
 
-/** Deletes a milestone added by hand. Logged and web-found events belong to the team's record: 409. */
+/** Deletes a milestone added by hand. Market calendar events and kept web finds can't be deleted: 409. */
 export function deleteMilestone(id: number) {
   const e = eventById(id);
   if (!e) throw new ApiError(404, "event_not_found", `No event with id ${id}.`);
   if (e.source !== "manual") {
-    const what = e.source === "web" ? "a web find kept by the team" : "logged by the team";
+    const what = e.source === "web" ? "a web find kept by the team" : "on the market calendar";
     throw new ApiError(409, "not_manual", `Only milestones added by hand can be deleted. This one is ${what}.`);
   }
   getDb().prepare("DELETE FROM events WHERE id = ?").run(id);

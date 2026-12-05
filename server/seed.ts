@@ -288,7 +288,7 @@ function main() {
         insAi.run(w, b.id, model, row.mention_rate, row.sentiment, row.associations, row.sample_answer);
       }
 
-  // Real, sourced campaigns from the past year (see server/campaign-calendar.ts), logged by "the team".
+  // Real, sourced campaigns from the past year (see server/campaign-calendar.ts): the market calendar.
   const insEvt = db.prepare("INSERT INTO events (wave, brand_id, kind, label, retailer, detail, dates, url, sources) VALUES (?,?,?,?,?,?,?,?,?)");
   for (const e of CAMPAIGNS) {
     const wave = WAVES.findIndex((d) => d.startsWith(e.month));

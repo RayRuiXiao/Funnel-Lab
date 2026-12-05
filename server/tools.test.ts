@@ -33,6 +33,21 @@ describe("tool registry", () => {
     expect(d.hypotheses[0].title).toMatch(/value for money/);
   });
 
+  it("only calls the team's own entries theirs: calendar campaigns are labelled as the market calendar", async () => {
+    const d = await call("diagnose_change", {});
+    const cited = d.hypotheses.flatMap((h: any) => [...h.evidence, ...h.plain.points]).filter((t: string) => /Pick Your Perk/.test(t));
+    expect(cited.length).toBeGreaterThan(0);
+    expect(cited.join(" ")).toMatch(/a campaign on the market calendar/);
+    expect(cited.join(" ")).not.toMatch(/your (team|milestone|logged|record)|\blogged\b/i); // ("Pick Your Perk" is the offer's name)
+    expect(d.events_in_window.every((e: any) => typeof e.source === "string")).toBe(true);
+    expect(d.events_in_window.find((e: any) => /Pick Your Perk/.test(e.label)).source).toMatch(/^market calendar \(.*not added by the team\)$/);
+    const events = await call("get_events");
+    expect(new Set(events.map((e: any) => e.source))).toContain("market calendar (researched for the demo, not added by the team)");
+    const { INSTRUCTIONS } = await import("./tools.ts");
+    expect(INSTRUCTIONS).toMatch(/Market calendar events aren't the team's/);
+    expect(byName("get_events").description).not.toMatch(/team's logged/);
+  });
+
   it("trend, statements, reliability, AI perception and events all answer", async () => {
     expect((await call("get_trend", { metric: "CONSIDERATION", brand_ids: ["tesla"] })).brands[0].latest_change.significant).toBe(true);
     expect((await call("get_statements", {})).rows.some((r: any) => r.statement === "Is good value for money")).toBe(true);

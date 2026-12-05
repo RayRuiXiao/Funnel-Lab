@@ -368,7 +368,7 @@ export function aiPerception(brand: BrandId) {
   });
 }
 
-/** logged: the team's calendar (fictional here). web: found by web search, kept by a person. manual: a milestone someone added on the Timeline. */
+/** logged: the market calendar (real campaigns researched for the demo). web: found by web search, kept by a person. manual: a milestone someone added on the Timeline. */
 export type EventSource = "logged" | "web" | "manual";
 type EventRow = { id: number; wave: number; brand_id: BrandId; kind: string; label: string; source: EventSource; url: string | null; sources: string | null; retailer: string | null; detail: string | null; dates: string | null };
 const EVENT_COLS = "id, wave, brand_id, kind, label, source, url, sources, retailer, detail, dates";

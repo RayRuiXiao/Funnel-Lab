@@ -1,6 +1,6 @@
 // Real marketing activity in New Zealand, December 2025 – November 2026, for every brand in the
 // category view: launches, price changes, festive offers, campaigns. Each entry is sourced; the
-// seed logs them as the team's market calendar (events, source "logged"), so the Timeline, the
+// seed loads them as the market calendar (events, source "logged"), so the Timeline, the
 // diagnosis and Ask AI can line survey moves up against what actually ran.
 //
 // Researched from public sources (manufacturer releases and NZ motoring and business media).
