@@ -4,7 +4,7 @@
 //   wide   → one row: logo · sections · brand
 //   narrow → menu button + logo · brand; sections open from the menu
 // The brand block never wraps onto its own row; it truncates as a last resort.
-import { FlaskConical, Menu, X } from "lucide-react";
+import { Menu, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { CategoryView } from "../api.ts";
 
@@ -54,8 +54,13 @@ export function Navbar({ view, routes, current }: { view?: CategoryView; routes:
           )}
         </div>
 
-        <a href="#/funnel/overview" className="flex shrink-0 items-center gap-2 whitespace-nowrap pb-2.5 text-lg font-semibold tracking-tight @md:text-xl">
-          <FlaskConical className="size-5" aria-hidden /> Funnel Lab
+        {/* Wordmark only, like Tracksuit's header; the flask mark is the favicon. */}
+        <a
+          href="#/funnel/overview"
+          className="shrink-0 whitespace-nowrap pb-2.5 font-display text-[22px] font-normal leading-none tracking-[-0.015em] @md:text-[26px]"
+          aria-label="Funnel Lab home"
+        >
+          Funnel Lab
         </a>
 
         {/* Wide: sections inline and centred. */}
