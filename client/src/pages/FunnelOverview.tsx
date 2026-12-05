@@ -6,7 +6,7 @@ import { useState } from "react";
 import { BRANDS, CATEGORY_QUESTION, CATEGORY_VIEW, METRICS, METRIC_ABOUT, METRIC_LABEL, brandName, type Metric } from "../../../lib/domain.ts";
 import { api, pct, type FunnelItem } from "../api.ts";
 import { IndicatorBadge } from "../components/IndicatorBadge.tsx";
-import { BAR_ABOVE_RANGE, HoverCard, LikelyCard, RangeEnd, isWeak } from "../components/Likely.tsx";
+import { HoverCard, LikelyCard, RangeEnd, isWeak } from "../components/Likely.tsx";
 import { periodOf, toFilterStrings, useView, whyQuestion } from "../state.ts";
 import { askAi, useAsync } from "../useAsync.ts";
 
@@ -48,13 +48,12 @@ function Stage({ metric, rows, accountId, hidden, onToggle, months }: {
   const shown = rows.filter((r) => r.brand_id === accountId || !hidden.includes(r.brand_id)).sort((a, b) => Number(b.brand_id === accountId) - Number(a.brand_id === accountId) || b.value.percent - a.value.percent);
   const ch = mine?.change;
 
-  const TONE_COLOR = { mine: "var(--color-lavender-500)", rival: "#4f3f8a", avg: "var(--color-lavender-300)" };
   const bar = (v: number, tone: "mine" | "rival" | "avg", label?: string, item?: FunnelItem) => {
     const weak = item && isWeak(item.sample);
     const track = (
       <div className="relative h-8 rounded-full bg-white/80">
         <div
-          className={`flex h-8 items-center rounded-full px-3 text-xs font-semibold transition-[width] duration-500 ${weak ? BAR_ABOVE_RANGE : ""} ${
+          className={`flex h-8 items-center rounded-full px-3 text-xs font-semibold transition-[width] duration-500 ${
             tone === "mine" ? "bg-lavender-500 text-white" : tone === "avg" ? "bg-lavender-300 text-white" : "bg-[#4f3f8a] text-white"
           }`}
           style={{ width: `${Math.max(v * 100, 8)}%` }}
@@ -62,7 +61,7 @@ function Stage({ metric, rows, accountId, hidden, onToggle, months }: {
         >
           {pct(v)}
         </div>
-        {weak && <RangeEnd value={v} ci={item.precision.ci} color={TONE_COLOR[tone]} />}
+        {weak && <RangeEnd value={v} ci={item.precision.ci} />}
       </div>
     );
     return weak ? (

@@ -1,8 +1,10 @@
 // Statements, laid out like Tracksuit's: Metric sits in the filter row, the heading says who was
 // asked ("Those who are aware of the brand believe it…", expandable), each statement is a dot
-// strip, and clicking brands in the legend turns their dots into labelled pills.
+// strip, and clicking brands in the legend turns their dots into labelled pills. Like Tracksuit, pills
+// that would overlap are packed side by side (a small dot stays at each true value), and hovering any
+// dot or pill brings it to the front with its number.
 import { ChevronRight } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BRANDS, CATEGORY_VIEW, STATEMENTS, waveLabel } from "../../../lib/domain.ts";
 import { api2, pct } from "../api.ts";
 import { FilterBar } from "../components/FilterBar.tsx";
@@ -11,6 +13,34 @@ import { Dropdown, MenuItem } from "../components/Menu.tsx";
 import { ReliabilityMeter } from "../components/ReliabilityMeter.tsx";
 import { periodOf, toFilterStrings, useHashParam, useView } from "../state.ts";
 import { useAsync } from "../useAsync.ts";
+
+const PILL_W = 40; // px, a "57%" pill
+const GAP = 2;
+
+/** Packs pills so none overlap, keeping their order: centres in px, within [PILL_W/2, width - PILL_W/2]. */
+export function packPills(xs: number[], width: number): number[] {
+  const half = PILL_W / 2;
+  const out = xs.map((x) => Math.min(Math.max(x, half), width - half));
+  for (let i = 1; i < out.length; i++) out[i] = Math.max(out[i], out[i - 1] + PILL_W + GAP);
+  for (let i = out.length - 1; i >= 0; i--) {
+    const limit = i === out.length - 1 ? width - half : out[i + 1] - PILL_W - GAP;
+    out[i] = Math.min(out[i], limit);
+  }
+  return out;
+}
+
+/** Width of an element in px, kept up to date. */
+function useWidth<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [width, setWidth] = useState(600);
+  useEffect(() => {
+    if (!ref.current) return;
+    const ro = new ResizeObserver(([e]) => setWidth(e.contentRect.width));
+    ro.observe(ref.current);
+    return () => ro.disconnect();
+  }, []);
+  return { ref, width };
+}
 
 const GATES = [
   { id: "PROMPTED_AWARENESS", label: "Awareness", who: "Those who are aware of the brand when prompted" },
@@ -42,6 +72,7 @@ export function Statements() {
   const focus = hoverBrand && picked.includes(hoverBrand) ? hoverBrand : picked.find((id) => (state.brands as string[]).includes(id));
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const f = toFilterStrings(state.filters).map((s) => s.split(":")[1]);
+  const { ref: stripRef, width } = useWidth<HTMLDivElement>();
   const filteredBy = [`${waveLabel(Math.max(0, state.endWave - state.smoothing + 1))} — ${waveLabel(state.endWave)}`, f.length ? f.join(", ") : "All demographics", CATEGORY_VIEW.category.name, CATEGORY_VIEW.geography.name];
 
   return (
@@ -73,10 +104,20 @@ export function Statements() {
         <div className="rounded-2xl bg-[#fbf9f5] p-4 sm:p-5">
           <p className="mb-4 text-[11px] text-ink-soft">Filtered by: {filteredBy.join("  |  ")}</p>
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_220px]">
-            <div className="space-y-7">
+            <div className="space-y-7" ref={stripRef}>
               <div className="flex justify-between text-[10px] text-ink-soft"><span>0%</span><span>{pct(max)}</span></div>
               {STATEMENTS.map((st) => {
-                const rows = shown.filter((d) => d.statement === st).sort((a, b) => Number(picked.includes(a.brand_id)) - Number(picked.includes(b.brand_id)));
+                const rows = shown.filter((d) => d.statement === st);
+                const dots = rows.filter((r) => !picked.includes(r.brand_id));
+                const pills = rows.filter((r) => picked.includes(r.brand_id)).sort((a, b) => a.value.percent - b.value.percent);
+                const trueX = (v: number) => (v / max) * width;
+                const packed = packPills(pills.map((r) => trueX(r.value.percent)), width);
+                const cardFor = (r: (typeof rows)[number]) => {
+                  const name = BRANDS.find((x) => x.id === r.brand_id)!.name;
+                  return isWeak(r.sample)
+                    ? <LikelyCard title={name} value={r.value.percent} ci={r.precision.ci} people={r.sample.size} />
+                    : <><b>{name}</b> {pct(r.value.percent)} <span className="text-ink-soft">· {r.sample.size} people</span></>;
+                };
                 return (
                   <div key={st}>
                     <p className="mb-2.5 text-sm">{st}</p>
@@ -94,32 +135,37 @@ export function Statements() {
                           />
                         );
                       })}
-                      {rows.map((r) => {
-                        const b = BRANDS.find((x) => x.id === r.brand_id)!;
-                        const left = `${(r.value.percent / max) * 100}%`;
-                        const weak = isWeak(r.sample);
-                        const on = picked.includes(r.brand_id);
-                        const card = weak
-                          ? <LikelyCard title={b.name} value={r.value.percent} ci={r.precision.ci} people={r.sample.size} />
-                          : <><b>{b.name}</b> {pct(r.value.percent)} <span className="text-ink-soft">· {r.sample.size} people</span></>;
+                      {/* Other brands: small dots at their values (hollow = under 200 people). */}
+                      {dots.map((r) => {
+                        const color = BRANDS.find((x) => x.id === r.brand_id)!.color;
                         return (
-                          <HoverCard
-                            key={r.brand_id}
-                            className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 outline-none ${on ? "z-10" : "hover:z-20"}`}
-                            style={{ left }}
-                            card={card}
-                          >
-                            {on ? (
-                              <span className="block rounded-full px-2 py-0.5 text-[10px] font-semibold text-white ring-2 ring-[#fbf9f5]" style={{ background: b.color }}>
+                          <HoverCard key={r.brand_id} className="absolute top-1/2 z-[1] -translate-x-1/2 -translate-y-1/2 outline-none hover:z-30 focus:z-30" style={{ left: trueX(r.value.percent) }} card={cardFor(r)}>
+                            <span
+                              className="block size-3 rounded-full ring-2 ring-[#fbf9f5]"
+                              style={isWeak(r.sample) ? { background: "#fbf9f5", boxShadow: `inset 0 0 0 2px ${color}` } : { background: color }}
+                            />
+                          </HoverCard>
+                        );
+                      })}
+                      {/* Highlighted brands: labelled pills, packed so numbers never overlap. A pill moved off its
+                          value leaves a small dot on the strip at the true value. */}
+                      {pills.map((r, i) => {
+                        const color = BRANDS.find((x) => x.id === r.brand_id)!.color;
+                        const moved = Math.abs(packed[i] - trueX(r.value.percent)) > 4;
+                        return (
+                          <span key={r.brand_id}>
+                            {moved && (
+                              <span className="pointer-events-none absolute top-1/2 z-[2] size-2 -translate-x-1/2 -translate-y-1/2 rounded-full ring-1 ring-[#fbf9f5]" style={{ left: trueX(r.value.percent), background: color }} aria-hidden />
+                            )}
+                            <HoverCard className="absolute top-1/2 z-10 -translate-x-1/2 -translate-y-1/2 outline-none hover:z-30 focus:z-30" style={{ left: packed[i] }} card={cardFor(r)}>
+                              <span
+                                className="block rounded-full py-0.5 text-center text-[10px] font-semibold text-white ring-2 ring-[#fbf9f5]"
+                                style={{ width: PILL_W, background: color }}
+                              >
                                 {pct(r.value.percent)}
                               </span>
-                            ) : (
-                              <span
-                                className="block size-3 rounded-full ring-2 ring-[#fbf9f5]"
-                                style={weak ? { background: "#fbf9f5", boxShadow: `inset 0 0 0 2px ${b.color}` } : { background: b.color }}
-                              />
-                            )}
-                          </HoverCard>
+                            </HoverCard>
+                          </span>
                         );
                       })}
                     </div>

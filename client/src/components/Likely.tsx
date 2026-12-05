@@ -1,7 +1,7 @@
 // Likely ranges, shown the same way on every chart: only when a value rests on under 200 people
 // (Directional or Insufficient), as a soft shape over the range, with the numbers on hover.
 //   Timeline   → a shaded band for one brand, hollow dots
-//   Bars       → a faint ghost behind the bar out to the high end, and a thin tick at the low end
+//   Bars       → |--•--| over the bar: caps at the low and high ends, a dot at the value
 //   Dots       → a shaded capsule for highlighted brands, hollow dots for the rest
 //   Rates      → a dashed chip
 import type { CSSProperties, ReactNode } from "react";
@@ -38,20 +38,27 @@ export function LikelyCard({ title, value, ci, people }: { title?: string; value
   );
 }
 
-/** Puts the bar above the ghost: add to the bar element when a RangeEnd is in the same track. */
-export const BAR_ABOVE_RANGE = "relative z-[1]";
-
 /**
- * Likely range for a weak bar, drawn in the bar's track (which must be `relative`): a faint ghost
- * behind the bar reaching the high end, and a thin white tick on the bar at the low end.
+ * Likely range for a weak bar, drawn over the bar's track (which must be `relative`) as |--•--|:
+ * caps at the low and high ends, a line between, and a dot at the value. A white halo under the
+ * dark strokes keeps it readable on light and dark bars alike.
  */
-export function RangeEnd({ value, ci, color }: { value: number; ci: [number, number]; color: string }) {
-  const lo = Math.max(0, Math.min(ci[0], value));
-  const hi = Math.min(1, Math.max(ci[1], value));
+export function RangeEnd({ value, ci }: { value: number; ci: [number, number] }) {
+  const lo = Math.max(0, Math.min(ci[0], value)) * 100;
+  const hi = Math.min(1, Math.max(ci[1], value)) * 100;
+  const v = value * 100;
+  const strokes = (color: string, width: number) => (
+    <g stroke={color} strokeWidth={width} strokeLinecap="round">
+      <line x1={`${lo}%`} x2={`${hi}%`} y1="50%" y2="50%" />
+      <line x1={`${lo}%`} x2={`${lo}%`} y1="28%" y2="72%" />
+      <line x1={`${hi}%`} x2={`${hi}%`} y1="28%" y2="72%" />
+    </g>
+  );
   return (
-    <>
-      <span className="pointer-events-none absolute inset-y-0 left-0 z-0 rounded-full" style={{ width: `max(2rem, ${hi * 100}%)`, background: color, opacity: 0.28 }} aria-hidden />
-      {lo > 0.03 && <span className="pointer-events-none absolute inset-y-1.5 z-[2] w-0.5 -translate-x-1/2 rounded-full bg-white/80" style={{ left: `${lo * 100}%` }} aria-hidden />}
-    </>
+    <svg className="pointer-events-none absolute inset-0 z-[2] h-full w-full overflow-visible" aria-hidden>
+      {strokes("rgba(255,255,255,0.85)", 4)}
+      {strokes("#3b2f5c", 1.5)}
+      <circle cx={`${v}%`} cy="50%" r="3.5" fill="white" stroke="#3b2f5c" strokeWidth="1.5" />
+    </svg>
   );
 }

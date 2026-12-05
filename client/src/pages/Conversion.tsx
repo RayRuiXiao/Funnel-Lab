@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { BRANDS, CATEGORY_VIEW, INDICATOR_RANK, METRICS, METRIC_LABEL, waveLabel, type Indicator, type Metric } from "../../../lib/domain.ts";
 import { api, api2, pct } from "../api.ts";
 import { IndicatorBadge } from "../components/IndicatorBadge.tsx";
-import { BAR_ABOVE_RANGE, HoverCard, LikelyCard, RangeEnd, isWeak } from "../components/Likely.tsx";
+import { HoverCard, LikelyCard, RangeEnd, isWeak } from "../components/Likely.tsx";
 import { periodOf, toFilterStrings, useView } from "../state.ts";
 import { useAsync } from "../useAsync.ts";
 
@@ -156,12 +156,12 @@ function Row({ metric, index, chunk }: { metric: Metric; index: number; chunk: C
           <div className="relative h-8 min-w-0 flex-1 rounded-full bg-white/40">
             {v !== undefined && (
               <div
-                className={`h-8 rounded-full ${range ? BAR_ABOVE_RANGE : ""}`}
+                className={`h-8 rounded-full`}
                 style={{ width: `max(2rem, ${v * 100}%)`, background: SHADE[index], opacity: v === 0 ? 0.15 : 1 }}
                 title={range ? undefined : `${METRIC_LABEL[metric]}: ${pct(v, 1)}`}
               />
             )}
-            {v !== undefined && range && <RangeEnd value={v} ci={range.ci} color={SHADE[index]} />}
+            {v !== undefined && range && <RangeEnd value={v} ci={range.ci} />}
           </div>
         );
         return (
