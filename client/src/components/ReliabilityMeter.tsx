@@ -4,7 +4,7 @@
 
 import { CalendarRange, CheckCircle2, ChevronRight, Filter, Rocket, Users, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { METRIC_LABEL, brandName, CATEGORY_VIEW, type Dimension, type Indicator } from "../../../lib/domain.ts";
+import { METRIC_LABEL, brandName, CATEGORY_VIEW, type Dimension, type Indicator, type Metric } from "../../../lib/domain.ts";
 import { labs, pct, type BoostLead, type Fix, type ReliabilityReport } from "../api.ts";
 import { periodOf, toFilterStrings, useView } from "../state.ts";
 import { useAsync } from "../useAsync.ts";
@@ -99,15 +99,16 @@ function BoostDialog({ report, onClose }: { report: ReliabilityReport; onClose: 
   );
 }
 
-export function ReliabilityMeter() {
+/** `metric`: the metric the page is showing (Timeline's "Show trends for", Statements' Metric); pages that show every stage use Consideration. */
+export function ReliabilityMeter({ metric = "CONSIDERATION" }: { metric?: Metric }) {
   const { state, set } = useView();
   const [open, setOpen] = useState(false);
   const [boosting, setBoosting] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const filters = toFilterStrings(state.filters);
   const report = useAsync(
-    () => labs.reliability(state.viewId, { filters, metric: "CONSIDERATION", end_period: periodOf(state).end_period, smoothing: `${state.smoothing}mo` }),
-    [state.viewId, state.endWave, state.smoothing, filters.join("|")],
+    () => labs.reliability(state.viewId, { filters, metric, end_period: periodOf(state).end_period, smoothing: `${state.smoothing}mo` }),
+    [state.viewId, state.endWave, state.smoothing, filters.join("|"), metric],
   );
   useEffect(() => {
     const close = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && !boosting && setOpen(false);
