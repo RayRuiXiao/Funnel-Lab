@@ -110,7 +110,7 @@ export const CATEGORY_QUESTION = {
 
 /**
  * Conversion pairs, named like the v2 `conversion_metrics` field: each stage to the next, then
- * Consideration to Usage, the longer step the Conversion page's Display menu offers (as in Tracksuit).
+ * Consideration to Usage, which the Conversion page shows when Investigation is unticked (skipped).
  */
 export const CONVERSION_METRICS = [
   "PROMPTED_AWARENESS-CONSIDERATION", "CONSIDERATION-INVESTIGATION", "INVESTIGATION-USAGE", "USAGE-PREFERENCE",

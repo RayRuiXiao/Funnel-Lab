@@ -1,7 +1,7 @@
 // Conversion board, laid out like Tracksuit's: stage labels down the left, one column per brand.
 // In each column the current value sits on the left of its bar, and conversion rates (the share of
 // one stage that reaches a later one) sit on a rail on the right. Which steps the rail shows is
-// chosen in the Display menu: Recommended (all five), Consecutive (each stage to the next), or any mix.
+// chosen in the Display menu: each stage to the next, Recommended ticks all four.
 import { ChevronDown, Rows2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -31,7 +31,7 @@ interface Column {
   name: string;
   isMe: boolean;
   values: Partial<Record<Metric, number>>;
-  /** Conversion rate for each step, e.g. "CONSIDERATION-PREFERENCE". */
+  /** Conversion rate for each step, e.g. "CONSIDERATION-INVESTIGATION". */
   conv: Partial<Record<ConversionMetric, number>>;
   /** Likely ranges, only for values on under 200 people (keyed like values / conv). */
   ranges: Partial<Record<Metric, Range>>;
@@ -47,30 +47,22 @@ export const step = (id: ConversionMetric): Step => {
   return { id, from: METRICS.indexOf(a), to: METRICS.indexOf(b) };
 };
 const stepName = (s: Step, sep = " to ") => `${METRIC_LABEL[METRICS[s.from]]}${sep}${METRIC_LABEL[METRICS[s.to]]}`;
-/** Two steps share a stretch of the rail (Consideration to Usage spans Investigation). */
-export const overlaps = (a: Step, b: Step) => a.from < b.to && b.from < a.to;
-
-/** Steps on the rail, each in a lane: the main line, or a bracket beside it for one that overlaps. */
-export type Laned = Step & { lane: number };
-export function withLanes(steps: Step[]): Laned[] {
-  const placed: Laned[] = [];
-  // Short steps take the main line first, so a long step that overlaps them goes beside it.
-  for (const s of [...steps].sort((a, b) => a.to - a.from - (b.to - b.from) || a.from - b.from)) {
-    let lane = 0;
-    while (placed.some((p) => p.lane === lane && overlaps(p, s))) lane++;
-    placed.push({ ...s, lane });
-  }
-  return placed;
-}
-
-/** The Display menu's steps, in Tracksuit's order. Recommended turns on all five. */
-export const ALL_STEPS: ConversionMetric[] = [
-  "PROMPTED_AWARENESS-CONSIDERATION", "CONSIDERATION-USAGE", "CONSIDERATION-INVESTIGATION", "INVESTIGATION-USAGE", "USAGE-PREFERENCE",
+/** The Display menu's four options, each stage to the next. Recommended ticks all four. */
+export const OPTIONS: ConversionMetric[] = [
+  "PROMPTED_AWARENESS-CONSIDERATION", "CONSIDERATION-INVESTIGATION", "INVESTIGATION-USAGE", "USAGE-PREFERENCE",
 ];
-export const CONSECUTIVE: ConversionMetric[] = ALL_STEPS.filter((id) => step(id).to - step(id).from === 1);
-const same = (a: ConversionMetric[], b: ConversionMetric[]) => a.length === b.length && a.every((x) => b.includes(x));
+/**
+ * What the rail draws for the ticked options. With Consideration to Investigation unticked,
+ * Investigation is skipped: the step into Usage starts at Consideration (Consideration to Usage),
+ * so the line runs straight from Consideration to Usage.
+ */
+export function railSteps(picked: ConversionMetric[]): Step[] {
+  const skip = !picked.includes("CONSIDERATION-INVESTIGATION");
+  return OPTIONS.filter((id) => picked.includes(id)).map((id) => step(skip && id === "INVESTIGATION-USAGE" ? "CONSIDERATION-USAGE" : id));
+}
+const allOn = (picked: ConversionMetric[]) => OPTIONS.every((id) => picked.includes(id));
 // Kept while you move around the app; back to Recommended on refresh (as in Tracksuit).
-let remembered: ConversionMetric[] = ALL_STEPS;
+let remembered: ConversionMetric[] = OPTIONS;
 
 /** How many brand columns fit next to the labels. */
 function useColumns() {
@@ -96,8 +88,7 @@ export function Conversion() {
   const { ref, cols, labelW } = useColumns();
   const [picked, setPickedState] = useState(remembered);
   const setPicked = (ids: ConversionMetric[]) => { remembered = ids; setPickedState(ids); };
-  const steps = withLanes(picked.map(step));
-  const lanes = Math.max(1, ...steps.map((s) => s.lane + 1));
+  const steps = railSteps(picked);
 
   const end = p.end_period;
   const columns: Column[] = BRANDS.filter((b) => state.brands.includes(b.id)).map((b) => {
@@ -152,7 +143,7 @@ export function Conversion() {
 
       <div ref={ref} className="mt-6 space-y-10">
         {chunks.map((chunk, ci) => (
-          <Board key={ci} chunk={chunk} cols={cols} labelW={labelW} steps={steps} lanes={lanes} />
+          <Board key={ci} chunk={chunk} cols={cols} labelW={labelW} steps={steps} />
         ))}
       </div>
       <p className="mt-6 text-[11px] text-ink-soft">
@@ -162,7 +153,7 @@ export function Conversion() {
   );
 }
 
-function Board({ chunk, cols, labelW, steps, lanes }: { chunk: Column[]; cols: number; labelW: number; steps: Laned[]; lanes: number }) {
+function Board({ chunk, cols, labelW, steps }: { chunk: Column[]; cols: number; labelW: number; steps: Step[] }) {
   const grid = { gridTemplateColumns: `${labelW}px repeat(${cols}, minmax(0, 1fr))` };
   const colLeft = (i: number) => `calc(${labelW}px + (100% - ${labelW}px) * ${i} / ${cols})`;
   const colWidth = `calc((100% - ${labelW}px) / ${cols})`;
@@ -190,14 +181,14 @@ function Board({ chunk, cols, labelW, steps, lanes }: { chunk: Column[]; cols: n
         ))}
 
         {METRICS.map((m, i) => (
-          <Row key={m} metric={m} index={i} chunk={chunk} steps={steps} lanes={lanes} />
+          <Row key={m} metric={m} index={i} chunk={chunk} steps={steps} />
         ))}
       </div>
     </div>
   );
 }
 
-function Row({ metric, index, chunk, steps, lanes }: { metric: Metric; index: number; chunk: Column[]; steps: Laned[]; lanes: number }) {
+function Row({ metric, index, chunk, steps }: { metric: Metric; index: number; chunk: Column[]; steps: Step[] }) {
   return (
     <>
       <div className="flex min-w-0 items-center pl-3 pr-2 text-[13px] text-ink sm:pl-4 sm:text-[15px]" style={{ height: ROW }}>{METRIC_LABEL[metric]}</div>
@@ -213,7 +204,7 @@ function Row({ metric, index, chunk, steps, lanes }: { metric: Metric; index: nu
                 {track}
               </HoverCard>
             ) : track}
-            <Rail index={index} steps={steps} lanes={lanes} column={c} />
+            <Rail index={index} steps={steps} column={c} />
           </div>
         );
       })}
@@ -254,82 +245,53 @@ function Bar({ value, color, range, title }: { value?: number; color: string; ra
 }
 
 /**
- * Right-hand rail for one stage row. The main line joins the stages its steps cover: a dot where a
- * step starts or ends, an arrow into its end, and the rate on the boundary just above its end. A step
- * that overlaps the main line (Consideration to Usage, with the steps in between also on) is a
- * bracket beside it, with its rate halfway along.
+ * Right-hand rail for one stage row. One unbroken line from Awareness to Preference (whenever any step
+ * is ticked), a dot on each stage, and for each ticked step an arrow into its end and its rate on the
+ * boundary just above. Unticking a step only hides its rate. With Investigation skipped, the line runs
+ * through that row without a dot.
  */
-// Rail geometry (px): one lane, or two when a side bracket is needed.
-const RAIL = { one: { width: 48, main: 24, side: 24 }, two: { width: 64, main: 18, side: 42 } };
 const CHIP = "rounded-full border bg-lavender-50 px-1.5 py-px text-[11px] tabular-nums text-ink";
 
-function Rail({ index, steps, lanes, column }: { index: number; steps: Laned[]; lanes: number; column: Column }) {
-  const geo = lanes > 1 ? RAIL.two : RAIL.one;
-  const main = steps.filter((s) => s.lane === 0);
-  const side = steps.filter((s) => s.lane > 0);
-  const x0 = geo.main;
-  const x1 = geo.side;
-  const vline = (x: number, half: "top" | "bottom") => (
-    <div className={`absolute w-px -translate-x-1/2 bg-ink/30 ${half === "top" ? "top-0 h-1/2" : "bottom-0 top-1/2"}`} style={{ left: x }} />
-  );
-  const arrow = (
-    <svg className="absolute top-[calc(50%-11px)] -translate-x-1/2 text-ink/50" style={{ left: x0 }} width="8" height="6" viewBox="0 0 8 6" aria-hidden>
-      <path d="M1 1l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.2" />
-    </svg>
-  );
-  // Each step's rate: main-line steps on the boundary above their end; side steps halfway along.
-  const chips = steps.flatMap((s) => {
-    const mid = (s.from + s.to) / 2;
-    const at: "bottom" | "middle" | null =
-      s.lane === 0 ? (index === s.to - 1 ? "bottom" : null) : index === Math.floor(mid) ? (Number.isInteger(mid) ? "middle" : "bottom") : null;
-    return at ? [{ s, at, x: s.lane === 0 ? x0 : x1 }] : [];
-  });
-  const endpoint = steps.some((s) => s.from === index || s.to === index);
-
+function Rail({ index, steps, column }: { index: number; steps: Step[]; column: Column }) {
+  const on = steps.length > 0;
+  const fromAbove = on && index > 0;
+  const toBelow = on && index < METRICS.length - 1;
+  const arrives = steps.some((s) => s.to === index);
+  const skipped = steps.some((s) => s.from < index && index < s.to); // e.g. Investigation, under Consideration to Usage
+  const endpoint = on && !skipped;
+  const labelled = steps.find((s) => s.to === index + 1); // its rate sits on this row's bottom edge
+  const rate = labelled && column.conv[labelled.id];
+  const range = labelled && column.convRanges[labelled.id];
   return (
-    <div className="relative h-full shrink-0" style={{ width: geo.width }} aria-hidden={chips.length === 0}>
-      {main.some((s) => s.from < index && index <= s.to) && vline(x0, "top")}
-      {main.some((s) => s.from <= index && index < s.to) && vline(x0, "bottom")}
-      {main.some((s) => s.to === index) && arrow}
-      {side.map((s) => (
-        <span key={s.id}>
-          {s.from < index && index <= s.to && vline(x1, "top")}
-          {s.from <= index && index < s.to && vline(x1, "bottom")}
-          {/* Bracket ends: out from the start's dot, and back into the end's dot with an arrow. */}
-          {(s.from === index || s.to === index) && (
-            <div className="absolute top-1/2 h-px bg-ink/30" style={{ left: x0, width: x1 - x0 }} />
-          )}
-          {s.to === index && (
-            <svg className="absolute top-1/2 -translate-y-1/2 text-ink/50" style={{ left: x0 + 3 }} width="6" height="8" viewBox="0 0 6 8" aria-hidden>
-              <path d="M5 1L2 4l3 3" fill="none" stroke="currentColor" strokeWidth="1.2" />
-            </svg>
-          )}
+    <div className="relative h-full w-12 shrink-0" aria-hidden={rate === undefined}>
+      {fromAbove && <div className="absolute left-1/2 top-0 h-1/2 w-px -translate-x-1/2 bg-ink/30" />}
+      {toBelow && <div className="absolute bottom-0 left-1/2 top-1/2 w-px -translate-x-1/2 bg-ink/30" />}
+      {arrives && (
+        <svg className="absolute left-1/2 top-[calc(50%-11px)] -translate-x-1/2 text-ink/50" width="8" height="6" viewBox="0 0 8 6" aria-hidden>
+          <path d="M1 1l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.2" />
+        </svg>
+      )}
+      {endpoint && <div className="absolute left-1/2 top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ink/60" />}
+      {labelled && rate !== undefined && (range ? (
+        <HoverCard className="absolute bottom-0 left-1/2 z-10 -translate-x-1/2 translate-y-1/2 outline-none" card={<LikelyCard title={stepName(labelled, " → ")} value={rate} ci={range.ci} people={range.people} />}>
+          <span className={`${CHIP} block border-dashed border-ink/40`}>{pct(rate)}</span>
+        </HoverCard>
+      ) : (
+        <span className={`absolute bottom-0 left-1/2 z-10 -translate-x-1/2 translate-y-1/2 border-lavender-300 ${CHIP}`} title={`Conversion ${stepName(labelled, " → ")}`}>
+          {pct(rate)}
         </span>
       ))}
-      {endpoint && <div className="absolute top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ink/60" style={{ left: x0 }} />}
-      {chips.map(({ s, at, x }) => <RateChip key={s.id} step={s} at={at} x={x} column={column} />)}
     </div>
   );
 }
 
-function RateChip({ step: s, at, x, column }: { step: Step; at: "bottom" | "middle"; x: number; column: Column }) {
-  const rate = column.conv[s.id];
-  if (rate === undefined) return null;
-  const range = column.convRanges[s.id];
-  const pos = `absolute z-10 -translate-x-1/2 ${at === "bottom" ? "bottom-0 translate-y-1/2" : "top-1/2 -translate-y-1/2"}`;
-  return range ? (
-    <HoverCard className={`${pos} outline-none`} style={{ left: x }} card={<LikelyCard title={stepName(s, " → ")} value={rate} ci={range.ci} people={range.people} />}>
-      <span className={`${CHIP} block border-dashed border-ink/40`}>{pct(rate)}</span>
-    </HoverCard>
-  ) : (
-    <span className={`${pos} border-lavender-300 ${CHIP}`} style={{ left: x }} title={`Conversion ${stepName(s, " → ")}`}>{pct(rate)}</span>
-  );
-}
-
-/** "Display" pill: Recommended (all five steps), Consecutive (each stage to the next), or tick any mix. */
+/** "Display" pill: four steps, each stage to the next; Recommended ticks all four. */
 function DisplayMenu({ value, onChange }: { value: ConversionMetric[]; onChange: (ids: ConversionMetric[]) => void }) {
   const { open, setOpen, ref } = usePopover();
   const toggle = (id: ConversionMetric) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
+  // Named as drawn: with Consideration to Investigation off, the step into Usage starts at Consideration.
+  const label = (id: ConversionMetric) =>
+    id === "INVESTIGATION-USAGE" && !value.includes("CONSIDERATION-INVESTIGATION") ? "Consideration to Usage" : stepName(step(id));
   return (
     <div className="relative" ref={ref}>
       <button
@@ -346,15 +308,10 @@ function DisplayMenu({ value, onChange }: { value: ConversionMetric[]; onChange:
       {open && (
         <Panel width="w-72" align="right">
           <MenuLabel>Conversion steps</MenuLabel>
-          <Choice checked={same(value, ALL_STEPS)} onClick={() => onChange(ALL_STEPS)}>
-            Recommended <span className="text-[11px] text-ink-soft">· all five</span>
-          </Choice>
-          <Choice checked={same(value, CONSECUTIVE)} onClick={() => onChange(CONSECUTIVE)}>
-            Consecutive <span className="text-[11px] text-ink-soft">· each stage to the next</span>
-          </Choice>
+          <Choice checked={allOn(value)} onClick={() => onChange(OPTIONS)}>Recommended</Choice>
           <MenuDivider />
-          {ALL_STEPS.map((id) => (
-            <MenuCheck key={id} checked={value.includes(id)} onChange={() => toggle(id)}>{stepName(step(id))}</MenuCheck>
+          {OPTIONS.map((id) => (
+            <MenuCheck key={id} checked={value.includes(id)} onChange={() => toggle(id)}>{label(id)}</MenuCheck>
           ))}
         </Panel>
       )}

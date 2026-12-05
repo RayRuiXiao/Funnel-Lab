@@ -113,7 +113,7 @@ curl -G "localhost:8787/v2/category-views/cv_new_cars_nz/funnel" \
 
 ### `GET /v2/category-views/{id}/conversion`
 
-The rate from one funnel stage to a later one, for the window ending at `end_period`: each stage to the next (`PROMPTED_AWARENESS-CONSIDERATION`, `CONSIDERATION-INVESTIGATION`, `INVESTIGATION-USAGE`, `USAGE-PREFERENCE`), plus one longer step, `CONSIDERATION-USAGE`. The dashboard's Display menu picks which to show: Recommended (all five), Consecutive (each stage to the next), or any mix.
+The rate from one funnel stage to a later one, for the window ending at `end_period`: each stage to the next (`PROMPTED_AWARENESS-CONSIDERATION`, `CONSIDERATION-INVESTIGATION`, `INVESTIGATION-USAGE`, `USAGE-PREFERENCE`), plus one longer step, `CONSIDERATION-USAGE`. The dashboard's Display menu shows each stage to the next (Recommended ticks all four); with Consideration → Investigation unticked it skips Investigation and shows `CONSIDERATION-USAGE` instead.
 
 ```json
 { "metric": "PROMPTED_AWARENESS-CONSIDERATION",
