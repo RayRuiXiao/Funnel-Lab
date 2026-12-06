@@ -5,14 +5,34 @@
 **Scenario:** Tesla tracks its position in the *New Zealand new-car market* against traditional brands (Toyota, Honda, Kia, Mercedes-Benz, BMW, Audi, Porsche) and newer Chinese-owned brands (BYD, MG, Jaecoo). The survey numbers are synthetic; the campaigns on the timeline are real, sourced NZ activity from the past year.
 
 ## Live
-Hosted on: https://funnel-lab.onrender.com/
-<img width="1511" height="858" alt="Screenshot 2026-12-03 at 1 30 41 PM" src="https://github.com/user-attachments/assets/c56a100a-07cc-4bca-a594-ac59bc0a91c7" />
-<img width="1512" height="862" alt="Screenshot 2026-12-03 at 1 31 13 PM" src="https://github.com/user-attachments/assets/45993b23-cf8a-471b-ab82-62c1f3d79be3" />
-<img width="1511" height="862" alt="Screenshot 2026-12-03 at 1 31 22 PM" src="https://github.com/user-attachments/assets/45c2f044-f322-4a96-8367-04b3c517efc2" />
-<img width="1512" height="862" alt="Screenshot 2026-12-03 at 1 31 29 PM" src="https://github.com/user-attachments/assets/6ecf29b1-fda0-4a20-af7a-8b5ec6086672" />
 
+**https://funnel-lab.onrender.com/** (free hosting: the first visit after a quiet spell can take up to a minute while it wakes up).
 
+**Funnel.** Tesla's funnel for the last three months. Arrows appear only for statistically significant changes, and "Why?" asks the assistant what drove one.
 
+<img src="docs/screenshots/funnel-overview.jpg" alt="Funnel overview: Tesla's awareness, consideration, investigation, usage and preference, with significant drops marked" width="100%" />
+
+**Timeline.** Every brand over twelve months, with milestones on the chart: real NZ campaigns found by web search, plus your own.
+
+<img src="docs/screenshots/funnel-timeline.jpg" alt="Timeline of awareness for all eleven brands with campaign milestones" width="100%" />
+
+**Ask AI.** A chat docked beside the dashboard. It answers from the same tools as the MCP server and keeps survey facts apart from outside web context. The button underneath opens the matching view.
+
+<img src="docs/screenshots/ask-ai.jpg" alt="Ask AI sidebar explaining why Tesla's consideration dropped" width="100%" />
+
+**Conversion.** How each brand moves people from one stage to the next, against the competitor average.
+
+<img src="docs/screenshots/conversion.jpg" alt="Conversion board comparing Tesla with competitor brands stage by stage" width="100%" />
+
+**Statements.** What people who know each brand believe about it.
+
+<img src="docs/screenshots/statements.jpg" alt="Statements chart: brand beliefs such as good value for money, by brand" width="100%" />
+
+**Category profile.** Who a brand's audience is, compared with the category, the competitor average or another brand.
+
+<img src="docs/screenshots/category-profile.jpg" alt="Category profile: Tesla's aware audience by gender, age, region and income versus the category" width="100%" />
+
+All screenshots use the synthetic data from `npm run seed`, so your local copy shows the same numbers.
 
 ## What's here
 
