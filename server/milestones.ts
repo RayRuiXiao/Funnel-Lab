@@ -3,6 +3,7 @@
 // diagnosis and Ask AI use them like any other event, and cite them first. Only manual ones can be deleted.
 
 import { BRANDS, WAVES, type BrandId } from "../lib/domain.ts";
+import { eventsChanged } from "./cache.ts";
 import { getDb } from "./db.ts";
 import { ApiError } from "./errors.ts";
 import { eventById } from "./metrics.ts";
@@ -31,6 +32,7 @@ export function addMilestone(m: NewMilestone) {
   const row = getDb()
     .prepare("INSERT INTO events (wave, brand_id, kind, label, source, retailer, detail, dates) VALUES (?,?,?,?, 'manual', ?,?,?) RETURNING id")
     .get(wave, m.brand_id, m.kind, m.label, m.retailer || null, m.detail || null, m.dates || null) as { id: number };
+  eventsChanged();
   return eventById(row.id)!;
 }
 
@@ -43,5 +45,6 @@ export function deleteMilestone(id: number) {
     throw new ApiError(409, "not_manual", `Only milestones added by hand can be deleted. This one is ${what}.`);
   }
   getDb().prepare("DELETE FROM events WHERE id = ?").run(id);
+  eventsChanged();
   return e;
 }

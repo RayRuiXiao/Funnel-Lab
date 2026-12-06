@@ -16,6 +16,7 @@ import {
   type BrandId, type Dimension, type Filters, type Indicator, type Metric,
 } from "../lib/domain.ts";
 import { minimumDetectableChange, type ChangeTest } from "../lib/stats.ts";
+import { cached } from "./cache.ts";
 import { getDb } from "./db.ts";
 import { ApiError } from "./errors.ts";
 export { incomeRange, plainGroup } from "../lib/domain.ts";
@@ -95,7 +96,20 @@ function statementLift(brand: BrandId, statement: string, metric: Metric, w: Win
   return (row.agree_rate ?? 0) - (row.other_rate ?? 0);
 }
 
+/**
+ * The evidence for a question is deterministic until the events table changes, so it's cached
+ * (server/cache.ts) and only the summary is added per request. Copies are returned so a caller
+ * can't change the cached report.
+ */
 export async function diagnose(input: DiagnoseInput, opts: { narrate?: boolean } = {}): Promise<Diagnosis> {
+  const key = JSON.stringify(["diagnose", input.brand_id ?? ACCOUNT_BRAND, input.metric ?? "CONSIDERATION", input.filters ?? {}, input.smoothing ?? 3, input.end ?? LATEST_WAVE, input.from ?? null]);
+  const base = await cached(key, () => computeDiagnosis(input));
+  const report: Diagnosis = structuredClone(base);
+  report.narrative = opts.narrate === false ? { text: templateNarrative(report), source: "template" } : await narrate(report);
+  return report;
+}
+
+async function computeDiagnosis(input: DiagnoseInput): Promise<Diagnosis> {
   const brand = input.brand_id ?? ACCOUNT_BRAND;
   const metric = input.metric ?? "CONSIDERATION";
   const filters = input.filters ?? {};
@@ -431,7 +445,6 @@ export async function diagnose(input: DiagnoseInput, opts: { narrate?: boolean }
     ruled_out, hypotheses,
     narrative: { text: "", source: "template" },
   };
-  report.narrative = opts.narrate === false ? { text: templateNarrative(report), source: "template" } : await narrate(report);
   return report;
 }
 
