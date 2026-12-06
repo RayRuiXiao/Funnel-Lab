@@ -19,6 +19,7 @@
 
 import { z } from "zod";
 import { BRANDS, WAVES, isOfficialSource, type BrandId } from "../lib/domain.ts";
+import { eventsChanged } from "./cache.ts";
 import { getDb } from "./db.ts";
 import { ApiError } from "./errors.ts";
 import { openRouterComplete } from "./llm.ts";
@@ -252,5 +253,6 @@ export function reviewSuggestion(id: number, action: "keep" | "dismiss"): Sugges
     .prepare("INSERT INTO events (wave, brand_id, kind, label, source, url, sources, retailer, detail, dates) VALUES (?,?,?,?, 'web', ?,?,?,?,?) RETURNING id")
     .get(row.wave, row.brand_id, row.kind, row.label, row.url, row.sources ?? JSON.stringify([row.url]), row.retailer, row.detail, row.dates) as { id: number };
   db.prepare("UPDATE campaign_suggestions SET status = 'kept', event_id = ? WHERE id = ?").run(ev.id, id);
+  eventsChanged();
   return toSuggestion({ ...row, status: "kept", event_id: ev.id });
 }

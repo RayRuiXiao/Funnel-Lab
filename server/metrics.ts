@@ -138,6 +138,22 @@ const AGG_CACHE_MAX = 500;
 const aggCache = new Map<string, BrandAgg[]>();
 /** Tests and tools that rewrite the data in-process call this. */
 export const clearAggregateCache = () => aggCache.clear();
+export const aggregateCacheSize = () => aggCache.size;
+
+/**
+ * The aggregates the default pages ask for, as separate steps so a caller can run them a few at
+ * a time: for every 3-month window, the all-respondents total (funnel, timeline, conversion) and
+ * one breakdown per demographic (category profile, diagnosis segments).
+ */
+export function warmupSteps(size = 3): (() => void)[] {
+  const steps: (() => void)[] = [];
+  for (let end = 0; end <= LATEST_WAVE; end++) {
+    const w = windowEnding(end, size);
+    steps.push(() => void brandAggs(w, {}));
+    for (const d of DIMENSION_NAMES) steps.push(() => void brandAggs(w, {}, d));
+  }
+  return steps;
+}
 
 function brandAggs(w: Window, filters: Filters, groupBy?: Dimension): BrandAgg[] {
   const { sql, params } = whereFor(w, filters);
