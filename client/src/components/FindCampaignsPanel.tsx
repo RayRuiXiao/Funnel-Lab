@@ -9,7 +9,7 @@
 //                  milestone for good.
 import { Check, ExternalLink, Globe, Loader2, Plus, X } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { BRANDS, CATEGORY_VIEW, WAVES, isOfficialSource, waveLabel, type BrandId } from "../../../lib/domain.ts";
+import { BRANDS, CATEGORY_VIEW, WAVES, isOfficialSource, monthLabel, type BrandId } from "../../../lib/domain.ts";
 import { labs, type CampaignSearch, type CampaignSuggestion, type MarketEvent } from "../api.ts";
 import { KIND } from "./CampaignFinder.tsx";
 import { Dropdown, MenuItem, Panel } from "./Menu.tsx";
@@ -99,7 +99,7 @@ function SearchTab({ viewId, onBusy, onChanged }: { viewId: string; onBusy: (bus
   const months = (selected: number, pick: (i: number) => void) => (close: () => void) => (
     <div className="max-h-56 overflow-y-auto">
       {MONTHS.map((i) => (
-        <MenuItem key={i} selected={i === selected} onClick={() => { pick(i); close(); }}>{waveLabel(i)}</MenuItem>
+        <MenuItem key={i} selected={i === selected} onClick={() => { pick(i); close(); }}>{monthLabel(i)}</MenuItem>
       ))}
     </div>
   );
@@ -120,10 +120,10 @@ function SearchTab({ viewId, onBusy, onChanged }: { viewId: string; onBusy: (bus
         </Dropdown>
         {/* One month (the same in both) or a range. Moving one past the other moves both. */}
         <div className="flex gap-2">
-          <Dropdown label="From" value={waveLabel(from)} width="w-36" shrink>
+          <Dropdown label="From" value={monthLabel(from)} width="w-36" shrink>
             {months(from, (i) => { setFrom(i); if (i > to) setTo(i); })}
           </Dropdown>
-          <Dropdown label="To" value={waveLabel(to)} width="w-36" align="right" shrink>
+          <Dropdown label="To" value={monthLabel(to)} width="w-36" align="right" shrink>
             {months(to, (i) => { setTo(i); if (i < from) setFrom(i); })}
           </Dropdown>
         </div>
@@ -307,7 +307,7 @@ function FindCard({ viewId, find: f, onChanged, showBrand }: { viewId: string; f
 
   return (
     <Card
-      brandId={f.brand_id} brandName={showBrand ? f.brand_name : undefined} kind={f.kind} when={f.dates ?? waveLabel(WAVES.indexOf(f.period))}
+      brandId={f.brand_id} brandName={showBrand ? f.brand_name : undefined} kind={f.kind} when={f.dates ?? monthLabel(WAVES.indexOf(f.period))}
       label={f.label} detail={f.detail} sources={f.sources} extra={links} origin="Web find" faded={state === "deleted"}
     >
       {state === "pending" && links.length < 3 && !adding && (
@@ -361,7 +361,7 @@ function EventCard({ viewId, event: e, onChanged }: { viewId: string; event: Mar
   };
   return (
     <Card
-      brandId={e.brand_id} brandName={e.brand_name} kind={e.kind} when={e.dates ?? waveLabel(WAVES.indexOf(e.period))}
+      brandId={e.brand_id} brandName={e.brand_name} kind={e.kind} when={e.dates ?? monthLabel(WAVES.indexOf(e.period))}
       label={e.label} detail={e.detail} sources={e.sources} origin={e.source === "manual" ? "Added by your team" : "Market calendar"} faded={deleted}
     >
       <div className="mt-2.5 flex items-center gap-1.5 border-t border-[#efeaf5] pt-2.5">

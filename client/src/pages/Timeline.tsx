@@ -269,6 +269,15 @@ export function partialNote(waves: number[], rolling: number): string | null {
   return `Dashed: ${names} ${short.length === 1 ? "has" : "have"} ${how}, as the survey starts in ${monthLabel(0)}.`;
 }
 
+/**
+ * The note when every two points on the chart share months (e.g. 12-month averages over one year of data),
+ * so no change can be marked real, or null. (A badge needs its two windows not to overlap.)
+ */
+export function overlapNote(waves: number[], rolling: number): string | null {
+  if (waves.length < 2 || waves.at(-1)! - waves[0] >= rolling) return null;
+  return "Every two points here share months, so no change can show as real. Pick a shorter average to compare.";
+}
+
 /** Fewer than 200 people behind the point (Directional or Insufficient), so its range is wide. */
 const isWeak = (p: FunnelItem) => p.sample.indicator !== "RELIABLE";
 
@@ -397,6 +406,7 @@ export function Timeline() {
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const f = toFilterStrings(state.filters).map((s) => s.split(":")[1]);
   const partial = partialNote(waves, rolling);
+  const overlap = overlapNote(waves, rolling);
   const filteredBy = [rangeLabel(firstWave, endWave), f.length ? f.join(", ") : "All demographics", CATEGORY_VIEW.category.name, CATEGORY_VIEW.geography.name];
 
   return (
@@ -436,6 +446,7 @@ export function Timeline() {
               <div className="flex flex-col items-center gap-1 text-center text-[11px] leading-snug text-ink-soft" style={{ paddingLeft: `${(PAD.l / W) * 100}%`, paddingRight: `${(PAD.r / W) * 100}%` }}>
                 <RollingAverageDropdown />
                 {partial && <p>{partial}</p>}
+                {overlap && <p>{overlap}</p>}
               </div>
             </div>
             <div>
@@ -476,15 +487,19 @@ export function Timeline() {
                 <svg viewBox="0 0 12 12" className="mt-0.5 size-3 shrink-0" aria-hidden><circle cx="6" cy="6" r="4.5" fill="#6b6185" /></svg>
                 Markers are milestones: click one for details.
               </p>
-              <p className="mt-3 px-1 text-[11px] leading-snug text-ink-soft">
-                Changes compare <b className="font-semibold text-ink">{monthLabel(fromWave)}</b> with <b className="font-semibold text-ink">{monthLabel(endWave)}</b>
-                {usable(pinned) ? (
-                  <> · <button type="button" onClick={() => setPinned(null)} className="font-semibold text-lavender-700 underline decoration-dotted hover:text-ink">Unpin</button>. </>
-                ) : (
-                  <>. Hover a month to compare from there; click it to keep it. </>
-                )}
-                Filled arrows are real changes: click one to ask why.
-              </p>
+              {firstWave === endWave ? (
+                <p className="mt-3 px-1 text-[11px] leading-snug text-ink-soft">One month shown: pick a longer rolling period to see changes.</p>
+              ) : (
+                <p className="mt-3 px-1 text-[11px] leading-snug text-ink-soft">
+                  Changes compare <b className="font-semibold text-ink">{monthLabel(fromWave)}</b> with <b className="font-semibold text-ink">{monthLabel(endWave)}</b>
+                  {usable(pinned) ? (
+                    <> · <button type="button" onClick={() => setPinned(null)} className="font-semibold text-lavender-700 underline decoration-dotted hover:text-ink">Unpin</button>. </>
+                  ) : (
+                    <>. Hover a month to compare from there; click it to keep it. </>
+                  )}
+                  Filled arrows are real changes: click one to ask why.
+                </p>
+              )}
               {bandShown && focus && (
                 <p className="mt-2 flex items-start gap-2 px-1 text-[11px] leading-snug text-ink-soft">
                   <span className="mt-0.5 h-3 w-4 shrink-0 rounded-sm" style={{ background: colorOf(focus), opacity: 0.25 }} aria-hidden />

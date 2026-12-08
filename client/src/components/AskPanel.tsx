@@ -6,7 +6,7 @@ import { ArrowUpRight, Check, Globe, Loader2, PanelRight, PictureInPicture2, Sen
 import { useEffect, useReducer, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { ApiRequestError, chatApi, labs, type ChatReply, type ChatTurn, type DashboardView, type PendingBoost } from "../api.ts";
 import { ACCOUNT_BRAND, WAVES, plainGroup, type AskCall } from "../../../lib/domain.ts";
-import { OPEN_PARAM, activePeriod, dashboardContext, smoothingOf, toFilterStrings, useView, viewStateFor, type PeriodKind, type ViewState } from "../state.ts";
+import { OPEN_PARAM, activePeriod, comparisonOf, dashboardContext, smoothingOf, toFilterStrings, useView, viewStateFor, type PeriodKind, type ViewState } from "../state.ts";
 import { ASK, type AskDetail } from "../useAsync.ts";
 import { Markdown } from "./Markdown.tsx";
 
@@ -16,17 +16,28 @@ interface Shown { role: "user" | "assistant"; content: string; reply?: ChatReply
  * Suggested questions, each with the exact tool call it needs, made with the settings on screen (the
  * server runs it, so the answer can't drift to other data). A group is named when filters are on.
  * The period is the page's: its date range, or on the Timeline the rolling window behind the last point.
+ * The "why" compares exactly what the page compares (a date range with the months just before, or the
+ * Timeline's first point with its last), and isn't offered when the page has nothing it can compare.
  */
 export function suggestions(s: ViewState, kind: PeriodKind): { question: string; call: AskCall }[] {
   const filters = toFilterStrings(s.filters);
   const among = filters.length ? ` among ${plainGroup(filters)}` : "";
   const p = activePeriod(s, kind);
   const period = { end_period: WAVES[p.end], smoothing: smoothingOf(p) };
+  const cmp = comparisonOf(s, kind);
   return [
-    {
-      question: `Why did our consideration drop${among}?`,
-      call: { name: "diagnose_change", input: { brand_id: ACCOUNT_BRAND, metric: "CONSIDERATION", filters, ...period } },
-    },
+    ...(cmp
+      ? [{
+          question: `Why did our consideration drop${among}?`,
+          call: {
+            name: "diagnose_change" as const,
+            input: {
+              brand_id: ACCOUNT_BRAND, metric: "CONSIDERATION", filters,
+              from_period: WAVES[cmp.from], end_period: WAVES[cmp.end], smoothing: `${cmp.months}mo`,
+            },
+          },
+        }]
+      : []),
     {
       question: "Can I trust the numbers for women aged 25–34 in Auckland?",
       call: { name: "check_reliability", input: { brand_id: ACCOUNT_BRAND, metric: "CONSIDERATION", filters: ["Gender:Female", "Age:25 to 34 years", "Region:Auckland"], ...period } },

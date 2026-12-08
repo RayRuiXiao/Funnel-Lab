@@ -7,7 +7,7 @@ import { BRANDS, CATEGORY_QUESTION, CATEGORY_VIEW, METRICS, METRIC_ABOUT, METRIC
 import { api, pct, type FunnelItem } from "../api.ts";
 import { IndicatorBadge } from "../components/IndicatorBadge.tsx";
 import { HoverCard, LikelyCard, RangeEnd, barPos, isWeak } from "../components/Likely.tsx";
-import { rangeMonths, toFilterStrings, useView, whyAsk } from "../state.ts";
+import { earlierRange, monthsText, rangeMonths, toFilterStrings, useView, whyAsk } from "../state.ts";
 import { askAi, useAsync } from "../useAsync.ts";
 
 const BAR_ORIGIN = "3rem"; // room for the % label inside the bar; 0% starts here (see barPos)
@@ -170,8 +170,9 @@ export function FunnelOverview() {
     [state.viewId, from, to, JSON.stringify(state.filters)],
   );
   const latest = funnel.data?.filter((i) => i.period === WAVES[to]) ?? [];
-  const before = from - months >= 0 ? rangeLabel(from - months, from - 1) : null;
-  const span = months === 1 ? "month" : `${months} months`;
+  const earlier = earlierRange(state.range);
+  const before = earlier && rangeLabel(earlier.from, earlier.to);
+  const span = monthsText(months);
   const toggle = (id: string) => setHidden((h) => (h.includes(id) ? h.filter((x) => x !== id) : [...h, id]));
   const inCategory = CATEGORY_VIEW.adults * CATEGORY_VIEW.penetration;
 

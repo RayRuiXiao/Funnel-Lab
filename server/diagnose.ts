@@ -40,7 +40,7 @@ export interface DiagnoseInput {
   end?: number;
   /** Last month of the earlier period to compare with (default: the period just before). */
   from?: number;
-  /** Months in each period, like the dashboard's rolling average (default 3). */
+  /** Months in each period: a date range's length, or the Timeline's rolling average (default 3). */
   smoothing?: number;
   filters?: Filters;
 }
@@ -459,9 +459,10 @@ function parseConc(filters: string[]): Filters {
 }
 
 const whole = (x: number) => `${Math.round(x * 100)}%`;
-/** "Jun–Aug 2026", or "Nov 2025–Jan 2026" across a year end. */
+/** "Jun–Aug 2026", "Nov 2025–Jan 2026" across a year end, or "Dec 2025" for one month. */
 const months = (w: { start: number; end: number }) => {
   const [y1, y2] = [WAVES[w.start].slice(0, 4), WAVES[w.end].slice(0, 4)];
+  if (w.start === w.end) return `${waveLabel(w.end, false)} ${y2}`;
   return y1 === y2 ? `${waveLabel(w.start, false)}–${waveLabel(w.end, false)} ${y2}` : `${waveLabel(w.start, false)} ${y1}–${waveLabel(w.end, false)} ${y2}`;
 };
 /** Lower-cases the first letter to continue a sentence, but never a brand name ("BYD …"). */

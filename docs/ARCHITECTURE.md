@@ -44,7 +44,7 @@ flowchart LR
 
 ### Request flow: "why did consideration drop?"
 
-1. **Is the move real?** Two-proportion test between non-overlapping 3-month windows. Overlapping rolling windows share respondents, so they're never compared.
+1. **Is the move real?** Two-proportion test between two periods that don't overlap, each as long as the period on screen (3 months by default): a date range against the same months just before it, or two points on the Timeline. Periods that overlap share respondents, so they're never compared. Near the survey's first month a period has only the months there are.
 2. **Where in the funnel?** Awareness vs conversion from awareness.
 3. **Who moved?** Shift-share contribution for each demographic slice.
 4. **Where is it concentrated?** The top two dimensions that actually narrow the base, with reliability attached.

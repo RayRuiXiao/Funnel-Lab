@@ -159,7 +159,7 @@ Whether a cut can be trusted and, if it can't, what would fix it. Parameters: `f
   "sample": { "indicator": "DIRECTIONAL", "size": 107 },
   "value": 0.375, "range": [0.288, 0.471], "smallest_detectable_change": 0.188,
   "plain_language": "Consideration reads 37%, but realistically anywhere from 29% to 47%. …",
-  "fixes": [{ "kind": "extend_period", "title": "Extend to a 6-month rolling period", "cost": "free",
+  "fixes": [{ "kind": "extend_period", "title": "Use 6 months of data", "cost": "free",
               "result": { "indicator": "RELIABLE", "size": 207 }, "apply": { "smoothing": 6 } }, "…"] }
 ```
 
@@ -312,7 +312,7 @@ The response is `{ reply, tool_calls, pending_boost, model }`:
 |---|---|
 | `tool_calls` | Each tool the model ran: `name`, `title`, `input` and `ok`. |
 | `pending_boost` | A boost the model proposed. It isn't sent until the user confirms (see `boost-leads`). |
-| `views` | Up to three dashboard views behind the answer, worked out from the tools it used: `{ page, label, metric?, filters, brand?, end_period?, smoothing? }` (the period only when it isn't the default; `smoothing` is any `1mo`–`12mo` date range for snapshot pages, and only the Timeline's rolling averages, `1mo`, `6mo` or `12mo`, for the Timeline). The chat shows them as "Open …" buttons, which open exactly that view. |
+| `views` | Up to three dashboard views behind the answer, worked out from the tools it used: `{ page, label, metric?, filters, brand?, end_period?, smoothing? }` (the period only when it isn't the default; `1y` reads as `12mo`). A trend or a "why" opens the Timeline when its `smoothing` is one of the Timeline's rolling averages (`1mo`, `3mo`, `6mo`, `12mo`); any other length opens the Funnel overview with that date range. The chat shows them as "Open …" buttons, which open exactly that view. |
 
 The tools are the same ones the MCP server exposes ([`server/tools.ts`](../server/tools.ts)), plus one chat-only tool:
 

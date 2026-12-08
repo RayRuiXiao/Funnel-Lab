@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { WAVES } from "../../../lib/domain.ts";
 import type { FunnelItem } from "../api.ts";
-import { changeBetween, partialNote, splitPartial } from "./Timeline.tsx";
+import { changeBetween, overlapNote, partialNote, splitPartial } from "./Timeline.tsx";
 
 const point = (percent: number, n: number) =>
   ({ value: { percent }, precision: { n_eff: n, ci: [0, 1], moe: 0 }, sample: { size: n, indicator: n >= 200 ? "RELIABLE" : "INSUFFICIENT" } }) as unknown as FunnelItem;
@@ -48,5 +48,12 @@ describe("the survey's first months on the Timeline", () => {
     expect(partialNote([1, 2, 3], 3)).toBe("Dashed: Jan '26 has only 2 months of data, as the survey starts in Dec 2025.");
     expect(partialNote(all, 1)).toBeNull();
     expect(partialNote([6, 7, 8], 6)).toBeNull();
+  });
+  it("says so when every two points share months, so no change can show as real", () => {
+    const all = WAVES.map((_, i) => i);
+    expect(overlapNote(all, 12)).toMatch(/^Every two points here share months/);
+    expect(overlapNote([6, 7, 8, 9, 10, 11], 6)).toMatch(/^Every two points here share months/);
+    expect(overlapNote(all, 6)).toBeNull();
+    expect(overlapNote([11], 3)).toBeNull();
   });
 });

@@ -40,6 +40,28 @@ export const ROLLING = [1, 3, 6, 12];
 /** The last `months` survey months up to `to` (fewer when the survey hasn't run that long). */
 export const lastMonths = (months: number, to = LATEST_WAVE): DateRange => ({ from: Math.max(0, to - months + 1), to });
 export const rangeMonths = (r: DateRange) => r.to - r.from + 1;
+/** "month" or "3 months", as in "the 3 months before". */
+export const monthsText = (n: number) => (n === 1 ? "month" : `${n} months`);
+
+/** The same number of months just before a date range (what its ▲▼ compare with), or null when the survey hasn't run that long. */
+export function earlierRange(r: DateRange): DateRange | null {
+  const n = rangeMonths(r);
+  return r.from - n >= 0 ? { from: r.from - n, to: r.from - 1 } : null;
+}
+
+/** The preset a date range is (the last 3, 6 or 12 months), or null for a custom range. */
+export const presetOf = (r: DateRange): number | null => (r.to === LATEST_WAVE && RANGE_PRESETS.includes(rangeMonths(r)) ? rangeMonths(r) : null);
+
+/** A click in the custom range's month grid: the first sets one end, the second (before or after it) completes the range. */
+export function pickMonth(anchor: number | null, month: number): { anchor: number } | { range: DateRange } {
+  return anchor === null ? { anchor: month } : { range: { from: Math.min(anchor, month), to: Math.max(anchor, month) } };
+}
+/** What the month grid highlights: the chosen range, or while picking, from the first click to the hovered month. */
+export function shownRange(value: DateRange, anchor: number | null, hover: number | null): DateRange {
+  if (anchor === null) return value;
+  const other = hover ?? anchor;
+  return { from: Math.min(anchor, other), to: Math.max(anchor, other) };
+}
 
 /** The months on the Timeline's axis, from the span's first month (never before the survey's first) to `to`. */
 export function trendWaves(t: Trend): number[] {
@@ -71,6 +93,21 @@ export const periodOf = (p: Period) => ({
   end_period: WAVES[p.end],
 });
 export const smoothingOf = (p: Period) => `${p.months}mo`;
+
+/**
+ * The change a page shows, as diagnose_change takes it (from_period's month, the end month, months in each
+ * period): a date range against the same months just before it; on the Timeline, its first point against its
+ * last. Null when the page has no two periods that don't share months ("Last 12 months", or 12-month averages
+ * over one year), since those can't be tested.
+ */
+export function comparisonOf(s: ViewState, kind: PeriodKind): { from: number; end: number; months: number } | null {
+  if (kind === "trend") {
+    const first = trendWaves(s.trend)[0];
+    return s.trend.to - first >= s.trend.rolling ? { from: first, end: s.trend.to, months: s.trend.rolling } : null;
+  }
+  const before = earlierRange(s.range);
+  return before ? { from: before.to, end: s.range.to, months: rangeMonths(s.range) } : null;
+}
 
 /**
  * Puts a period (an end month and a number of months) on the kind of page that shows it: a date range
@@ -108,12 +145,24 @@ export const toFilterStrings = (f: ViewState["filters"]) =>
 export function dashboardContext(s: ViewState, kind: PeriodKind): string {
   const f = toFilterStrings(s.filters);
   const filters = `filters ${f.length ? JSON.stringify(f) : "none"}`;
+  // The survey's first month, so the model never assumes earlier data exists.
+  const start = `the survey starts ${WAVES[0]}, with no earlier data`;
   if (kind === "trend") {
+    const { rolling, to } = s.trend;
     const w = trendWaves(s.trend);
-    return `(Dashboard context: timeline ${WAVES[w[0]]} to ${WAVES[s.trend.to]}, each month a ${s.trend.rolling}mo rolling average (smoothing ${s.trend.rolling}mo), ${filters}.)`;
+    const short = w.filter((x) => monthsBehind(x, rolling) < rolling);
+    const partial = short.length
+      ? `; ${start}, so ${short.length === 1 ? `the ${WAVES[short[0]]} point averages` : `the points ${WAVES[short[0]]} to ${WAVES[short.at(-1)!]} average`} fewer than ${rolling} months`
+      : "";
+    const overlap = comparisonOf(s, kind) ? "" : "; every two points share months, so no change between them can be significant";
+    return `(Dashboard context: timeline ${WAVES[w[0]]} to ${WAVES[to]}, each month a ${rolling}mo rolling average (smoothing ${rolling}mo)${partial}${overlap}, ${filters}.)`;
   }
   const r = s.range;
-  return `(Dashboard context: date range ${WAVES[r.from]} to ${WAVES[r.to]}, one figure over those months (end_period ${WAVES[r.to]}, smoothing ${rangeMonths(r)}mo), ${filters}.)`;
+  const before = earlierRange(r);
+  const changes = before
+    ? `; changes compare with ${WAVES[before.from]} to ${WAVES[before.to]}`
+    : `; ${start}, so there's no earlier ${monthsText(rangeMonths(r))} to compare with`;
+  return `(Dashboard context: date range ${WAVES[r.from]} to ${WAVES[r.to]}, one figure over those months (end_period ${WAVES[r.to]}, smoothing ${rangeMonths(r)}mo)${changes}, ${filters}.)`;
 }
 
 export const ViewContext = createContext<{ state: ViewState; set: (patch: Partial<ViewState>) => void; kind: PeriodKind } | null>(null);
@@ -155,6 +204,7 @@ export function useHashParam(name: string): string | null {
   return value;
 }
 
+const NUMBER = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 const monthName = (i: number) => monthYear(i).slice(0, -5);
 const yearOf = (i: number) => WAVES[i].slice(0, 4);
 /** "June–August 2026", "December 2025–February 2026", "November 2026"; without the year when `year` is false and it's one year. */
@@ -177,12 +227,16 @@ export function whyAsk(o: {
 }): { question: string; call: AskCall } {
   const ours = brandName(ACCOUNT_BRAND);
   const group = o.filters.length ? ` among ${plainGroup(o.filters)}` : "";
-  const window = o.smoothing === 3 ? "" : o.smoothing === 1 ? " (single months)" : ` (${o.smoothing}-month averages)`;
+  const window = o.smoothing === 3 ? "" : o.smoothing === 1 ? " (no rolling average)" : ` (${o.smoothing}-month averages)`;
   const prev = Math.max(0, o.fromWave - o.smoothing + 1);
   const cur = Math.max(0, o.endWave - o.smoothing + 1);
+  // A Timeline point near the survey's start averages fewer months than the rest: say so, so it isn't read as a full average.
+  const behind = monthsBehind(o.fromWave, o.smoothing);
   const when = o.ranges
     ? `from ${spanText(prev, o.fromWave, yearOf(o.fromWave) !== yearOf(o.endWave))} to ${spanText(cur, o.endWave, true)}`
-    : `between ${monthSpan(o.fromWave, o.endWave)}${window}`;
+    : behind < o.smoothing
+      ? `between ${monthYear(o.fromWave)} (${NUMBER[behind]} month${behind === 1 ? "" : "s"} of data) and ${monthYear(o.endWave)}${window}`
+      : `between ${monthSpan(o.fromWave, o.endWave)}${window}`;
   const move = `${brandName(o.brand_id)}'s ${METRIC_LABEL[o.metric].toLowerCase()} ${o.diff < 0 ? "fall" : "rise"} ${Math.round(Math.abs(o.diff) * 100)} points ${when}${group}`;
   return {
     question: o.brand_id === ACCOUNT_BRAND

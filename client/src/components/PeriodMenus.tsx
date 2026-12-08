@@ -3,12 +3,14 @@
 // rolling average in the underlined note under the chart's axis. They change different parts of the
 // view state (range / trend), so one never turns into the other.
 import { useState } from "react";
-import { LATEST_WAVE, WAVES, monthLabel, rangeLabel } from "../../../lib/domain.ts";
-import { RANGE_PRESETS, ROLLING, TREND_SPANS, lastMonths, rangeMonths, trendWaves, useView, type DateRange } from "../state.ts";
+import { WAVES, monthLabel, rangeLabel } from "../../../lib/domain.ts";
+import {
+  RANGE_PRESETS, ROLLING, TREND_SPANS, lastMonths, pickMonth, presetOf, shownRange, trendWaves, useView, type DateRange,
+} from "../state.ts";
 import { Dropdown, MenuDivider, MenuItem, MenuLabel, MenuNote, TextDropdown } from "./Menu.tsx";
 
 const months = (m: number) => (m === 1 ? "1 month" : `${m} months`);
-export const rollingLabel = (m: number) => (m === 1 ? "Single months" : `${m}-month rolling average`);
+export const rollingLabel = (m: number) => (m === 1 ? "No rolling average" : `${m}-month rolling average`);
 
 /** The filter row's period: a Date range on snapshot pages, the Rolling period on the Timeline. */
 export function PeriodDropdown() {
@@ -20,13 +22,14 @@ export function PeriodDropdown() {
 export function DateRangeDropdown() {
   const { state, set } = useView();
   const r = state.range;
+  const preset = presetOf(r);
   return (
     <Dropdown label="Date range" value={rangeLabel(r.from, r.to)} width="w-72">
       {(close) => (
         <>
           <div className="pt-1">
             {RANGE_PRESETS.map((n) => (
-              <MenuItem key={n} selected={r.to === LATEST_WAVE && rangeMonths(r) === n} onClick={() => { set({ range: lastMonths(n) }); close(); }}>
+              <MenuItem key={n} selected={preset === n} onClick={() => { set({ range: lastMonths(n) }); close(); }}>
                 Last {months(n)}
               </MenuItem>
             ))}
@@ -44,9 +47,12 @@ export function DateRangeDropdown() {
 export function MonthRangePicker({ value, onPick }: { value: DateRange; onPick: (r: DateRange) => void }) {
   const [anchor, setAnchor] = useState<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
-  const other = hover ?? anchor;
-  const shown = anchor === null || other === null ? value : { from: Math.min(anchor, other), to: Math.max(anchor, other) };
-  const pick = (i: number) => (anchor === null ? setAnchor(i) : onPick({ from: Math.min(anchor, i), to: Math.max(anchor, i) }));
+  const shown = shownRange(value, anchor, hover);
+  const pick = (i: number) => {
+    const next = pickMonth(anchor, i);
+    if ("range" in next) onPick(next.range);
+    else setAnchor(next.anchor);
+  };
   return (
     <div className="px-3 pb-1.5">
       <div className="grid grid-cols-3 gap-1" onMouseLeave={() => setHover(null)}>
@@ -93,7 +99,7 @@ export function RollingPeriodDropdown() {
       <MenuDivider />
       <MenuLabel>Ending</MenuLabel>
       <div className="max-h-48 overflow-auto">
-        {WAVES.map((_, i) => i).filter((i) => i >= 2).reverse().map((i) => (
+        {WAVES.map((_, i) => i).reverse().map((i) => (
           <MenuItem key={i} selected={t.to === i} onClick={() => set({ trend: { ...t, to: i } })}>
             {monthLabel(i)}
           </MenuItem>
@@ -118,7 +124,7 @@ export function RollingAverageDropdown() {
               {rollingLabel(m)}
             </MenuItem>
           ))}
-          <MenuNote>Longer averages are steadier, but slower to show change.</MenuNote>
+          <MenuNote>Longer averages are steadier, but slower to show change. Points that share months can't show a real change.</MenuNote>
         </>
       )}
     </TextDropdown>

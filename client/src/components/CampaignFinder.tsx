@@ -5,7 +5,7 @@
 // hand (AddMilestone.tsx) are solid, and their card has Delete.
 import { ExternalLink, Globe, Loader2, X } from "lucide-react";
 import { useRef, useState } from "react";
-import { BRANDS, isOfficialSource, waveLabel, type BrandId } from "../../../lib/domain.ts";
+import { BRANDS, isOfficialSource, monthLabel, type BrandId } from "../../../lib/domain.ts";
 import { labs } from "../api.ts";
 import { FindCampaignsPanel } from "./FindCampaignsPanel.tsx";
 import { usePopover } from "./Menu.tsx";
@@ -80,7 +80,7 @@ export function MarkCard({ viewId, active, onClose, onReviewed }: { viewId: stri
     }
   };
   const flip = left > 55;
-  const when = m.dates ?? waveLabel(m.wave);
+  const when = m.dates ?? monthLabel(m.wave);
   const facts = [KIND[m.kind] ?? m.kind, m.retailer, when].filter(Boolean) as string[];
 
   return (

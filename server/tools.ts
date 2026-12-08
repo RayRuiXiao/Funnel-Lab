@@ -66,7 +66,10 @@ const filters = () =>
 const brandId = () => z.enum(BRANDS.map((b) => b.id) as [BrandId, ...BrandId[]]);
 const metric = () => z.enum(METRICS);
 const endPeriod = () => z.string().optional().describe(`Last month of the period, first day of month (${WAVES[0]} … ${WAVES[LATEST_WAVE]}). Defaults to the latest.`);
-const smoothing = () => z.string().optional().describe('Rolling window, e.g. "3mo" (default), "6mo", "12mo". Longer = bigger base, slower to react.');
+const smoothing = () =>
+  z.string().optional().describe(
+    'Months of data behind each figure, e.g. "3mo" (default), "6mo", "12mo": the length of the dashboard\'s date range, or the Timeline\'s rolling average. Longer = bigger base, slower to react.',
+  );
 
 const r1 = (x: number) => Math.round(x * 1000) / 10; // proportion → % with 1 dp
 const point = (p: { value: { percent: number }; sample: { indicator: string; size: number }; precision: { ci: [number, number] } }) => ({
@@ -95,7 +98,7 @@ export const TOOLS: ToolDef[] = [
       return {
         ...m,
         statements: STATEMENTS,
-        reading_guide: "Metrics are % of category buyers, 3-month rolling by default. Indicators: RELIABLE (200+ people), DIRECTIONAL (100–199), INSUFFICIENT (<100).",
+        reading_guide: "Metrics are % of category buyers, over 3 months of data by default. Indicators: RELIABLE (200+ people), DIRECTIONAL (100–199), INSUFFICIENT (<100).",
       };
     },
   }),
@@ -298,7 +301,7 @@ Accuracy (never break these):
 - Call only the tools the question needs, usually one. Why something moved: diagnose_change (it already covers events, competitors, perceptions, AI assistants and reliability, so don't add get_events, get_trend, get_statements, get_ai_perception or check_reliability). A number now: get_funnel. A trend: get_trend. Perceptions: get_statements. Whether a group is big enough: check_reliability. What AI assistants say: get_ai_perception. The market calendar itself: get_events. Brand ids, metrics and filter values are in the tool descriptions, so call get_category_view only when asked what is tracked.
 - If a tool result is already in the conversation, answer from it rather than calling the tool again.
 - Only call a change real when a tool marks it significant. Otherwise say it's within normal ups and downs.
-- For "why" questions, call diagnose_change first and give its ranked explanations. Use the exact brand, metric, months, group and rolling period the question names. Say once, briefly, that survey data shows a link, not proof.
+- For "why" questions, call diagnose_change first and give its ranked explanations. Use the exact brand, metric, months, group and period (a date range or a rolling average) the question names. Say once, briefly, that survey data shows a link, not proof.
 - When a cause cites the team's own milestone or a campaign they found and kept, say so ("your milestone …"): it's their knowledge being used.
 - Market calendar events aren't the team's: name them plainly ("BYD's Pick Your Perk offer"), never "your milestone", "your logged event" or "your record".
 - search_web gives outside context only. Use it after diagnose_change when real-world news could explain the timing (prices, launches, promotions, campaigns), or when asked about market news. Never let it change a survey number or which cause ranks first.
