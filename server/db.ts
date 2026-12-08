@@ -70,7 +70,8 @@ CREATE TABLE IF NOT EXISTS events (
   sources TEXT,                   -- JSON array of every source page (web events)
   retailer TEXT,                  -- where it ran: a store, a site, or media
   detail TEXT,                    -- what they did, in a sentence or two
-  dates TEXT                      -- when it ran, as written (e.g. "3–16 Jul 2026")
+  dates TEXT,                     -- when it ran, as written (e.g. "3–16 Jul 2026")
+  hidden INTEGER NOT NULL DEFAULT 0 -- 1: taken off the timeline (still listed in Find campaigns, can be added back)
 );
 
 -- Campaigns and promotions found by web search, waiting for a person to keep or dismiss them.
@@ -138,6 +139,7 @@ export function getDb(): DatabaseSync {
     for (const col of ["url", "sources", "retailer", "detail", "dates"]) {
       if (!evCols.some((c) => c.name === col)) db.exec(`ALTER TABLE events ADD COLUMN ${col} TEXT`);
     }
+    if (!evCols.some((c) => c.name === "hidden")) db.exec("ALTER TABLE events ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0");
     const sgCols = db.prepare("PRAGMA table_info(campaign_suggestions)").all() as { name: string }[];
     for (const col of ["detail", "dates"]) {
       if (!sgCols.some((c) => c.name === col)) db.exec(`ALTER TABLE campaign_suggestions ADD COLUMN ${col} TEXT`);

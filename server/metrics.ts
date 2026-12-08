@@ -414,14 +414,20 @@ export function aiPerception(brand: BrandId) {
 
 /** logged: the market calendar (real campaigns researched for the demo). web: found by web search, kept by a person. manual: a milestone someone added on the Timeline. */
 export type EventSource = "logged" | "web" | "manual";
-type EventRow = { id: number; wave: number; brand_id: BrandId; kind: string; label: string; source: EventSource; url: string | null; sources: string | null; retailer: string | null; detail: string | null; dates: string | null };
-const EVENT_COLS = "id, wave, brand_id, kind, label, source, url, sources, retailer, detail, dates";
-const toEvent = (e: EventRow) => ({
+type EventRow = { id: number; wave: number; brand_id: BrandId; kind: string; label: string; source: EventSource; url: string | null; sources: string | null; retailer: string | null; detail: string | null; dates: string | null; hidden: number };
+const EVENT_COLS = "id, wave, brand_id, kind, label, source, url, sources, retailer, detail, dates, hidden";
+const toEvent = ({ hidden, ...e }: EventRow) => ({
+  hidden: !!hidden,
   ...e, sources: e.sources ? (JSON.parse(e.sources) as string[]) : e.url ? [e.url] : [], period: WAVES[e.wave], brand_name: brandName(e.brand_id),
 });
 
-export function events(from = 0, to = LATEST_WAVE) {
-  return (getDb().prepare(`SELECT ${EVENT_COLS} FROM events WHERE wave BETWEEN ? AND ? ORDER BY wave, id`).all(from, to) as unknown as EventRow[]).map(toEvent);
+/**
+ * Events on the timeline, oldest first. Ones taken off the timeline (hidden) are left out, so
+ * diagnosis and Ask AI ignore them too; `includeHidden` lists them for Find campaigns › All campaigns.
+ */
+export function events(from = 0, to = LATEST_WAVE, { includeHidden = false } = {}) {
+  const sql = `SELECT ${EVENT_COLS} FROM events WHERE wave BETWEEN ? AND ? ${includeHidden ? "" : "AND hidden = 0"} ORDER BY wave, id`;
+  return (getDb().prepare(sql).all(from, to) as unknown as EventRow[]).map(toEvent);
 }
 
 export function eventById(id: number) {

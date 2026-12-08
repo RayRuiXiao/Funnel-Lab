@@ -61,7 +61,8 @@ export function FindCampaigns({ viewId, onSearched }: { viewId: string; onSearch
 
 /**
  * Card under a marker. Hover: the name and when. Click: the full story (what they did, where,
- * when, source), plus Remove for a campaign kept from the web, or Delete for a milestone added by hand.
+ * when, source), plus Remove, which takes it off the timeline. It stays in Find campaigns › All
+ * campaigns, where it can be added back (a web find goes back to the finds).
  */
 export function MarkCard({ viewId, active, onClose, onReviewed }: { viewId: string; active: ActiveMark; onClose: () => void; onReviewed: () => void }) {
   const { mark: m, left, top, pinned } = active;
@@ -70,7 +71,8 @@ export function MarkCard({ viewId, active, onClose, onReviewed }: { viewId: stri
   const remove = async () => {
     setBusy(true); setError(null);
     try {
-      await labs.deleteMilestone(viewId, m.id);
+      if (m.status === "web") await labs.deleteMilestone(viewId, m.id);
+      else await labs.setEventHidden(viewId, m.id, true);
       onReviewed();
     } catch (e) {
       setError((e as Error).message);
@@ -114,12 +116,18 @@ export function MarkCard({ viewId, active, onClose, onReviewed }: { viewId: stri
               ))}
             </p>
           )}
-          {(m.status === "manual" || m.status === "web") && (
+          {m.status !== "pending" && (
             <div className="mt-3 flex items-center gap-1.5 border-t border-[#efeaf5] pt-3">
-              <button type="button" disabled={busy} onClick={remove} className="rounded-full px-3 py-1 font-medium ring-1 ring-[#e4dfec] hover:bg-lavender-50 disabled:opacity-60">
-                {m.status === "web" ? "Remove" : "Delete"}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={remove}
+                title="Take it off the timeline. Add it back from Find campaigns › All campaigns."
+                className="rounded-full px-3 py-1 font-medium ring-1 ring-[#e4dfec] hover:bg-lavender-50 disabled:opacity-60"
+              >
+                Remove
               </button>
-              <span className="ml-auto text-[11px] text-ink-soft">{m.status === "web" ? "Kept from the web" : "Added by your team"}</span>
+              <span className="ml-auto text-[11px] text-ink-soft">{{ web: "Kept from the web", manual: "Added by your team", logged: "Market calendar" }[m.status]}</span>
             </div>
           )}
         </>

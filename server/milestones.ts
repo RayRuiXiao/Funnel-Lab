@@ -37,16 +37,31 @@ export function addMilestone(m: NewMilestone) {
 }
 
 /**
- * Deletes a milestone added by hand, or a web find someone kept. A kept find's search record goes
- * too, so a later search can find it again. Market calendar events can't be deleted: 409.
+ * Deletes a milestone added by hand for good. A campaign kept from the web comes off the timeline and
+ * goes back to the finds (not kept), where it can be added again or deleted. Market calendar events
+ * can't be deleted, only taken off the timeline (setHidden): 409.
  */
 export function deleteMilestone(id: number) {
   const e = eventById(id);
   if (!e) throw new ApiError(404, "event_not_found", `No event with id ${id}.`);
-  if (e.source === "logged") throw new ApiError(409, "logged_event", "This event is on the market calendar, which can't be changed here.");
+  if (e.source === "logged") throw new ApiError(409, "logged_event", "This event is on the market calendar: take it off the timeline instead of deleting it.");
   const db = getDb();
   db.prepare("DELETE FROM events WHERE id = ?").run(id);
-  if (e.source === "web") db.prepare("DELETE FROM campaign_suggestions WHERE event_id = ?").run(id);
+  if (e.source === "web") db.prepare("UPDATE campaign_suggestions SET status = 'pending', event_id = NULL WHERE event_id = ?").run(id);
   eventsChanged();
   return e;
+}
+
+/**
+ * Takes a market calendar event or a milestone added by hand off the timeline (hidden), or puts it
+ * back. It stays listed in Find campaigns › All campaigns either way. Campaigns kept from the web
+ * come off with DELETE instead (they go back to the finds): 409.
+ */
+export function setHidden(id: number, hidden: boolean) {
+  const e = eventById(id);
+  if (!e) throw new ApiError(404, "event_not_found", `No event with id ${id}.`);
+  if (e.source === "web") throw new ApiError(409, "web_event", "A campaign kept from the web comes off the timeline with DELETE; it goes back to the finds.");
+  getDb().prepare("UPDATE events SET hidden = ? WHERE id = ?").run(hidden ? 1 : 0, id);
+  eventsChanged();
+  return eventById(id)!;
 }

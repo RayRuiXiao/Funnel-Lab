@@ -98,12 +98,12 @@ describe("campaign finder", () => {
     expect(body.found[1].sources).toEqual([OFFICIAL]);
     expect(body.found[2].sources).toEqual([SOCIAL]);
     // Same-site pages and a fan page alone aren't trusted.
-    expect(body.dropped).toEqual({ not_verified: 1, not_a_campaign: 1, too_few_sources: 2, outside_survey: 1, duplicate: 0, unreadable: 1 });
+    expect(body.dropped).toEqual({ not_verified: 1, not_a_campaign: 1, too_few_sources: 2, outside_survey: 1, unreadable: 1 });
 
+    // Searching again shows the same finds as they stand, rather than hiding them as duplicates.
     script();
     const again = await search();
-    expect(again.body.found).toHaveLength(0);
-    expect(again.body.dropped.duplicate).toBe(3);
+    expect(again.body.found.map((f: any) => f.id)).toEqual(body.found.map((f: any) => f.id));
   });
 
   it("skips the verify search when nothing was found", async () => {
@@ -181,17 +181,21 @@ describe("campaign finder", () => {
     const taycan = { ...base, kind: "promotion", label: "Porsche test drive to win a Taycan", dates: "1–31 Dec 2025", sources: [OFFICIAL] };
     fake(reply([taycan], [OFFICIAL]), reply([], []), reply([{ index: 0, verified: true, sources: [OFFICIAL] }], [OFFICIAL]));
     const again = await req("/campaign-suggestions/search", { method: "POST", body: { brand_id: BRAND, keywords: "win a Taycan", from: "2025-12", to: "2025-12" } });
-    expect(again.body.found.map((f: any) => f.label)).toEqual(["Porsche test drive to win a Taycan"]); // not a duplicate any more
-    expect(again.body.dropped.duplicate).toBe(0);
+    expect(again.body.found.map((f: any) => f.label)).toEqual(["Porsche test drive to win a Taycan"]);
+    expect(again.body.found[0]).toMatchObject({ status: "pending", event_id: null }); // found afresh, not kept
   });
 
-  it("deleting a kept campaign from the timeline removes its find too", async () => {
+  it("taking a kept campaign off the timeline puts it back with the finds, ready to add again", async () => {
     const pending = (await req("/campaign-suggestions?status=pending")).body.items.find((s: any) => s.brand_id === BRAND && s.label === "Porsche test drive to win a Taycan");
     const kept = await req(`/campaign-suggestions/${pending.id}/keep`, { method: "POST" });
+    expect((await req(`/events/${kept.body.event_id}`, { method: "PATCH", body: { hidden: true } })).status).toBe(409); // web: use DELETE
     const del = await req(`/events/${kept.body.event_id}`, { method: "DELETE" });
     expect(del.status).toBe(200);
     expect(del.body).toMatchObject({ source: "web", label: "Porsche test drive to win a Taycan" });
-    expect((await req("/campaign-suggestions")).body.items.some((s: any) => s.id === pending.id)).toBe(false);
+    expect((await req("/events")).body.items.some((e: any) => e.id === kept.body.event_id)).toBe(false);
+    const back = (await req("/campaign-suggestions")).body.items.find((s: any) => s.id === pending.id);
+    expect(back).toMatchObject({ status: "pending", event_id: null });
+    expect((await req(`/campaign-suggestions/${pending.id}/keep`, { method: "POST" })).body.status).toBe("kept");
   });
 
   it("needs a key and room for both searches in today's cap", async () => {

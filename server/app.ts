@@ -20,7 +20,7 @@ import { chat } from "./chat.ts";
 import { diagnose } from "./diagnose.ts";
 import { SEARCHES_PER_FIND, findCampaigns, listSuggestions, removeSuggestion, reviewSuggestion } from "./campaigns.ts";
 import { takeBoost, takeCampaignEdit, takeMilestoneEdit, takeModelCall, takeWebSearch, visitor } from "./limits.ts";
-import { EVENT_KINDS, LABEL_MAX, addMilestone, deleteMilestone } from "./milestones.ts";
+import { EVENT_KINDS, LABEL_MAX, addMilestone, deleteMilestone, setHidden } from "./milestones.ts";
 import { createBoostLead, listBoostLeads, reliabilityReport } from "./reliability.ts";
 import {
   aiPerception, categoryViewMetadata, categoryViewSummary, events, conversion, funnelSeries, parseFilters, parseSmoothing, profile, statements, waveIndex, windowEnding,
@@ -106,7 +106,7 @@ export const app = new Hono();
 app.use("/v2/*", async (c, next) => {
   const allowed = (process.env.ALLOWED_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   if (!allowed.length) return next();
-  return cors({ origin: (o) => (allowed.includes(o) ? o : null), allowMethods: ["GET", "POST", "DELETE"], allowHeaders: ["content-type", "authorization"], maxAge: 600 })(c, next);
+  return cors({ origin: (o) => (allowed.includes(o) ? o : null), allowMethods: ["GET", "POST", "PATCH", "DELETE"], allowHeaders: ["content-type", "authorization"], maxAge: 600 })(c, next);
 });
 
 // For the host's health check.
@@ -252,7 +252,8 @@ app.post("/v2/labs/category-views/:id/chat", async (c) => {
 // and milestones added by hand on the Timeline.
 app.get("/v2/labs/category-views/:id/events", (c) => {
   requireView(c);
-  return paginate(c, events().map(({ wave: _w, ...e }) => e));
+  const q = validate(z.object({ include_hidden: z.enum(["true", "false"]).default("false") }), c.req.query());
+  return paginate(c, events(undefined, undefined, { includeHidden: q.include_hidden === "true" }).map(({ wave: _w, ...e }) => e));
 });
 
 const optionalText = (max: number) => z.string().trim().max(max).optional();
@@ -272,6 +273,16 @@ app.post("/v2/labs/category-views/:id/events", async (c) => {
   if (!allowed.ok) throw new ApiError(429, "rate_limited", allowed.reason);
   const { wave: _w, ...e } = addMilestone(body);
   return c.json(e, 201);
+});
+// Take a market calendar event or a hand-added milestone off the timeline, or put it back.
+app.patch("/v2/labs/category-views/:id/events/:eventId", async (c) => {
+  requireView(c);
+  const id = validate(z.coerce.number().int().positive(), c.req.param("eventId"));
+  const body = validate(z.object({ hidden: z.boolean() }), await c.req.json().catch(() => ({})));
+  const allowed = takeMilestoneEdit(visitor(c));
+  if (!allowed.ok) throw new ApiError(429, "rate_limited", allowed.reason);
+  const { wave: _w, ...e } = setHidden(id, body.hidden);
+  return c.json(e);
 });
 app.delete("/v2/labs/category-views/:id/events/:eventId", (c) => {
   requireView(c);

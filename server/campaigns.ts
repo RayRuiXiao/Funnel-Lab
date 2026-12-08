@@ -158,7 +158,7 @@ export function sameCampaign(a: Pick<Candidate, "month" | "label" | "sources">, 
 
 export interface SearchResult {
   found: Suggestion[];
-  dropped: { not_verified: number; not_a_campaign: number; too_few_sources: number; outside_survey: number; duplicate: number; unreadable: number };
+  dropped: { not_verified: number; not_a_campaign: number; too_few_sources: number; outside_survey: number; unreadable: number };
   query: string;
 }
 
@@ -181,7 +181,7 @@ export async function findCampaigns(brandId: BrandId, opts: FindOptions = {}): P
         `${name} New Zealand ${years} new model launches, price changes and advertising campaigns`,
       ];
   const query = queries.join(" | ");
-  const dropped: SearchResult["dropped"] = { not_verified: 0, not_a_campaign: 0, too_few_sources: 0, outside_survey: 0, duplicate: 0, unreadable: 0 };
+  const dropped: SearchResult["dropped"] = { not_verified: 0, not_a_campaign: 0, too_few_sources: 0, outside_survey: 0, unreadable: 0 };
 
   // 1. Find candidates: both focused searches at once.
   const finds = await Promise.all(queries.map((q, i) => search(
@@ -233,7 +233,7 @@ export async function findCampaigns(brandId: BrandId, opts: FindOptions = {}): P
   const cited = new Map<string, string>(); // pageKey → url, for every page either search returned
   for (const u of [...finds.flatMap((f) => f.cited), ...verify.cited]) { const k = pageKey(u); if (k && !cited.has(k)) cited.set(k, u); }
   const db = getDb();
-  const exists = db.prepare("SELECT 1 FROM campaign_suggestions WHERE brand_id = ? AND wave = ? AND lower(label) = lower(?)");
+  const existing = db.prepare("SELECT * FROM campaign_suggestions WHERE brand_id = ? AND wave = ? AND lower(label) = lower(?) AND status != 'dismissed'");
   const insert = db.prepare(
     "INSERT INTO campaign_suggestions (found_at, wave, brand_id, kind, label, retailer, url, sources, detail, dates) VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING *",
   );
@@ -261,7 +261,9 @@ export async function findCampaigns(brandId: BrandId, opts: FindOptions = {}): P
     if (!official && independent < MIN_SOURCES) return drop(c.label, "too_few_sources");
     const wave = WAVES.findIndex((w) => w.startsWith(c.month));
     if (wave < 0 || c.month < from || c.month > to) return drop(c.label, "outside_survey"); // or outside the chosen time frame
-    if (exists.get(brandId, wave, c.label)) return drop(c.label, "duplicate");
+    // Found before: show it again as it stands (kept or not), rather than hiding it as a duplicate.
+    const known = existing.get(brandId, wave, c.label) as unknown as Row | undefined;
+    if (known) { if (!found.some((f) => f.id === known.id)) found.push(toSuggestion(known)); return; }
     const row = insert.get(now, wave, brandId, c.kind, c.label, c.retailer, sources[0], JSON.stringify(sources), c.detail, v.dates ?? c.dates);
     found.push(toSuggestion(row as unknown as Row));
   });
