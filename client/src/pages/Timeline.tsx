@@ -63,13 +63,16 @@ function ChangeBadge({ x, y, change, onExplain }: { x: number; y: number; change
   );
 }
 
-function LineChart({ items, waves, selected, smoothing, onExplain, marks = [], onMark, focus, changes, onCompareFrom }: {
+function LineChart({ items, waves, selected, smoothing, onExplain, marks = [], onMark, focus, changes, onCompareFrom, pinned, onPin }: {
   items: FunnelItem[]; waves: number[]; selected: string[]; smoothing: number; onExplain: (i: FunnelItem, c: Change) => void;
   marks?: Mark[]; onMark?: (m: ActiveMark | null) => void;
   /** Each brand's change from the compare-from month to the last month (drawn as the end badges). */
   changes: Map<string, Change>;
   /** The month being hovered (a month column or a milestone), or null: the badges compare from it. */
   onCompareFrom: (wave: number | null) => void;
+  /** A clicked month that keeps the comparison while the cursor moves away (to click a "Why?"). */
+  pinned: number | null;
+  onPin: (wave: number | null) => void;
   /** The one highlighted brand whose likely range is shaded. */
   focus?: string;
 }) {
@@ -103,7 +106,8 @@ function LineChart({ items, waves, selected, smoothing, onExplain, marks = [], o
 
   return (
     <div className="relative" onMouseLeave={() => { setHover(null); onCompareFrom(null); }}>
-    {hover !== null && hovered.length > 0 && <RangeTooltip points={hovered} wave={hover} left={(x(hover) / W) * 100} />}
+    {/* The clicked (pinned) month's card closes, so the Why? buttons are easy to reach. */}
+    {hover !== null && hover !== pinned && hovered.length > 0 && <RangeTooltip points={hovered} wave={hover} left={(x(hover) / W) * 100} />}
     <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Metric over time by brand">
       {ticks.map((t) => (
         <g key={t}>
@@ -114,13 +118,20 @@ function LineChart({ items, waves, selected, smoothing, onExplain, marks = [], o
       <line x1={PAD.l - 24} x2={PAD.l - 24} y1={y(1)} y2={y(0)} stroke="#3b2f5c" />
       <line x1={PAD.l - 24} x2={W - PAD.r + 8} y1={y(0)} y2={y(0)} stroke="#3b2f5c" />
       {waves.map((w) => (
-        <g key={w} onMouseEnter={() => { setHover(w); onCompareFrom(w); }}>
+        <g
+          key={w}
+          className="cursor-pointer"
+          onMouseEnter={() => { setHover(w); onCompareFrom(w); }}
+          // Click: keep comparing from this month; click it again to let go. The last month can't be a start.
+          onClick={() => onPin(pinned === w || w === last ? null : w)}
+        >
           <rect x={x(w) - 22} y={PAD.t} width={44} height={H - PAD.t - PAD.b} fill="transparent" />
           <line x1={x(w)} x2={x(w)} y1={y(0)} y2={y(0) + 4} stroke="#3b2f5c" />
-          <text x={x(w)} y={y(0) + 16} textAnchor="middle" className="fill-ink-soft text-[10px]">{waveLabel(w)}</text>
+          <text x={x(w)} y={y(0) + 16} textAnchor="middle" className={w === pinned ? "fill-lavender-700 text-[10px] font-semibold" : "fill-ink-soft text-[10px]"}>{waveLabel(w)}</text>
         </g>
       ))}
-      {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={PAD.t} y2={y(0)} stroke="#b9aae6" strokeDasharray="3 3" />}
+      {pinned !== null && waves.includes(pinned) && <line x1={x(pinned)} x2={x(pinned)} y1={PAD.t} y2={y(0)} stroke="#8f7fd0" strokeWidth={1.5} />}
+      {hover !== null && hover !== pinned && <line x1={x(hover)} x2={x(hover)} y1={PAD.t} y2={y(0)} stroke="#b9aae6" strokeDasharray="3 3" />}
 
       {/* Background brands (thin, faded more while a band is shown), then the band, then highlighted brands on top. */}
       {[...byBrand].filter(([b]) => !sel.includes(b)).map(([brand, pts]) => (
@@ -169,7 +180,7 @@ function LineChart({ items, waves, selected, smoothing, onExplain, marks = [], o
                   className="cursor-pointer"
                   onMouseEnter={() => { onMark?.({ ...at, pinned: false }); onCompareFrom(m.wave); }}
                   onMouseLeave={() => { onMark?.(null); onCompareFrom(null); }}
-                  onClick={() => onMark?.({ ...at, pinned: true })}
+                  onClick={() => { onMark?.({ ...at, pinned: true }); onPin(m.wave === last ? null : m.wave); }}
                   role="button"
                   aria-label={`${m.brand_name}: ${m.label}`}
                 >
@@ -307,9 +318,18 @@ export function Timeline() {
     return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", close); };
   }, [active?.pinned]);
   const latest = (series.data ?? []).filter((i) => i.period === WAVES[state.endWave]).sort((a, b) => b.value.percent - a.value.percent);
-  // The end badges and the legend's "Why?" compare the chart's first month (or the hovered month) with its last.
+  // The end badges and the legend's "Why?" compare the chart's first month with its last; a hovered month
+  // replaces the first while hovered, and a clicked (pinned) month keeps it until clicked again or Esc.
   const [compareFrom, setCompareFrom] = useState<number | null>(null);
-  const fromWave = compareFrom !== null && compareFrom >= firstWave && compareFrom < state.endWave ? compareFrom : firstWave;
+  const [pinned, setPinned] = useState<number | null>(null);
+  const usable = (w: number | null): w is number => w !== null && w >= firstWave && w < state.endWave;
+  const fromWave = usable(pinned) ? pinned : usable(compareFrom) ? compareFrom : firstWave;
+  useEffect(() => {
+    if (pinned === null) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setPinned(null);
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [pinned]);
   const changes = useMemo(() => {
     const m = new Map<string, Change>();
     const at = (id: string, w: number) => series.data?.find((p) => p.brand_id === id && p.period === WAVES[w]);
@@ -364,7 +384,7 @@ export function Timeline() {
           <p className="mb-3 text-[11px] text-ink-soft">Filtered by: {filteredBy.join("  |  ")}</p>
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_230px]">
             <div className="relative">
-              <LineChart items={series.data ?? []} waves={waves} selected={picked} smoothing={state.smoothing} onExplain={explain} marks={marks} onMark={onMark} focus={focus} changes={changes} onCompareFrom={setCompareFrom} />
+              <LineChart items={series.data ?? []} waves={waves} selected={picked} smoothing={state.smoothing} onExplain={explain} marks={marks} onMark={onMark} focus={focus} changes={changes} onCompareFrom={setCompareFrom} pinned={usable(pinned) ? pinned : null} onPin={setPinned} />
               {active && <MarkCard key={active.mark.key} viewId={state.viewId} active={active} onClose={() => setActive(null)} onReviewed={() => { setActive(null); setRev((r) => r + 1); }} />}
             </div>
             <div>
@@ -390,7 +410,9 @@ export function Timeline() {
                           type="button"
                           onClick={() => explain(i, ch)}
                           title="A statistically significant change. Ask AI why."
-                          className={`mr-1 shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold hover:bg-lavender-50 ${ch.diff < 0 ? "text-red-ok" : "text-mint-600"}`}
+                          className={`mr-1 shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold ring-1 ring-transparent transition ${
+                            ch.diff < 0 ? "text-red-ok hover:bg-red-100 hover:ring-red-ok" : "text-mint-600 hover:bg-mint-100 hover:ring-mint-600"
+                          }`}
                         >
                           {ch.diff < 0 ? "▼" : "▲"}{Math.round(Math.abs(ch.diff) * 100)} Why?
                         </button>
@@ -404,7 +426,13 @@ export function Timeline() {
                 Markers are milestones: click one for details.
               </p>
               <p className="mt-3 px-1 text-[11px] leading-snug text-ink-soft">
-                Changes compare <b className="font-semibold text-ink">{waveLabel(fromWave)}</b> with <b className="font-semibold text-ink">{waveLabel(state.endWave)}</b>; hover a month or milestone to compare from there. Filled arrows are real changes: click one to ask why.
+                Changes compare <b className="font-semibold text-ink">{waveLabel(fromWave)}</b> with <b className="font-semibold text-ink">{waveLabel(state.endWave)}</b>
+                {usable(pinned) ? (
+                  <> · <button type="button" onClick={() => setPinned(null)} className="font-semibold text-lavender-700 underline decoration-dotted hover:text-ink">Unpin</button>. </>
+                ) : (
+                  <>. Hover a month to compare from there; click it to keep it. </>
+                )}
+                Filled arrows are real changes: click one to ask why.
               </p>
               {bandShown && focus && (
                 <p className="mt-2 flex items-start gap-2 px-1 text-[11px] leading-snug text-ink-soft">
