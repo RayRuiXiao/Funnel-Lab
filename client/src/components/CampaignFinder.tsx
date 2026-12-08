@@ -1,13 +1,14 @@
 // Campaigns on the Timeline, shown like Tracksuit's milestones: a dashed line through the chart
-// with a marker on top. "Find campaigns" opens a pop-up that web-searches one brand (optionally by
-// keywords and time frame); finds appear there and as dashed markers, and only join the timeline when
-// someone clicks Keep (in the pop-up or on the marker's card). Milestones added by
+// with a marker on top. "Find campaigns" opens a dropdown that web-searches one brand (optionally by
+// keywords and months); finds appear there and as dashed markers, and only join the timeline when
+// someone clicks Keep (in the dropdown or on the marker's card). Milestones added by
 // hand (AddMilestone.tsx) are solid, and their card has Delete.
 import { ExternalLink, Globe, Loader2, X } from "lucide-react";
-import { useCallback, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { BRANDS, isOfficialSource, waveLabel, type BrandId } from "../../../lib/domain.ts";
 import { labs } from "../api.ts";
-import { FindCampaignsDialog } from "./FindCampaignsDialog.tsx";
+import { FindCampaignsPanel } from "./FindCampaignsPanel.tsx";
+import { usePopover } from "./Menu.tsx";
 
 /** A marker on the chart: a market event, or a web find waiting for review. */
 export interface Mark {
@@ -21,35 +22,39 @@ const colorOf = (id: string) => BRANDS.find((b) => b.id === id)?.color ?? "#999"
 const host = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
 
 /**
- * "Find campaigns" pill for the chart header: opens the pop-up (brand, keywords, time frame, results).
- * While a search runs it spins; if it finishes with the pop-up closed, "N found" invites a look.
+ * "Find campaigns" pill for the chart header: a dropdown like Add milestone (brand, months, keywords,
+ * then the finds). It stays mounted while closed, so a search can finish in the background and its
+ * finds are still there when it's reopened; if it finishes closed, "N found" invites a look.
  */
 export function FindCampaigns({ viewId, onSearched }: { viewId: string; onSearched: (brandId: string) => void }) {
-  const [open, setOpen] = useState(false);
+  const { open, setOpen, ref } = usePopover();
   const [busy, setBusy] = useState(false);
   const [unseen, setUnseen] = useState(0);
   const openRef = useRef(open);
   openRef.current = open;
-  const close = useCallback(() => setOpen(false), []);
   return (
     <div className="flex items-center gap-3">
       {!open && unseen > 0 && <span className="text-xs text-ink-soft">{unseen} found</span>}
-      <button
-        type="button"
-        onClick={() => { setOpen(true); setUnseen(0); }}
-        aria-haspopup="dialog"
-        className="flex h-9 items-center gap-1.5 rounded-full border border-[#e4dfec] bg-white px-3.5 text-sm transition hover:border-lavender-300"
-      >
-        {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Globe className="size-4" aria-hidden />}
-        Find campaigns
-      </button>
-      <FindCampaignsDialog
-        viewId={viewId}
-        open={open}
-        onClose={close}
-        onBusy={(b, found = 0) => { setBusy(b); if (!b && !openRef.current) setUnseen(found); }}
-        onChanged={onSearched}
-      />
+      <div className="relative" ref={ref}>
+        <button
+          type="button"
+          onClick={() => { setOpen((o) => !o); setUnseen(0); }}
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          className="flex h-9 items-center gap-1.5 rounded-full border border-[#e4dfec] bg-white px-3.5 text-sm transition hover:border-lavender-300"
+        >
+          {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Globe className="size-4" aria-hidden />}
+          Find campaigns
+        </button>
+        {/* On phones the pill wraps to the left of the row, so the dropdown opens from its left edge. */}
+        <div className={open ? "max-sm:[&>[role=menu]]:right-auto max-sm:[&>[role=menu]]:left-0 max-sm:[&>[role=menu]]:max-w-[calc(100vw-4rem)]" : "hidden"}>
+          <FindCampaignsPanel
+            viewId={viewId}
+            onBusy={(b, found = 0) => { setBusy(b); if (!b && !openRef.current) setUnseen(found); }}
+            onChanged={onSearched}
+          />
+        </div>
+      </div>
     </div>
   );
 }
