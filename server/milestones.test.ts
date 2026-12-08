@@ -74,7 +74,7 @@ describe("manual milestones", () => {
     const logged = (await list()).find((e) => e.source === "logged");
     const r = await remove(logged.id);
     expect(r.status).toBe(409);
-    expect(r.body.error_code).toBe("not_manual");
+    expect(r.body.error_code).toBe("logged_event");
     expect((await list()).some((e) => e.id === logged.id)).toBe(true);
   });
 

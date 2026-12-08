@@ -53,7 +53,7 @@ Every error uses the same envelope:
 | 404 | `category_view_not_found` | Unknown category view id. |
 | 404 | `not_found` | No such route. |
 | 404 | `event_not_found` / `suggestion_not_found` | No event or campaign suggestion with that id. |
-| 409 | `not_manual` / `already_reviewed` | Deleting an event that wasn't added by hand, or reviewing a campaign suggestion twice. |
+| 409 | `logged_event` / `already_reviewed` | Deleting an event on the market calendar, or reviewing a campaign suggestion twice. |
 | 422 | `validation_failed` | A missing or invalid parameter (the message says which). |
 | 429 | `rate_limited` | Too many assistant answers, boost requests, campaign reviews or milestone changes (see the limits below). |
 | 502 | `llm_unavailable` | The model provider returned an error, is unreachable, or is out of credits. |
@@ -238,7 +238,7 @@ Returns `201` with the event, in the same shape as the list. An unknown brand, a
 
 ### `DELETE /v2/labs/category-views/{id}/events/{eventId}`
 
-Deletes a milestone added by hand and returns it. `logged` and `web` events can't be deleted: `409 not_manual`. An unknown id is `404 event_not_found`.
+Deletes a milestone added by hand, or a campaign kept from the web, and returns it. For a kept campaign its suggestion goes too, so a later search can find it again. `logged` events (the market calendar) can't be deleted: `409 logged_event`. An unknown id is `404 event_not_found`.
 
 Adding and deleting together are capped at 60 per visitor per hour (`429 rate_limited`).
 
@@ -280,7 +280,13 @@ Paginated suggestions. `status=pending|kept|dismissed` filters them.
 
 ### `POST /v2/labs/category-views/{id}/campaign-suggestions/{sid}/keep` · `…/dismiss`
 
-Keep copies the suggestion into events (`source: "web"`, with its retailer, detail, dates and links), so it shows on the Timeline and in "why" answers. Keep takes an optional body `{ "links": ["https://www.instagram.com/p/…"] }`: up to 3 web links a person adds, for pages web search can't reach (such as the brand's Instagram post). They're added after the found sources, without repeats. Dismiss hides it. Each suggestion can be reviewed once (`409 already_reviewed` after that). Capped at 60 reviews per visitor per hour. Nothing found on the web reaches the timeline without this step.
+Keep copies the suggestion into events (`source: "web"`, with its retailer, detail, dates and links), so it shows on the Timeline and in "why" answers. Keep takes an optional body `{ "links": ["https://www.instagram.com/p/…"] }`: up to 3 web links a person adds, for pages web search can't reach (such as the brand's Instagram post). They're added after the found sources, without repeats. Dismiss hides it (and, since the record stays, stops the same find coming back). Each suggestion can be reviewed once (`409 already_reviewed` after that). Capped at 60 reviews per visitor per hour. Nothing found on the web reaches the timeline without this step, and the dashboard shows unkept finds only in Find campaigns, never on the chart.
+
+### `DELETE /v2/labs/category-views/{id}/campaign-suggestions/{sid}`
+
+Removes a suggestion for good, kept or not, and returns it. If it was kept, its timeline event goes too. Unlike dismiss nothing stays behind, so a later search can find it again. Shares the 60-per-hour cap with keep and dismiss. An unknown id is `404 suggestion_not_found`.
+
+Suggestions and events live in the SQLite database (`data/funnel-lab.db`): permanent on your own machine until you re-seed. On the hosted demo they last until the next deploy or restart (see [DEPLOY.md](DEPLOY.md)).
 
 ### `POST /v2/labs/category-views/{id}/chat`
 

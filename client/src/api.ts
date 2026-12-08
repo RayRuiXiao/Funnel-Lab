@@ -155,7 +155,12 @@ export const labs = {
   addMilestone: (id: string, body: NewMilestone) => postJson<MarketEvent>(`/labs/category-views/${id}/events`, body),
   deleteMilestone: async (id: string, eventId: number) =>
     readJson<MarketEvent>(await fetch(`${API_BASE}/v2/labs/category-views/${id}/events/${eventId}`, { method: "DELETE" })),
-  campaignSuggestions: (id: string) => getAll<CampaignSuggestion>(`/labs/category-views/${id}/campaign-suggestions`, { status: "pending" }),
+  /** Every find, pending (not kept yet) or kept (on the timeline); dismissed ones are left out. */
+  campaigns: async (id: string) =>
+    (await getAll<CampaignSuggestion>(`/labs/category-views/${id}/campaign-suggestions`, {})).filter((s) => s.status !== "dismissed"),
+  /** Remove a find for good (and its timeline event, if kept), so a later search can find it again. */
+  removeCampaign: async (id: string, suggestionId: number) =>
+    readJson<CampaignSuggestion>(await fetch(`${API_BASE}/v2/labs/category-views/${id}/campaign-suggestions/${suggestionId}`, { method: "DELETE" })),
   /** Web-search one brand's campaigns; `keywords` and a `from`/`to` month window (YYYY-MM) are optional. */
   findCampaigns: (id: string, body: { brand_id: string; keywords?: string; from?: string; to?: string }) =>
     postJson<CampaignSearch>(`/labs/category-views/${id}/campaign-suggestions/search`, body),

@@ -61,22 +61,12 @@ export function FindCampaigns({ viewId, onSearched }: { viewId: string; onSearch
 
 /**
  * Card under a marker. Hover: the name and when. Click: the full story (what they did, where,
- * when, source), plus Keep / Dismiss for a web find, or Delete for a milestone added by hand.
+ * when, source), plus Remove for a campaign kept from the web, or Delete for a milestone added by hand.
  */
 export function MarkCard({ viewId, active, onClose, onReviewed }: { viewId: string; active: ActiveMark; onClose: () => void; onReviewed: () => void }) {
   const { mark: m, left, top, pinned } = active;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const review = async (action: "keep" | "dismiss") => {
-    setBusy(true); setError(null);
-    try {
-      await labs.reviewCampaign(viewId, m.id, action);
-      onReviewed();
-    } catch (e) {
-      setError((e as Error).message);
-      setBusy(false);
-    }
-  };
   const remove = async () => {
     setBusy(true); setError(null);
     try {
@@ -124,17 +114,12 @@ export function MarkCard({ viewId, active, onClose, onReviewed }: { viewId: stri
               ))}
             </p>
           )}
-          {m.status === "pending" && (
+          {(m.status === "manual" || m.status === "web") && (
             <div className="mt-3 flex items-center gap-1.5 border-t border-[#efeaf5] pt-3">
-              <button type="button" disabled={busy} onClick={() => review("keep")} className="rounded-full bg-ink px-3 py-1 font-medium text-white hover:bg-ink/90 disabled:opacity-60">Keep</button>
-              <button type="button" disabled={busy} onClick={() => review("dismiss")} className="rounded-full px-3 py-1 font-medium ring-1 ring-[#e4dfec] hover:bg-lavender-50 disabled:opacity-60">Dismiss</button>
-              <span className="ml-auto text-[11px] text-ink-soft">Found on the web</span>
-            </div>
-          )}
-          {m.status === "manual" && (
-            <div className="mt-3 flex items-center gap-1.5 border-t border-[#efeaf5] pt-3">
-              <button type="button" disabled={busy} onClick={remove} className="rounded-full px-3 py-1 font-medium ring-1 ring-[#e4dfec] hover:bg-lavender-50 disabled:opacity-60">Delete</button>
-              <span className="ml-auto text-[11px] text-ink-soft">Added by your team</span>
+              <button type="button" disabled={busy} onClick={remove} className="rounded-full px-3 py-1 font-medium ring-1 ring-[#e4dfec] hover:bg-lavender-50 disabled:opacity-60">
+                {m.status === "web" ? "Remove" : "Delete"}
+              </button>
+              <span className="ml-auto text-[11px] text-ink-soft">{m.status === "web" ? "Kept from the web" : "Added by your team"}</span>
             </div>
           )}
         </>

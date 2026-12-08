@@ -18,7 +18,7 @@ import { ACCOUNT_BRAND, BRANDS, CATEGORY_VIEW, LATEST_WAVE, METRICS, PREFILL_TOO
 import { ApiError } from "./errors.ts";
 import { chat } from "./chat.ts";
 import { diagnose } from "./diagnose.ts";
-import { SEARCHES_PER_FIND, findCampaigns, listSuggestions, reviewSuggestion } from "./campaigns.ts";
+import { SEARCHES_PER_FIND, findCampaigns, listSuggestions, removeSuggestion, reviewSuggestion } from "./campaigns.ts";
 import { takeBoost, takeCampaignEdit, takeMilestoneEdit, takeModelCall, takeWebSearch, visitor } from "./limits.ts";
 import { EVENT_KINDS, LABEL_MAX, addMilestone, deleteMilestone } from "./milestones.ts";
 import { createBoostLead, listBoostLeads, reliabilityReport } from "./reliability.ts";
@@ -313,6 +313,15 @@ app.post("/v2/labs/category-views/:id/campaign-suggestions/:sid/:action{keep|dis
   const allowed = takeCampaignEdit(visitor(c));
   if (!allowed.ok) throw new ApiError(429, "rate_limited", allowed.reason);
   return c.json(reviewSuggestion(id, c.req.param("action") as "keep" | "dismiss", body.links));
+});
+
+// Remove a find for good (and its timeline event, if kept), so a later search can find it again.
+app.delete("/v2/labs/category-views/:id/campaign-suggestions/:sid", (c) => {
+  requireView(c);
+  const id = validate(z.coerce.number().int().positive(), c.req.param("sid"));
+  const allowed = takeCampaignEdit(visitor(c));
+  if (!allowed.ok) throw new ApiError(429, "rate_limited", allowed.reason);
+  return c.json(removeSuggestion(id));
 });
 
 app.notFound((c) => c.json(new ApiError(404, "not_found", `No route for ${c.req.method} ${c.req.path}`).toBody(), 404));

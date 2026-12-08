@@ -36,15 +36,17 @@ export function addMilestone(m: NewMilestone) {
   return eventById(row.id)!;
 }
 
-/** Deletes a milestone added by hand. Market calendar events and kept web finds can't be deleted: 409. */
+/**
+ * Deletes a milestone added by hand, or a web find someone kept. A kept find's search record goes
+ * too, so a later search can find it again. Market calendar events can't be deleted: 409.
+ */
 export function deleteMilestone(id: number) {
   const e = eventById(id);
   if (!e) throw new ApiError(404, "event_not_found", `No event with id ${id}.`);
-  if (e.source !== "manual") {
-    const what = e.source === "web" ? "a web find kept by the team" : "on the market calendar";
-    throw new ApiError(409, "not_manual", `Only milestones added by hand can be deleted. This one is ${what}.`);
-  }
-  getDb().prepare("DELETE FROM events WHERE id = ?").run(id);
+  if (e.source === "logged") throw new ApiError(409, "logged_event", "This event is on the market calendar, which can't be changed here.");
+  const db = getDb();
+  db.prepare("DELETE FROM events WHERE id = ?").run(id);
+  if (e.source === "web") db.prepare("DELETE FROM campaign_suggestions WHERE event_id = ?").run(id);
   eventsChanged();
   return e;
 }

@@ -168,6 +168,32 @@ describe("campaign finder", () => {
     }));
   });
 
+  it("removes a kept find for good, so the same search can find it again", async () => {
+    const all = async () => (await req("/campaign-suggestions")).body.items.filter((s: any) => s.brand_id === BRAND);
+    const kept = (await all()).find((s: any) => s.label === "Porsche test drive to win a Taycan");
+    expect(kept).toMatchObject({ status: "kept", event_id: expect.any(Number) });
+    const removed = await req(`/campaign-suggestions/${kept.id}`, { method: "DELETE" });
+    expect(removed.status).toBe(200);
+    expect((await all()).some((s: any) => s.id === kept.id)).toBe(false);
+    expect((await req("/events")).body.items.some((e: any) => e.id === kept.event_id)).toBe(false);
+    expect((await req(`/campaign-suggestions/${kept.id}`, { method: "DELETE" })).status).toBe(404);
+
+    const taycan = { ...base, kind: "promotion", label: "Porsche test drive to win a Taycan", dates: "1–31 Dec 2025", sources: [OFFICIAL] };
+    fake(reply([taycan], [OFFICIAL]), reply([], []), reply([{ index: 0, verified: true, sources: [OFFICIAL] }], [OFFICIAL]));
+    const again = await req("/campaign-suggestions/search", { method: "POST", body: { brand_id: BRAND, keywords: "win a Taycan", from: "2025-12", to: "2025-12" } });
+    expect(again.body.found.map((f: any) => f.label)).toEqual(["Porsche test drive to win a Taycan"]); // not a duplicate any more
+    expect(again.body.dropped.duplicate).toBe(0);
+  });
+
+  it("deleting a kept campaign from the timeline removes its find too", async () => {
+    const pending = (await req("/campaign-suggestions?status=pending")).body.items.find((s: any) => s.brand_id === BRAND && s.label === "Porsche test drive to win a Taycan");
+    const kept = await req(`/campaign-suggestions/${pending.id}/keep`, { method: "POST" });
+    const del = await req(`/events/${kept.body.event_id}`, { method: "DELETE" });
+    expect(del.status).toBe(200);
+    expect(del.body).toMatchObject({ source: "web", label: "Porsche test drive to win a Taycan" });
+    expect((await req("/campaign-suggestions")).body.items.some((s: any) => s.id === pending.id)).toBe(false);
+  });
+
   it("needs a key and room for both searches in today's cap", async () => {
     expect((await req("/campaign-suggestions/search", { method: "POST", body: { brand_id: "nope" } })).status).toBe(422);
     process.env.WEB_SEARCHES_PER_DAY = "2";

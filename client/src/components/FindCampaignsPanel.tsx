@@ -2,8 +2,10 @@
 // To), and optional keywords ("new model giveaway"), then a web search. Finds show underneath with what,
 // when and their sources; add a link the search can't reach (the brand's Instagram post), then Keep
 // puts it on the timeline. Nothing found on the web reaches the timeline without Keep.
+// "All campaigns" lists every find: keep the ones waiting, or remove any for good (a removed find can
+// be found again by a later search).
 import { Check, ExternalLink, Globe, Loader2, Plus, X } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { BRANDS, CATEGORY_VIEW, WAVES, isOfficialSource, waveLabel, type BrandId } from "../../../lib/domain.ts";
 import { labs, type CampaignSearch, type CampaignSuggestion } from "../api.ts";
 import { KIND } from "./CampaignFinder.tsx";
@@ -35,7 +37,18 @@ export function FindCampaignsPanel({ viewId, onBusy, onChanged }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<(CampaignSearch & { brand: BrandId }) | null>(null);
+  const [tab, setTab] = useState<"search" | "all">("search");
+  const [all, setAll] = useState<CampaignSuggestion[] | null>(null);
+  const [listRev, setListRev] = useState(0);
   const whole = from === 0 && to === LAST;
+  // Loaded at the start (for the tab's count), after every change, and each time the tab is opened.
+  useEffect(() => {
+    let live = true;
+    labs.campaigns(viewId).then((l) => live && setAll(l)).catch(() => live && setAll([]));
+    return () => { live = false; };
+  }, [viewId, listRev, tab]);
+  /** A find was kept or removed: reload the timeline and the list. */
+  const changed = (brandId: string) => { onChanged(brandId); setListRev((r) => r + 1); };
 
   const search = async (e: FormEvent) => {
     e.preventDefault();
@@ -46,7 +59,7 @@ export function FindCampaignsPanel({ viewId, onBusy, onChanged }: {
       const r = await labs.findCampaigns(viewId, { brand_id: brand, keywords: keywords.trim() || undefined, ...(whole ? {} : { from: month(from), to: month(to) }) });
       found = r.found.length;
       setResult({ ...r, brand });
-      onChanged(brand);
+      changed(brand);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -65,8 +78,40 @@ export function FindCampaignsPanel({ viewId, onBusy, onChanged }: {
   const left = result ? Object.entries(result.dropped).filter(([, n]) => n > 0) : [];
   const leftCount = left.reduce((s, [, n]) => s + n, 0);
 
+  const sorted = [...(all ?? [])].sort((a, b) => a.brand_name.localeCompare(b.brand_name) || a.period.localeCompare(b.period) || a.id - b.id);
+
   return (
     <Panel width="w-96" align="right">
+      <div className="mx-3 mb-1.5 mt-0.5 flex rounded-full bg-[#efecf3] p-0.5 text-xs" role="tablist">
+        {([["search", "Search"], ["all", `All campaigns${all ? ` (${all.length})` : ""}`]] as const).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+            className={`flex-1 rounded-full px-3 py-1.5 transition ${tab === id ? "bg-white font-semibold shadow-sm" : "text-ink-soft hover:text-ink"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "all" && (
+        <div className="px-3 pb-1.5">
+          {all === null ? (
+            <p className="py-2 text-xs text-ink-soft">Loading…</p>
+          ) : sorted.length === 0 ? (
+            <p className="py-2 text-xs text-ink-soft">No campaigns yet. Search to find some.</p>
+          ) : (
+            <div className="max-h-[55vh] space-y-2 overflow-y-auto pr-0.5">
+              {sorted.map((f) => <FindCard key={f.id} viewId={viewId} find={f} showBrand onChanged={() => changed(f.brand_id)} />)}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className={tab === "search" ? undefined : "hidden"}>
       <form onSubmit={search} className="space-y-2 px-3 py-1.5" aria-label="Find campaigns">
         <Dropdown label="Brand" value={BRANDS.find((b) => b.id === brand)!.name} width="w-full">
           {(close) => (
@@ -116,20 +161,25 @@ export function FindCampaignsPanel({ viewId, onBusy, onChanged }: {
           </p>
           {result.found.length ? (
             <div className="max-h-[45vh] space-y-2 overflow-y-auto pr-0.5">
-              {result.found.map((f) => <FindCard key={f.id} viewId={viewId} find={f} onKept={() => onChanged(f.brand_id)} />)}
+              {result.found.map((f) => <FindCard key={f.id} viewId={viewId} find={f} onChanged={() => changed(f.brand_id)} />)}
             </div>
           ) : (
             <p className="px-0.5 text-xs text-ink-soft">Try other keywords or more months.</p>
           )}
         </div>
       )}
+      </div>
     </Panel>
   );
 }
 
-/** One find: what, when, sources (official first), extra links, Keep / Dismiss. */
-function FindCard({ viewId, find: f, onKept }: { viewId: string; find: CampaignSuggestion; onKept: () => void }) {
-  const [status, setStatus] = useState<"pending" | "kept" | "dismissed" | "busy">(f.status);
+/**
+ * One find: what, when, sources (official first), extra links. Not kept yet: Keep or Remove. Kept (on
+ * the timeline): Remove. Remove deletes it for good, so a later search can find it again.
+ */
+function FindCard({ viewId, find: f, onChanged, showBrand }: { viewId: string; find: CampaignSuggestion; onChanged: () => void; showBrand?: boolean }) {
+  const [status, setStatus] = useState<"pending" | "kept" | "removed">(f.status === "kept" ? "kept" : "pending");
+  const [busy, setBusy] = useState(false);
   const [links, setLinks] = useState<string[]>([]);
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
@@ -146,23 +196,26 @@ function FindCard({ viewId, find: f, onKept }: { viewId: string; find: CampaignS
       setError("Paste a full web link, starting https://");
     }
   };
-  const review = async (action: "keep" | "dismiss") => {
-    setStatus("busy"); setError(null);
+  const act = async (action: "keep" | "remove") => {
+    setBusy(true); setError(null);
     try {
-      await labs.reviewCampaign(viewId, f.id, action, links);
-      setStatus(action === "keep" ? "kept" : "dismissed");
-      if (action === "keep") onKept();
+      if (action === "keep") await labs.reviewCampaign(viewId, f.id, "keep", links);
+      else await labs.removeCampaign(viewId, f.id);
+      setStatus(action === "keep" ? "kept" : "removed");
+      onChanged();
     } catch (err) {
       setError((err as Error).message);
-      setStatus("pending");
+    } finally {
+      setBusy(false);
     }
   };
-  const open = status === "pending" || status === "busy";
+  const open = status === "pending";
 
   return (
-    <div className={`rounded-xl bg-white p-3 text-sm ring-1 ring-[#e4dfec] ${status === "dismissed" ? "opacity-50" : ""}`}>
+    <div className={`rounded-xl bg-white p-3 text-sm ring-1 ring-[#e4dfec] ${status === "removed" ? "opacity-50" : ""}`}>
       <div className="mb-1 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-soft">
         {dot(f.brand_id)}
+        {showBrand && <span className="text-ink">{f.brand_name}</span>}
         <span className="rounded-full bg-lavender-100 px-2 py-px text-ink">{KIND[f.kind] ?? f.kind}</span>
         <span>{f.dates ?? waveLabel(WAVES.indexOf(f.period))}</span>
       </div>
@@ -198,15 +251,17 @@ function FindCard({ viewId, find: f, onKept }: { viewId: string; find: CampaignS
       )}
 
       <div className="mt-2.5 flex items-center gap-1.5 border-t border-[#efeaf5] pt-2.5">
-        {open ? (
-          <>
-            <button type="button" disabled={status === "busy"} onClick={() => review("keep")} className="rounded-full bg-ink px-3 py-1 text-xs font-medium text-white hover:bg-ink/90 disabled:opacity-60">Keep</button>
-            <button type="button" disabled={status === "busy"} onClick={() => review("dismiss")} className="rounded-full px-3 py-1 text-xs font-medium ring-1 ring-[#e4dfec] hover:bg-lavender-50 disabled:opacity-60">Dismiss</button>
-          </>
-        ) : status === "kept" ? (
-          <span className="flex items-center gap-1 text-xs font-medium text-mint-600"><Check className="size-3.5" aria-hidden /> On the timeline</span>
+        {status === "removed" ? (
+          <span className="text-xs text-ink-soft">Removed</span>
         ) : (
-          <span className="text-xs text-ink-soft">Dismissed</span>
+          <>
+            {open ? (
+              <button type="button" disabled={busy} onClick={() => act("keep")} className="rounded-full bg-ink px-3 py-1 text-xs font-medium text-white hover:bg-ink/90 disabled:opacity-60">Keep</button>
+            ) : (
+              <span className="mr-1 flex items-center gap-1 text-xs font-medium text-mint-600"><Check className="size-3.5" aria-hidden /> On the timeline</span>
+            )}
+            <button type="button" disabled={busy} onClick={() => act("remove")} className="rounded-full px-3 py-1 text-xs font-medium ring-1 ring-[#e4dfec] hover:bg-lavender-50 disabled:opacity-60">Remove</button>
+          </>
         )}
         {error && <span className="ml-auto text-xs text-red-ok">{error}</span>}
       </div>

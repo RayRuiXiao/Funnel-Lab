@@ -35,7 +35,7 @@ Every push to `main` redeploys automatically.
 ## Things to know
 
 - **Cold starts.** The free tier sleeps after about 15 idle minutes, and the next visit takes up to a minute to load. Open the site a minute before you need it. A paid instance (about US$7/month) stays awake.
-- **Data resets on each deploy.** Boost requests made on the hosted site are lost when it redeploys or restarts. Add a Render disk (or a hosted database) to keep them.
+- **Data resets on each deploy.** Boost requests, milestones added by hand and campaigns found or kept on the hosted site are lost when it redeploys or restarts (the free plan also restarts after about 15 idle minutes). Add a Render disk (or a hosted database) to keep them.
 - **Limits** are set in `render.yaml` or Render's Environment tab (see [`API.md`](API.md#environment-variables)). Counts are kept in memory, so a restart resets them.
 - **Calling the API from another website** (a separate front end, a notebook in the browser): set `ALLOWED_ORIGINS` to that site's origin. It isn't needed for the built-in dashboard.
 - **Another host?** Anything that runs Node 22+ works: set `PORT`, run `npm ci && npm run build && npm run seed`, then `npm start`.

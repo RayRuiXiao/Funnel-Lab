@@ -276,6 +276,22 @@ export function listSuggestions(status?: Suggestion["status"]): Suggestion[] {
 }
 
 /**
+ * Removes a find for good: the record, and its timeline event if it was kept. Unlike dismiss, nothing
+ * of it stays behind, so a later search can find it again.
+ */
+export function removeSuggestion(id: number): Suggestion {
+  const db = getDb();
+  const row = db.prepare("SELECT * FROM campaign_suggestions WHERE id = ?").get(id) as unknown as Row | undefined;
+  if (!row) throw new ApiError(404, "suggestion_not_found", `No campaign suggestion with id ${id}.`);
+  db.prepare("DELETE FROM campaign_suggestions WHERE id = ?").run(id);
+  if (row.event_id) {
+    db.prepare("DELETE FROM events WHERE id = ? AND source = 'web'").run(row.event_id);
+    eventsChanged();
+  }
+  return toSuggestion(row);
+}
+
+/**
  * Keep: copy into events (source 'web') so it shows on the timeline, with any `links` the person
  * added (e.g. the brand's Instagram post, which web search can't find) after the found sources.
  * Dismiss: hide it.
