@@ -41,7 +41,7 @@ let orFetch: typeof fetch = (...a) => fetch(...a);
 export const setOpenRouterFetch = (f: typeof fetch) => (orFetch = f);
 
 export async function openRouterComplete(
-  body: { messages: OrMessage[]; tools?: OrTool[]; max_tokens: number; plugins?: object[] },
+  body: { messages: OrMessage[]; tools?: OrTool[]; max_tokens: number; plugins?: object[]; reasoning?: { effort?: "low" | "medium" | "high"; enabled?: boolean } },
   timeoutMs = 90_000,
 ): Promise<OrResponse> {
   const key = process.env.OPENROUTER_API_KEY;

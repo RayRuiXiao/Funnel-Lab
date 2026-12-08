@@ -14,7 +14,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { z } from "zod";
-import { ACCOUNT_BRAND, BRANDS, CATEGORY_VIEW, LATEST_WAVE, METRICS, PREFILL_TOOLS, SYNTHETIC_NOTICE, type BrandId, type Indicator, type Metric } from "../lib/domain.ts";
+import { ACCOUNT_BRAND, BRANDS, CATEGORY_VIEW, LATEST_WAVE, METRICS, PREFILL_TOOLS, SYNTHETIC_NOTICE, WAVES, type BrandId, type Indicator, type Metric } from "../lib/domain.ts";
 import { ApiError } from "./errors.ts";
 import { chat } from "./chat.ts";
 import { diagnose } from "./diagnose.ts";
@@ -288,22 +288,31 @@ app.get("/v2/labs/category-views/:id/campaign-suggestions", (c) => {
   const q = validate(z.object({ status: z.enum(["pending", "kept", "dismissed"]).optional() }), c.req.query());
   return paginate(c, listSuggestions(q.status));
 });
+// A survey month, YYYY-MM.
+const surveyMonth = z.string().regex(/^\d{4}-\d{2}$/, "must be a month, YYYY-MM").refine((m) => WAVES.includes(`${m}-01`), "must be a survey month");
+const findBody = z
+  .object({ brand_id: brandEnum, keywords: z.string().trim().max(80).optional(), from: surveyMonth.optional(), to: surveyMonth.optional() })
+  .refine((b) => !b.from || !b.to || b.from <= b.to, { message: "from must be on or before to", path: ["from"] });
 app.post("/v2/labs/category-views/:id/campaign-suggestions/search", async (c) => {
   requireView(c);
-  const body = validate(z.object({ brand_id: brandEnum }), await c.req.json().catch(() => ({})));
+  const body = validate(findBody, await c.req.json().catch(() => ({})));
   if (!process.env.OPENROUTER_API_KEY) throw new ApiError(503, "web_search_unavailable", "Finding campaigns needs web search: set OPENROUTER_API_KEY and restart the API.");
   const model = takeModelCall(visitor(c));
   if (!model.ok) throw new ApiError(429, "rate_limited", model.reason);
   const web = takeWebSearch(SEARCHES_PER_FIND); // find + verify
   if (!web.ok) throw new ApiError(429, "rate_limited", web.reason);
-  return c.json({ ...(await findCampaigns(body.brand_id)), notice: "Found and checked by web search. Check the sources before keeping it." });
+  const { brand_id, ...opts } = body;
+  return c.json({ ...(await findCampaigns(brand_id, opts)), notice: "Found and checked by web search. Check the sources before keeping it." });
 });
-app.post("/v2/labs/category-views/:id/campaign-suggestions/:sid/:action{keep|dismiss}", (c) => {
+// Links a person adds when keeping a find (web pages only).
+const link = z.string().trim().max(300).url().refine((u) => /^https?:\/\//i.test(u), "must be a web link (http or https)");
+app.post("/v2/labs/category-views/:id/campaign-suggestions/:sid/:action{keep|dismiss}", async (c) => {
   requireView(c);
   const id = validate(z.coerce.number().int().positive(), c.req.param("sid"));
+  const body = validate(z.object({ links: z.array(link).max(3).default([]) }), await c.req.json().catch(() => ({})));
   const allowed = takeCampaignEdit(visitor(c));
   if (!allowed.ok) throw new ApiError(429, "rate_limited", allowed.reason);
-  return c.json(reviewSuggestion(id, c.req.param("action") as "keep" | "dismiss"));
+  return c.json(reviewSuggestion(id, c.req.param("action") as "keep" | "dismiss", body.links));
 });
 
 app.notFound((c) => c.json(new ApiError(404, "not_found", `No route for ${c.req.method} ${c.req.path}`).toBody(), 404));

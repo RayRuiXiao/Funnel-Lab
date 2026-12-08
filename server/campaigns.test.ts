@@ -3,7 +3,7 @@
 // actually returned) become suggestions, and nothing reaches the timeline until a person keeps it.
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { app } from "./app.ts";
-import { parseItems } from "./campaigns.ts";
+import { parseItems, sameCampaign } from "./campaigns.ts";
 import { getDb } from "./db.ts";
 import { resetLimits } from "./limits.ts";
 import { setOpenRouterFetch } from "./llm.ts";
@@ -82,6 +82,9 @@ describe("campaign finder", () => {
     expect(status).toBe(200);
     expect(requests).toHaveLength(3);
     expect(requests[0].plugins).toEqual([{ id: "web", max_results: 10 }]);
+    // The default model thinks first; with its thinking on it once used the whole budget and wrote nothing.
+    expect(requests[0].reasoning).toEqual({ enabled: false });
+    expect(requests[0].max_tokens).toBeGreaterThanOrEqual(8000);
     expect(requests[0].messages[1].content).toMatch(/^Porsche New Zealand 2025–2026 offers, giveaways and competitions: test drive to win/);
     expect(requests[1].messages[1].content).toMatch(/^Porsche New Zealand 2025–2026 new model launches/);
     expect(requests[0].messages[0].content).toMatch(/one-off deal from a single dealership on one car is NOT a campaign/);
@@ -123,6 +126,48 @@ describe("campaign finder", () => {
     expect((await req(`/campaign-suggestions/${pending[0].id}/dismiss`, { method: "POST" })).status).toBe(409);
   });
 
+  it("searches for the user's words in their time frame, and drops finds that started outside it", async () => {
+    const taycan = { ...base, kind: "promotion", label: "Porsche test drive to win a Taycan", dates: "1–31 Dec 2025", sources: [OFFICIAL] };
+    const later = { ...taycan, month: "2026-03", label: "Porsche win a Taycan, round two" }; // in the survey, outside the time frame
+    fake(reply([taycan, later], [OFFICIAL]), reply([], []), reply([{ index: 0, verified: true, sources: [OFFICIAL] }, { index: 1, verified: true, sources: [OFFICIAL] }], [OFFICIAL]));
+    const { status, body } = await req("/campaign-suggestions/search", {
+      method: "POST", body: { brand_id: BRAND, keywords: "  win a Taycan ", from: "2025-12", to: "2025-12" },
+    });
+    expect(status).toBe(200);
+    expect(requests[0].messages[1].content).toBe('Porsche New Zealand 2025 "win a Taycan"');
+    expect(requests[1].messages[1].content).toMatch(/^Porsche NZ win a Taycan 2025: promotion terms and conditions/);
+    expect(requests[0].messages[0].content).toMatch(/started in New Zealand between 2025-12 and 2025-12/);
+    expect(requests[0].messages[0].content).toMatch(/Only campaigns that match "win a Taycan"/);
+    expect(requests[0].messages[0].content).toMatch(/terms and conditions page on the brand's NZ site is strong evidence/);
+    expect(body.found.map((f: any) => f.label)).toEqual(["Porsche test drive to win a Taycan"]);
+    expect(body.found[0]).toMatchObject({ period: "2025-12-01", sources: [OFFICIAL] });
+    expect(body.dropped.outside_survey).toBe(1);
+  });
+
+  it("checks the time frame and the words", async () => {
+    const find = (b: object) => req("/campaign-suggestions/search", { method: "POST", body: { brand_id: BRAND, ...b } });
+    for (const bad of [{ from: "2026-05", to: "2026-02" }, { from: "2024-01" }, { to: "2026-13" }, { to: "2026-12" }, { keywords: "x".repeat(81) }]) {
+      const r = await find(bad);
+      expect(r.status, JSON.stringify(bad)).toBe(422);
+      expect(r.body.error_code).toBe("validation_failed");
+    }
+  });
+
+  it("keeps a find with the links a person adds (e.g. an Instagram post), after the found sources", async () => {
+    const pending = (await req("/campaign-suggestions?status=pending")).body.items.find((s: any) => s.brand_id === BRAND && s.label === "Porsche test drive to win a Taycan");
+    const IG = "https://www.instagram.com/p/DYlSXnWlFvm/";
+    const keep = (links: unknown) => req(`/campaign-suggestions/${pending.id}/keep`, { method: "POST", body: { links } });
+    expect((await keep(["javascript:alert(1)"])).status).toBe(422);
+    expect((await keep(["not a link"])).status).toBe(422);
+    expect((await keep([IG, IG, IG, IG])).status).toBe(422); // at most 3
+    const kept = await keep([IG, `${OFFICIAL}`]); // the official page is already a source: not repeated
+    expect(kept.status).toBe(200);
+    expect(kept.body).toMatchObject({ status: "kept", sources: [OFFICIAL, IG] });
+    expect((await req("/events")).body.items).toContainEqual(expect.objectContaining({
+      brand_id: BRAND, source: "web", label: "Porsche test drive to win a Taycan", url: OFFICIAL, sources: [OFFICIAL, IG],
+    }));
+  });
+
   it("needs a key and room for both searches in today's cap", async () => {
     expect((await req("/campaign-suggestions/search", { method: "POST", body: { brand_id: "nope" } })).status).toBe(422);
     process.env.WEB_SEARCHES_PER_DAY = "2";
@@ -131,6 +176,18 @@ describe("campaign finder", () => {
     const r = await search();
     expect(r.status).toBe(503);
     expect(r.body.error_code).toBe("web_search_unavailable");
+  });
+
+  it("merges the same campaign found twice under different wording, but not different campaigns on one page", () => {
+    const tc = "https://www.honda.co.nz/im:ba93d1ec-e553-419f-bd43-b1db8f61991e/";
+    const a = { month: "2026-05", label: "Test drive any new Honda to win a brand-new Honda Prelude", sources: [tc] };
+    expect(sameCampaign(a, { month: "2026-05", label: "Test drive any Honda to win a new Prelude worth $69,990", sources: [] }, "Honda")).toBe(true);
+    expect(sameCampaign(
+      { month: "2026-04", label: "All-new Honda Prelude pricing confirmed at $69,990 +ORC; orders open", sources: [] },
+      { month: "2026-04", label: "All-new Honda Prelude hybrid pricing confirmed at $69,990+ORC", sources: [] }, "Honda",
+    )).toBe(true);
+    expect(sameCampaign(a, { ...a, month: "2026-06" }, "Honda")).toBe(false); // another month
+    expect(sameCampaign({ month: "2025-12", label: "Porsche one demo car reduced", sources: [DEALER] }, { month: "2025-12", label: "Porsche pop-up", sources: [DEALER] }, "Porsche")).toBe(false);
   });
 
   it("reads a JSON array out of prose or a code fence, and survives junk", () => {
