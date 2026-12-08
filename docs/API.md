@@ -53,7 +53,7 @@ Every error uses the same envelope:
 | 404 | `category_view_not_found` | Unknown category view id. |
 | 404 | `not_found` | No such route. |
 | 404 | `event_not_found` / `suggestion_not_found` | No event or campaign suggestion with that id. |
-| 409 | `not_manual` / `already_reviewed` | Deleting an event that wasn't added by hand, or reviewing a campaign suggestion twice. |
+| 409 | `logged_event` / `web_event` / `already_reviewed` | Deleting a market calendar event (take it off the timeline instead), hiding a kept web campaign (delete it instead), or reviewing a campaign suggestion twice. |
 | 422 | `validation_failed` | A missing or invalid parameter (the message says which). |
 | 429 | `rate_limited` | Too many assistant answers, boost requests, campaign reviews or milestone changes (see the limits below). |
 | 502 | `llm_unavailable` | The model provider returned an error, is unreachable, or is out of credits. |
@@ -216,7 +216,7 @@ How AI assistants describe each brand, by month (synthetic): `mention_rate`, `se
 
 Market events (campaigns, pack changes, seasonality) used to line up timing in a diagnosis.
 
-Each event has `source`: `logged` (the market calendar: real campaigns researched for this demo), `web` (found by the campaign finder below and kept by a person) or `manual` (a milestone added on the Timeline); `url` and `sources`, the source pages for web events; and, when known, `retailer` (where it ran), `detail` (what they did) and `dates` (when, as written). The Timeline shows them as milestone markers; diagnosis and Ask AI line changes up against all of them, citing `manual` first, then `web`, then `logged` when several match, and only call `manual` and `web` ones the team's.
+Each event has `source`: `logged` (the market calendar: real campaigns researched for this demo), `web` (found by the campaign finder below and kept by a person) or `manual` (a milestone added on the Timeline); `url` and `sources`, the source pages for web events; and, when known, `retailer` (where it ran), `detail` (what they did) and `dates` (when, as written). Each also has `hidden`: `true` once it's been taken off the timeline. Hidden events are left out unless you pass `include_hidden=true` (Find campaigns › All campaigns does, so they can be added back), and diagnosis and Ask AI ignore them. The Timeline shows the rest as milestone markers; diagnosis and Ask AI line changes up against all of them, citing `manual` first, then `web`, then `logged` when several match, and only call `manual` and `web` ones the team's.
 
 ### `POST /v2/labs/category-views/{id}/events`
 
@@ -238,7 +238,11 @@ Returns `201` with the event, in the same shape as the list. An unknown brand, a
 
 ### `DELETE /v2/labs/category-views/{id}/events/{eventId}`
 
-Deletes a milestone added by hand and returns it. `logged` and `web` events can't be deleted: `409 not_manual`. An unknown id is `404 event_not_found`.
+Deletes a milestone added by hand for good, and returns it. A campaign kept from the web comes off the timeline and goes back to the finds (its suggestion is `pending` again, ready to keep again or delete). `logged` events (the market calendar) can't be deleted, only taken off the timeline: `409 logged_event`. An unknown id is `404 event_not_found`.
+
+### `PATCH /v2/labs/category-views/{id}/events/{eventId}`
+
+Body `{ "hidden": true }` takes a market calendar event or a milestone added by hand off the timeline; `{ "hidden": false }` puts it back. Either way it stays listed with `include_hidden=true`. Returns the event. A kept web campaign comes off with `DELETE` instead: `409 web_event`. Adding, hiding and deleting share the 60-per-hour cap.
 
 Adding and deleting together are capped at 60 per visitor per hour (`429 rate_limited`).
 
@@ -259,7 +263,7 @@ Finds that brand's real campaigns in New Zealand, in three web searches (OpenRou
 
 A campaign means a model launch, a lasting price change, an offer across a model line or the whole brand (drive-away deals, end-of-year or EOFY sales, finance offers, giveaways), advertising or sponsorship, or a fleet deal. One dealership's deal on one car isn't one. Mainstream means the brand's own NZ channels and authorised dealers, and national media including motoring media; private sellers, marketplaces and overseas sites don't count. The server enforces these rules itself rather than trusting the model.
 
-Returns `{ found, dropped, query }`. `found` lists the new suggestions, all `pending`, each with `sources` (the brand's official pages first). `dropped` counts what was left out:
+Returns `{ found, dropped, query }`. `found` lists what the search found: new suggestions (`pending`) and ones found before, shown again as they stand (`pending` or `kept`), rather than hidden as duplicates. Each has `sources` (the brand's official pages first). `dropped` counts what was left out:
 
 | Field | Why it was left out |
 |---|---|
@@ -267,7 +271,6 @@ Returns `{ found, dropped, query }`. `found` lists the new suggestions, all `pen
 | `not_a_campaign` | One product only, or only at small or overseas shops. |
 | `too_few_sources` | Not trusted: no official brand source (its NZ website, or an NZ social account whose handle names the brand and NZ) and fewer than 2 independent sites. Only pages the searches actually returned count, so made-up links never do. |
 | `outside_survey` | It started outside the survey's 12 months, or outside the `from`–`to` window. |
-| `duplicate` | The same brand, month and name was already found. |
 | `unreadable` | The model's item didn't match the expected shape. |
 
 Counts as one assistant call (per-visitor cap) and three web searches (`WEB_SEARCHES_PER_DAY`).
@@ -280,7 +283,13 @@ Paginated suggestions. `status=pending|kept|dismissed` filters them.
 
 ### `POST /v2/labs/category-views/{id}/campaign-suggestions/{sid}/keep` · `…/dismiss`
 
-Keep copies the suggestion into events (`source: "web"`, with its retailer, detail, dates and links), so it shows on the Timeline and in "why" answers. Keep takes an optional body `{ "links": ["https://www.instagram.com/p/…"] }`: up to 3 web links a person adds, for pages web search can't reach (such as the brand's Instagram post). They're added after the found sources, without repeats. Dismiss hides it. Each suggestion can be reviewed once (`409 already_reviewed` after that). Capped at 60 reviews per visitor per hour. Nothing found on the web reaches the timeline without this step.
+Keep copies the suggestion into events (`source: "web"`, with its retailer, detail, dates and links), so it shows on the Timeline and in "why" answers. Keep takes an optional body `{ "links": ["https://www.instagram.com/p/…"] }`: up to 3 web links a person adds, for pages web search can't reach (such as the brand's Instagram post). They're added after the found sources, without repeats. Dismiss hides it (and, since the record stays, stops the same find coming back). Each suggestion can be reviewed once (`409 already_reviewed` after that). Capped at 60 reviews per visitor per hour. Nothing found on the web reaches the timeline without this step, and the dashboard shows unkept finds only in Find campaigns, never on the chart.
+
+### `DELETE /v2/labs/category-views/{id}/campaign-suggestions/{sid}`
+
+Removes a suggestion for good, kept or not, and returns it. If it was kept, its timeline event goes too. Unlike dismiss nothing stays behind, so a later search can find it again. Shares the 60-per-hour cap with keep and dismiss. An unknown id is `404 suggestion_not_found`.
+
+Suggestions and events live in the SQLite database (`data/funnel-lab.db`): permanent on your own machine until you re-seed. On the hosted demo they last until the next deploy or restart (see [DEPLOY.md](DEPLOY.md)).
 
 ### `POST /v2/labs/category-views/{id}/chat`
 

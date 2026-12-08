@@ -129,7 +129,9 @@ export interface ReliabilityReport {
 }
 export interface BoostLead { id: number; status: string; group: string; next_step: string }
 /** A market event on the timeline: from the market calendar, found by web search and kept by a person, or added by hand. */
-export interface MarketEvent { id: number; period: string; brand_id: BrandId; brand_name: string; kind: string; label: string; source: "logged" | "web" | "manual"; url: string | null; sources: string[]; retailer: string | null; detail: string | null; dates: string | null }
+export interface MarketEvent { id: number; period: string; brand_id: BrandId; brand_name: string; kind: string; label: string; source: "logged" | "web" | "manual"; url: string | null; sources: string[]; retailer: string | null; detail: string | null; dates: string | null;
+  /** Taken off the timeline (still listed in Find campaigns › All campaigns). */
+  hidden: boolean }
 /** A milestone to add by hand. `period` is a survey month, YYYY-MM. */
 export interface NewMilestone { brand_id: string; period: string; kind: string; label: string; detail?: string; dates?: string; retailer?: string }
 export interface CampaignSuggestion {
@@ -151,11 +153,22 @@ export const labs = {
     });
     return readJson<BoostLead>(res);
   },
-  events: (id: string) => getAll<MarketEvent>(`/labs/category-views/${id}/events`, {}),
+  /** Events on the timeline; `includeHidden` adds the ones taken off it (for All campaigns). */
+  events: (id: string, includeHidden = false) => getAll<MarketEvent>(`/labs/category-views/${id}/events`, includeHidden ? { include_hidden: "true" } : {}),
+  /** Take a market calendar event or a hand-added milestone off the timeline, or put it back. */
+  setEventHidden: async (id: string, eventId: number, hidden: boolean) =>
+    readJson<MarketEvent>(await fetch(`${API_BASE}/v2/labs/category-views/${id}/events/${eventId}`, {
+      method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ hidden }),
+    })),
   addMilestone: (id: string, body: NewMilestone) => postJson<MarketEvent>(`/labs/category-views/${id}/events`, body),
   deleteMilestone: async (id: string, eventId: number) =>
     readJson<MarketEvent>(await fetch(`${API_BASE}/v2/labs/category-views/${id}/events/${eventId}`, { method: "DELETE" })),
-  campaignSuggestions: (id: string) => getAll<CampaignSuggestion>(`/labs/category-views/${id}/campaign-suggestions`, { status: "pending" }),
+  /** Every find, pending (not kept yet) or kept (on the timeline); dismissed ones are left out. */
+  campaigns: async (id: string) =>
+    (await getAll<CampaignSuggestion>(`/labs/category-views/${id}/campaign-suggestions`, {})).filter((s) => s.status !== "dismissed"),
+  /** Remove a find for good (and its timeline event, if kept), so a later search can find it again. */
+  removeCampaign: async (id: string, suggestionId: number) =>
+    readJson<CampaignSuggestion>(await fetch(`${API_BASE}/v2/labs/category-views/${id}/campaign-suggestions/${suggestionId}`, { method: "DELETE" })),
   /** Web-search one brand's campaigns; `keywords` and a `from`/`to` month window (YYYY-MM) are optional. */
   findCampaigns: (id: string, body: { brand_id: string; keywords?: string; from?: string; to?: string }) =>
     postJson<CampaignSearch>(`/labs/category-views/${id}/campaign-suggestions/search`, body),

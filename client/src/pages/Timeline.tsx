@@ -288,15 +288,15 @@ export function Timeline() {
     [state.viewId, state.endWave, state.smoothing, JSON.stringify(state.filters), state.brands.join(), metric],
   );
   const waves = Array.from({ length: state.endWave - firstWave + 1 }, (_, i) => firstWave + i);
-  // Market events and web-found campaigns; `rev` reloads them after a search, a review or a milestone change.
+  // Market events, kept campaigns and milestones added by hand; `rev` reloads them after a keep, a
+  // removal or a milestone change. Web finds nobody has kept stay off the chart (they're in Find campaigns).
   const [rev, setRev] = useState(0);
   const events = useAsync(() => labs.events(state.viewId), [state.viewId, rev]);
-  const pending = useAsync(() => labs.campaignSuggestions(state.viewId), [state.viewId, rev]);
-  const marks: Mark[] = [
-    ...(events.data ?? []).map((e) => ({ key: `e${e.id}`, id: e.id, wave: WAVES.indexOf(e.period), brand_id: e.brand_id, brand_name: e.brand_name, kind: e.kind, label: e.label, status: e.source, url: e.url, sources: e.sources, retailer: e.retailer, detail: e.detail, dates: e.dates })),
-    ...(pending.data ?? []).map((s) => ({ key: `s${s.id}`, id: s.id, wave: WAVES.indexOf(s.period), brand_id: s.brand_id, brand_name: s.brand_name, kind: s.kind, label: s.label, status: "pending" as const, url: s.url, sources: s.sources, retailer: s.retailer, detail: s.detail, dates: s.dates })),
-  ];
-  // Hovering a marker shows its card; clicking pins it (needed to click Keep / Dismiss).
+  const marks: Mark[] = (events.data ?? []).map((e) => ({
+    key: `e${e.id}`, id: e.id, wave: WAVES.indexOf(e.period), brand_id: e.brand_id, brand_name: e.brand_name, kind: e.kind, label: e.label,
+    status: e.source, url: e.url, sources: e.sources, retailer: e.retailer, detail: e.detail, dates: e.dates,
+  }));
+  // Hovering a marker shows its card; clicking pins it (needed to click Remove or Delete).
   const [active, setActive] = useState<ActiveMark | null>(null);
   const onMark = (m: ActiveMark | null) => setActive((cur) => (cur?.pinned && (!m || !m.pinned) ? cur : m));
   useEffect(() => {
@@ -400,8 +400,8 @@ export function Timeline() {
                 })}
               </ul>
               <p className="mt-2 flex items-start gap-2 px-1 text-[11px] leading-snug text-ink-soft">
-                <svg viewBox="0 0 12 12" className="mt-0.5 size-3 shrink-0" aria-hidden><circle cx="6" cy="6" r="4.5" fill="#fbf9f5" stroke="#6b6185" strokeWidth="1.4" strokeDasharray="2.5 2" /></svg>
-                Markers are milestones. Hollow ones are web finds: click to review.
+                <svg viewBox="0 0 12 12" className="mt-0.5 size-3 shrink-0" aria-hidden><circle cx="6" cy="6" r="4.5" fill="#6b6185" /></svg>
+                Markers are milestones: click one for details.
               </p>
               <p className="mt-3 px-1 text-[11px] leading-snug text-ink-soft">
                 Changes compare <b className="font-semibold text-ink">{waveLabel(fromWave)}</b> with <b className="font-semibold text-ink">{waveLabel(state.endWave)}</b>; hover a month or milestone to compare from there. Filled arrows are real changes: click one to ask why.

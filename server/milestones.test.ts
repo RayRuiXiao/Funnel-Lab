@@ -20,10 +20,12 @@ const add = (body: object) => req("/events", { method: "POST", body });
 const remove = (id: number | string, visitor?: string) => req(`/events/${id}`, { method: "DELETE", visitor });
 const list = async () => (await req("/events")).body.items as any[];
 const valid = { brand_id: BRAND, period: "2026-01", kind: "campaign", label: "Audi Q6 e-tron test-drive weekend" };
+const CALENDAR = "Audi calendar event (test)"; // a market calendar event of our own, so other test files' events are untouched
 
 beforeEach(() => resetLimits());
 afterAll(() => {
   getDb().prepare("DELETE FROM events WHERE source = 'manual' AND brand_id = ?").run(BRAND);
+  getDb().prepare("DELETE FROM events WHERE source = 'logged' AND label = ?").run(CALENDAR);
 });
 
 describe("manual milestones", () => {
@@ -32,7 +34,7 @@ describe("manual milestones", () => {
     expect(created.status).toBe(201);
     expect(created.body).toEqual({
       id: expect.any(Number), brand_id: BRAND, brand_name: "Audi", period: "2026-01-01", kind: "campaign", label: valid.label,
-      source: "manual", detail: "Free test drives at every dealer.", retailer: "Audi dealers", dates: null, url: null, sources: [],
+      source: "manual", detail: "Free test drives at every dealer.", retailer: "Audi dealers", dates: null, url: null, sources: [], hidden: false,
     });
 
     const items = await list();
@@ -74,8 +76,27 @@ describe("manual milestones", () => {
     const logged = (await list()).find((e) => e.source === "logged");
     const r = await remove(logged.id);
     expect(r.status).toBe(409);
-    expect(r.body.error_code).toBe("not_manual");
+    expect(r.body.error_code).toBe("logged_event");
     expect((await list()).some((e) => e.id === logged.id)).toBe(true);
+  });
+
+  it("takes calendar events and milestones off the timeline and puts them back; they stay listed", async () => {
+    const cal = getDb().prepare("INSERT INTO events (wave, brand_id, kind, label, source) VALUES (1, ?, 'campaign', ?, 'logged') RETURNING id").get(BRAND, CALENDAR) as { id: number };
+    const manual = (await add({ ...valid, label: "Audi hidden-then-shown milestone" })).body;
+    const patch = (id: number, body: object) => req(`/events/${id}`, { method: "PATCH", body });
+    const listAll = async () => (await req("/events?include_hidden=true")).body.items as any[];
+    for (const id of [cal.id, manual.id]) {
+      const off = await patch(id, { hidden: true });
+      expect(off.status).toBe(200);
+      expect(off.body.hidden).toBe(true);
+      expect((await list()).some((e) => e.id === id)).toBe(false); // off the timeline
+      expect((await listAll()).find((e) => e.id === id)?.hidden).toBe(true); // still listed
+      const on = await patch(id, { hidden: false });
+      expect(on.body.hidden).toBe(false);
+      expect((await list()).some((e) => e.id === id)).toBe(true);
+    }
+    expect((await patch(cal.id, { hidden: "yes" })).status).toBe(422);
+    expect((await patch(999999, { hidden: true })).status).toBe(404);
   });
 
   it("caps changes per visitor", async () => {
