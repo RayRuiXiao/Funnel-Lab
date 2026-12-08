@@ -1,8 +1,10 @@
 // Funnel → Timeline, laid out like Tracksuit's: "Show trends for: <metric>" above the filters,
 // an "<Metric> over time" card, value pills at the start and end of each highlighted line with a
 // change badge (filled = statistically significant), and a legend you click to highlight brands.
+// "Show trends for: Full funnel" shows one brand instead (chosen in the filter row's Brand), with a
+// line per funnel stage; everything else works the same on those lines (see timelineView.ts).
 // Like Tracksuit's, the badge is the change across the chart: the first month to the last. Hovering a
-// month or a milestone makes that month the start, for every highlighted brand.
+// month or a milestone makes that month the start, for every highlighted line.
 // The filter row's "Rolling period" is the span the chart shows (12 months by default); the rolling
 // average behind each point is chosen in the underlined note under the axis. The survey starts in
 // Dec 2025, so the first points of a span that starts there average only the months there are: they
@@ -10,28 +12,35 @@
 // Campaigns show like Tracksuit's milestones: a dashed line through the chart with a marker on top,
 // solid for logged, kept or hand-added ones, hollow for web finds waiting for review.
 import { useEffect, useMemo, useState } from "react";
-import { BRANDS, CATEGORY_VIEW, METRICS, METRIC_LABEL, WAVES, axisLabel, monthLabel, rangeLabel, type BrandId, type Metric } from "../../../lib/domain.ts";
+import { ACCOUNT_BRAND, BRANDS, CATEGORY_VIEW, METRICS, METRIC_LABEL, WAVES, axisLabel, brandName, monthLabel, rangeLabel, type BrandId } from "../../../lib/domain.ts";
 import { api, labs, pct, type FunnelItem } from "../api.ts";
 import { AddMilestone } from "../components/AddMilestone.tsx";
 import { FindCampaigns, MarkCard, type ActiveMark, type Mark } from "../components/CampaignFinder.tsx";
 import { FilterBar } from "../components/FilterBar.tsx";
-import { MenuItem, MenuLabel, TitleDropdown } from "../components/Menu.tsx";
+import { Dropdown, MenuDivider, MenuItem, MenuLabel, TitleDropdown } from "../components/Menu.tsx";
 import { RollingAverageDropdown } from "../components/PeriodMenus.tsx";
 import { ReliabilityMeter } from "../components/ReliabilityMeter.tsx";
 import { twoProportionTest } from "../../../lib/stats.ts";
 import { monthsBehind, toFilterStrings, trendWaves, useHashParam, useView, whyAsk } from "../state.ts";
 import { askAi, useAsync } from "../useAsync.ts";
+import {
+  FULL_FUNNEL, FUNNEL_MARK_COLOR, brandColor, chartTitle, legendRows, parseTrendLink, seriesQuery, trendLines, type Line, type ShowValue, type TrendView,
+} from "./timelineView.ts";
 
 const W = 820;
 const H = 380;
 const PAD = { l: 92, r: 128, t: 34, b: 24 };
 const PILL_H = 20;
-const colorOf = (id: string) => BRANDS.find((b) => b.id === id)?.color ?? "#999";
 
-/** Spreads labels that would overlap (same y) so each stays readable, keeping their order. */
-function spread(ys: { id: string; y: number }[], gap = PILL_H + 4) {
-  const sorted = [...ys].sort((a, b) => a.y - b.y);
+/**
+ * Spreads labels that would overlap (same y) so each stays readable, keeping their order. None goes
+ * below `max` (the chart's floor): a stack that would is pushed back up from the bottom, so several
+ * small values (a brand's usage and preference, say) still show above the axis.
+ */
+export function spread(ys: { id: string; y: number }[], gap = PILL_H + 4, max = Infinity) {
+  const sorted = ys.map((s) => ({ ...s })).sort((a, b) => a.y - b.y);
   for (let i = 1; i < sorted.length; i++) sorted[i].y = Math.max(sorted[i].y, sorted[i - 1].y + gap);
+  for (let i = sorted.length - 1; i >= 0; i--) sorted[i].y = Math.min(sorted[i].y, i === sorted.length - 1 ? max : sorted[i + 1].y - gap);
   return new Map(sorted.map((s) => [s.id, s.y]));
 }
 
@@ -68,38 +77,44 @@ function ChangeBadge({ x, y, change, onExplain }: { x: number; y: number; change
   );
 }
 
-function LineChart({ items, waves, selected, rolling, onExplain, marks = [], onMark, focus, changes, onCompareFrom, pinned, onPin }: {
+function LineChart({ lines, waves, selected, rolling, onExplain, marks = [], markColor, onMark, focus, changes, onCompareFrom, pinned, onPin, label, ranked }: {
+  /** A line per brand (one metric) or per funnel stage (one brand). */
+  lines: Line[];
   /** `rolling`: months in each point's rolling average. Points near the survey's start have fewer, and are drawn dashed. */
-  items: FunnelItem[]; waves: number[]; selected: string[]; rolling: number; onExplain: (i: FunnelItem, c: Change) => void;
-  marks?: Mark[]; onMark?: (m: ActiveMark | null) => void;
-  /** Each brand's change from the compare-from month to the last month (drawn as the end badges). */
+  waves: number[]; selected: string[]; rolling: number; onExplain: (p: FunnelItem, c: Change) => void;
+  /** Milestones to show (the caller picks whose); `markColor` colours each marker. */
+  marks?: Mark[]; markColor: (m: Mark) => string; onMark?: (m: ActiveMark | null) => void;
+  /** Each line's change from the compare-from month to the last month (drawn as the end badges). */
   changes: Map<string, Change>;
   /** The month being hovered (a month column or a milestone), or null: the badges compare from it. */
   onCompareFrom: (wave: number | null) => void;
   /** A clicked month that keeps the comparison while the cursor moves away (to click a "Why?"). */
   pinned: number | null;
   onPin: (wave: number | null) => void;
-  /** The one highlighted brand whose likely range is shaded. */
+  /** The one highlighted line whose likely range is shaded. */
   focus?: string;
+  /** What the chart shows, for screen readers. */
+  label: string;
+  /** Hover card rows ranked by value (brands), else in the lines' order (funnel stages). */
+  ranked: boolean;
 }) {
   const [hover, setHover] = useState<number | null>(null);
-  const byBrand = useMemo(() => {
-    const m = new Map<string, FunnelItem[]>();
-    for (const i of items) m.set(i.brand_id, [...(m.get(i.brand_id) ?? []), i]);
-    return m;
-  }, [items]);
+  const byId = useMemo(() => new Map(lines.map((l) => [l.id, l])), [lines]);
   const x = (w: number) => PAD.l + ((w - waves[0]) / Math.max(1, waves.at(-1)! - waves[0])) * (W - PAD.l - PAD.r);
   const y = (v: number) => PAD.t + (1 - v) * (H - PAD.t - PAD.b);
   const ticks = Array.from({ length: 11 }, (_, i) => i / 10);
   const first = waves[0];
   const last = waves.at(-1)!;
-  const sel = selected.filter((id) => byBrand.has(id));
-  const pointAt = (id: string, w: number) => byBrand.get(id)?.find((p) => WAVES.indexOf(p.period) === w);
-  const startY = spread(sel.map((id) => ({ id, y: y(pointAt(id, first)?.value.percent ?? 0) })));
-  const endY = spread(sel.map((id) => ({ id, y: y(pointAt(id, last)?.value.percent ?? 0) })));
+  const sel = selected.filter((id) => byId.has(id));
+  const pointAt = (id: string, w: number) => byId.get(id)?.points.find((p) => WAVES.indexOf(p.period) === w);
+  // Pills stay above the axis and its month labels, so several small values (a brand's usage and preference) stay readable.
+  const floor = y(0) - 4;
+  const startY = spread(sel.map((id) => ({ id, y: y(pointAt(id, first)?.value.percent ?? 0) })), undefined, floor);
+  const endY = spread(sel.map((id) => ({ id, y: y(pointAt(id, last)?.value.percent ?? 0) })), undefined, floor);
 
-  // One shaded band, for the focus brand only, when any of its points rest on under 200 people.
-  const focusPts = focus && sel.includes(focus) ? byBrand.get(focus) ?? [] : [];
+  // One shaded band, for the focus line only, when any of its points rest on under 200 people.
+  const focusLine = focus && sel.includes(focus) ? byId.get(focus) : undefined;
+  const focusPts = focusLine?.points ?? [];
   const band = focusPts.some(isWeak)
     ? [
         ...focusPts.map((p, i) => `${i ? "L" : "M"}${x(WAVES.indexOf(p.period))},${y(p.precision.ci[1])}`),
@@ -108,13 +123,19 @@ function LineChart({ items, waves, selected, rolling, onExplain, marks = [], onM
       ].join(" ")
     : null;
 
-  const hovered = hover === null ? [] : sel.map((id) => pointAt(id, hover)).filter((p): p is FunnelItem => !!p).sort((a, b) => b.value.percent - a.value.percent);
+  // The hover card lists the highlighted lines ranked by value, or in the lines' own order (funnel stages).
+  const hovered = hover === null
+    ? []
+    : lines.flatMap((line) => {
+        const point = sel.includes(line.id) ? pointAt(line.id, hover) : undefined;
+        return point ? [{ line, point }] : [];
+      }).sort((a, b) => (ranked ? b.point.value.percent - a.point.value.percent : 0));
 
   return (
     <div className="relative" onMouseLeave={() => { setHover(null); onCompareFrom(null); }}>
     {/* The clicked (pinned) month's card closes, so the Why? buttons are easy to reach. */}
-    {hover !== null && hover !== pinned && hovered.length > 0 && <RangeTooltip points={hovered} wave={hover} rolling={rolling} left={(x(hover) / W) * 100} />}
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Metric over time by brand">
+    {hover !== null && hover !== pinned && hovered.length > 0 && <RangeTooltip rows={hovered} wave={hover} rolling={rolling} left={(x(hover) / W) * 100} />}
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={label}>
       {ticks.map((t) => (
         <g key={t}>
           <line x1={PAD.l - 28} x2={PAD.l - 24} y1={y(t)} y2={y(t)} stroke="#3b2f5c" />
@@ -139,20 +160,19 @@ function LineChart({ items, waves, selected, rolling, onExplain, marks = [], onM
       {pinned !== null && waves.includes(pinned) && <line x1={x(pinned)} x2={x(pinned)} y1={PAD.t} y2={y(0)} stroke="#8f7fd0" strokeWidth={1.5} />}
       {hover !== null && hover !== pinned && <line x1={x(hover)} x2={x(hover)} y1={PAD.t} y2={y(0)} stroke="#b9aae6" strokeDasharray="3 3" />}
 
-      {/* Background brands (thin, faded more while a band is shown), then the band, then highlighted brands on top. */}
-      {[...byBrand].filter(([b]) => !sel.includes(b)).map(([brand, pts]) => (
-        <BrandLine key={brand} pts={pts} x={x} y={y} rolling={rolling} stroke={colorOf(brand)} strokeWidth={1.6} opacity={band ? 0.35 : 0.55} />
+      {/* Background lines (thin, faded more while a band is shown), then the band, then highlighted lines on top. */}
+      {lines.filter((l) => !sel.includes(l.id)).map((l) => (
+        <BrandLine key={l.id} pts={l.points} x={x} y={y} rolling={rolling} stroke={l.color} strokeWidth={1.6} opacity={band ? 0.35 : 0.55} />
       ))}
-      {band && focus && (
-        <path d={band} fill={colorOf(focus)} fillOpacity={0.16} stroke={colorOf(focus)} strokeOpacity={0.35} strokeWidth={1} aria-label="Likely range" />
+      {band && focusLine && (
+        <path d={band} fill={focusLine.color} fillOpacity={0.16} stroke={focusLine.color} strokeOpacity={0.35} strokeWidth={1} aria-label="Likely range" />
       )}
-      {sel.map((brand) => {
-        const pts = byBrand.get(brand)!;
-        const color = colorOf(brand);
+      {sel.map((id) => {
+        const { points, color } = byId.get(id)!;
         return (
-          <g key={brand}>
-            <BrandLine pts={pts} x={x} y={y} rolling={rolling} stroke={color} strokeWidth={2.6} />
-            {pts.map((p) => {
+          <g key={id}>
+            <BrandLine pts={points} x={x} y={y} rolling={rolling} stroke={color} strokeWidth={2.6} />
+            {points.map((p) => {
               const cx = x(WAVES.indexOf(p.period));
               const cy = y(p.value.percent);
               // Hollow dot: under 200 people behind this point.
@@ -163,13 +183,13 @@ function LineChart({ items, waves, selected, rolling, onExplain, marks = [], onM
           </g>
         );
       })}
-      {hover !== null && [...byBrand].map(([brand, pts]) => pts.filter((p) => WAVES.indexOf(p.period) === hover).map((p) => (
-        <circle key={brand} cx={x(hover)} cy={y(p.value.percent)} r="4" fill="white" stroke={colorOf(brand)} strokeWidth="2" opacity={sel.includes(brand) ? 1 : 0.55} />
+      {hover !== null && lines.map((l) => l.points.filter((p) => WAVES.indexOf(p.period) === hover).map((p) => (
+        <circle key={l.id} cx={x(hover)} cy={y(p.value.percent)} r="4" fill="white" stroke={l.color} strokeWidth="2" opacity={sel.includes(l.id) ? 1 : 0.55} />
       )))}
 
-      {/* Campaigns for highlighted brands: a dashed line through the month, markers on top. */}
+      {/* Milestones: a dashed line through the month, markers on top. */}
       {waves.map((w) => {
-        const here = marks.filter((m) => m.wave === w && sel.includes(m.brand_id));
+        const here = marks.filter((m) => m.wave === w);
         if (!here.length) return null;
         const cx = x(w);
         return (
@@ -178,7 +198,7 @@ function LineChart({ items, waves, selected, rolling, onExplain, marks = [], onM
             {here.map((m, i) => {
               const mx = cx + (i - (here.length - 1) / 2) * 13;
               const my = PAD.t - 16;
-              const color = colorOf(m.brand_id);
+              const color = markColor(m);
               const at = { mark: m, left: (mx / W) * 100, top: (my / H) * 100 };
               return (
                 <g
@@ -205,11 +225,12 @@ function LineChart({ items, waves, selected, rolling, onExplain, marks = [], onM
         );
       })}
 
-      {/* Start and end pills for highlighted brands, with the change badge at the end. */}
+      {/* Start and end pills for highlighted lines, with the change badge at the end. */}
       {sel.map((id) => {
         const a = pointAt(id, first);
         const b = pointAt(id, last);
-        const color = colorOf(id);
+        const { color } = byId.get(id)!;
+        const change = changes.get(id);
         return (
           <g key={id}>
             {a && (
@@ -222,7 +243,7 @@ function LineChart({ items, waves, selected, rolling, onExplain, marks = [], onM
               <g transform={`translate(${x(last) + 10},${endY.get(id)})`}>
                 <rect x={0} y={-PILL_H / 2} width={34} height={PILL_H} rx={PILL_H / 2} fill={color} />
                 <text x={17} y={3.5} textAnchor="middle" className="fill-white text-[10px] font-semibold">{pct(b.value.percent)}</text>
-                {changes.get(id) && <ChangeBadge x={38} y={0} change={changes.get(id)!} onExplain={() => onExplain(b, changes.get(id)!)} />}
+                {change && <ChangeBadge x={38} y={0} change={change} onExplain={() => onExplain(b, change)} />}
               </g>
             )}
           </g>
@@ -281,8 +302,8 @@ export function overlapNote(waves: number[], rolling: number): string | null {
 /** Fewer than 200 people behind the point (Directional or Insufficient), so its range is wide. */
 const isWeak = (p: FunnelItem) => p.sample.indicator !== "RELIABLE";
 
-/** Hover card for one month: value and 95% range per highlighted brand. Hollow dot = under 200 people. */
-function RangeTooltip({ points, wave, rolling, left }: { points: FunnelItem[]; wave: number; rolling: number; left: number }) {
+/** Hover card for one month: value and 95% range per highlighted line. Hollow dot = under 200 people. */
+function RangeTooltip({ rows, wave, rolling, left }: { rows: { line: Line; point: FunnelItem }[]; wave: number; rolling: number; left: number }) {
   const behind = monthsBehind(wave, rolling);
   const flip = left > 55; // keep the card inside the chart on the right-hand side
   return (
@@ -303,15 +324,15 @@ function RangeTooltip({ points, wave, rolling, left }: { points: FunnelItem[]; w
           </tr>
         </thead>
         <tbody>
-          {points.map((p) => {
+          {rows.map(({ line, point: p }) => {
             const [lo, hi] = p.precision.ci;
-            const c = colorOf(p.brand_id);
+            const c = line.color;
             return (
-              <tr key={p.brand_id}>
+              <tr key={line.id}>
                 <td className="py-0.5 pr-4">
                   <span className="flex items-center gap-2 whitespace-nowrap">
                     <span className="size-2.5 shrink-0 rounded-full" style={isWeak(p) ? { border: `2px solid ${c}` } : { background: c }} />
-                    {p.brand_name}
+                    {line.name}
                   </span>
                 </td>
                 <td className="py-0.5 text-right font-semibold">{pct(p.value.percent)}</td>
@@ -325,32 +346,60 @@ function RangeTooltip({ points, wave, rolling, left }: { points: FunnelItem[]; w
   );
 }
 
+/** Full funnel's one brand, in the filter row in place of Brands (like Category profile's "Brand"). */
+function BrandDropdown({ value, onPick }: { value: BrandId; onPick: (id: BrandId) => void }) {
+  return (
+    <Dropdown label="Brand" value={brandName(value)} width="w-64">
+      {(close) => BRANDS.map((b) => (
+        <MenuItem key={b.id} selected={b.id === value} onClick={() => { onPick(b.id); close(); }}>
+          <span className="size-2.5 shrink-0 rounded-full" style={{ background: b.color }} />
+          <span className="flex-1">{b.name}</span>
+          {"is_account_brand" in b && <span className="text-[10px] font-normal text-ink-soft">Your brand</span>}
+        </MenuItem>
+      ))}
+    </Dropdown>
+  );
+}
+
 export function Timeline() {
   const { state } = useView();
-  const [metric, setMetric] = useState<Metric>("PROMPTED_AWARENESS");
-  const [picked, setPicked] = useState<string[]>([CATEGORY_VIEW.account_brand_id]);
-  // Links from Ask AI: #/funnel/timeline?metric=CONSIDERATION&brand=byd
+  // Links (Ask AI's "Open …" buttons): ?metric=CONSIDERATION&brand=byd opens that metric for all brands
+  // with BYD highlighted; ?show=full-funnel&brand=byd opens BYD's full funnel.
+  const showParam = useHashParam("show");
   const metricParam = useHashParam("metric");
   const brandParam = useHashParam("brand");
+  const [link] = useState(() => parseTrendLink({ show: showParam, metric: metricParam, brand: brandParam }));
+  const [show, setShow] = useState<ShowValue>(link.show ?? "PROMPTED_AWARENESS");
+  const [funnelBrand, setFunnelBrand] = useState<BrandId>(link.show === FULL_FUNNEL && link.brand ? link.brand : ACCOUNT_BRAND);
+  // Highlighted lines, kept apart so switching back restores each: brands for a metric, stages in Full funnel (all five to start).
+  const [picked, setPicked] = useState<string[]>(() => [...new Set([ACCOUNT_BRAND, ...(link.show !== FULL_FUNNEL && link.brand ? [link.brand] : [])])]);
+  const [stages, setStages] = useState<string[]>([...METRICS]);
   useEffect(() => {
-    if (metricParam && (METRICS as readonly string[]).includes(metricParam)) setMetric(metricParam as Metric);
-  }, [metricParam]);
-  useEffect(() => {
-    if (brandParam && BRANDS.some((b) => b.id === brandParam)) setPicked((p) => (p.includes(brandParam) ? p : [...p, brandParam]));
-  }, [brandParam]);
+    const l = parseTrendLink({ show: showParam, metric: metricParam, brand: brandParam });
+    if (l.show) setShow(l.show);
+    if (l.show === FULL_FUNNEL) setFunnelBrand(l.brand!);
+    else if (l.brand) setPicked((p) => (p.includes(l.brand!) ? p : [...p, l.brand!]));
+  }, [showParam, metricParam, brandParam]);
+  const view: TrendView = show === FULL_FUNNEL ? { kind: "funnel", brand: funnelBrand } : { kind: "metric", metric: show };
+  const funnel = view.kind === "funnel";
+  const selected = funnel ? stages : picked;
+
   // The span the chart shows (the "Rolling period") and the rolling average behind each point.
   const waves = trendWaves(state.trend);
   const firstWave = waves[0];
   const endWave = state.trend.to;
   const rolling = state.trend.rolling;
+  const query = seriesQuery(view, state.brands);
   const series = useAsync(
     () =>
       api.funnel(state.viewId, {
         start_period: WAVES[firstWave], end_period: WAVES[endWave], smoothing: `${rolling}mo`,
-        filters: toFilterStrings(state.filters), brand_ids: state.brands, metrics: [metric], minimum_indicator: "INSUFFICIENT",
+        filters: toFilterStrings(state.filters), ...query, minimum_indicator: "INSUFFICIENT",
       }),
-    [state.viewId, firstWave, endWave, rolling, JSON.stringify(state.filters), state.brands.join(), metric],
+    [state.viewId, firstWave, endWave, rolling, JSON.stringify(state.filters), query.brand_ids.join(), query.metrics.join()],
   );
+  const lines = useMemo(() => trendLines(view, series.data ?? []), [series.data, show, funnelBrand]); // `view` is made from show + funnelBrand
+  const has = (id: string) => lines.some((l) => l.id === id);
   // Market events, kept campaigns and milestones added by hand; `rev` reloads them after a keep, a
   // removal or a milestone change. Web finds nobody has kept stay off the chart (they're in Find campaigns).
   const [rev, setRev] = useState(0);
@@ -359,6 +408,9 @@ export function Timeline() {
     key: `e${e.id}`, id: e.id, wave: WAVES.indexOf(e.period), brand_id: e.brand_id, brand_name: e.brand_name, kind: e.kind, label: e.label,
     status: e.source, url: e.url, sources: e.sources, retailer: e.retailer, detail: e.detail, dates: e.dates,
   }));
+  // On the chart: the highlighted brands' milestones, or in Full funnel that brand's (in one neutral colour).
+  const shownMarks = marks.filter((m) => (funnel ? m.brand_id === funnelBrand : picked.includes(m.brand_id) && has(m.brand_id)));
+  const markColor = (m: Mark) => (funnel ? FUNNEL_MARK_COLOR : brandColor(m.brand_id));
   // Hovering a marker shows its card; clicking pins it (needed to click Remove or Delete).
   const [active, setActive] = useState<ActiveMark | null>(null);
   const onMark = (m: ActiveMark | null) => setActive((cur) => (cur?.pinned && (!m || !m.pinned) ? cur : m));
@@ -369,7 +421,7 @@ export function Timeline() {
     document.addEventListener("keydown", close);
     return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", close); };
   }, [active?.pinned]);
-  const latest = (series.data ?? []).filter((i) => i.period === WAVES[endWave]).sort((a, b) => b.value.percent - a.value.percent);
+  const rows = legendRows(view, lines, endWave);
   // The end badges and the legend's "Why?" compare the chart's first month with its last; a hovered month
   // replaces the first while hovered, and a clicked (pinned) month keeps it until clicked again or Esc.
   const [compareFrom, setCompareFrom] = useState<number | null>(null);
@@ -384,62 +436,78 @@ export function Timeline() {
   }, [pinned]);
   const changes = useMemo(() => {
     const m = new Map<string, Change>();
-    const at = (id: string, w: number) => series.data?.find((p) => p.brand_id === id && p.period === WAVES[w]);
-    for (const b of BRANDS) {
-      const a = at(b.id, fromWave);
-      const z = at(b.id, endWave);
-      if (a && z && fromWave < endWave) m.set(b.id, changeBetween(a, z, endWave - fromWave, rolling));
+    for (const l of lines) {
+      const a = l.points.find((p) => p.period === WAVES[fromWave]);
+      const z = l.points.find((p) => p.period === WAVES[endWave]);
+      if (a && z && fromWave < endWave) m.set(l.id, changeBetween(a, z, endWave - fromWave, rolling));
     }
     return m;
-  }, [series.data, fromWave, endWave, rolling]);
-  const explain = (i: FunnelItem, c: Change) => {
+  }, [lines, fromWave, endWave, rolling]);
+  // Why? asks about the line's own brand and metric: a brand's move on this metric, or a stage of this brand's funnel.
+  const explain = (p: FunnelItem, c: Change) => {
     const { question, call } = whyAsk({
-      brand_id: i.brand_id as BrandId, metric, diff: c.diff, fromWave, endWave, smoothing: rolling, filters: toFilterStrings(state.filters),
+      brand_id: p.brand_id, metric: p.metric, diff: c.diff, fromWave, endWave, smoothing: rolling, filters: toFilterStrings(state.filters),
     });
     askAi(question, call);
   };
-  const [hoverBrand, setHoverBrand] = useState<string | null>(null);
-  const focus = hoverBrand && picked.includes(hoverBrand) ? hoverBrand : picked.find((id) => (series.data ?? []).some((p) => p.brand_id === id));
-  const bandShown = !!focus && (series.data ?? []).some((p) => p.brand_id === focus && isWeak(p));
-  // After a search or a new milestone: highlight that brand (markers show for highlighted brands) and reload.
-  const showMarks = (id: string) => { setPicked((p) => (p.includes(id) ? p : [...p, id])); setRev((r) => r + 1); };
-  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const [hoverLine, setHoverLine] = useState<string | null>(null);
+  const focus = hoverLine && selected.includes(hoverLine) ? hoverLine : selected.find(has);
+  const focusLine = lines.find((l) => l.id === focus);
+  const bandShown = !!focusLine && focusLine.points.some(isWeak);
+  // After a search or a new milestone: highlight that brand (markers show for highlighted brands) and
+  // reload. In Full funnel the chart shows one brand's milestones, so it only reloads.
+  const showMarks = (id: string) => { if (!funnel) setPicked((p) => (p.includes(id) ? p : [...p, id])); setRev((r) => r + 1); };
+  const toggle = (id: string) => (funnel ? setStages : setPicked)((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const f = toFilterStrings(state.filters).map((s) => s.split(":")[1]);
   const partial = partialNote(waves, rolling);
   const overlap = overlapNote(waves, rolling);
   const filteredBy = [rangeLabel(firstWave, endWave), f.length ? f.join(", ") : "All demographics", CATEGORY_VIEW.category.name, CATEGORY_VIEW.geography.name];
+  const pick = (v: ShowValue, close: () => void) => { setShow(v); close(); };
 
   return (
     <div className="space-y-5">
       <h1 className="flex flex-wrap items-baseline gap-x-2 text-2xl font-medium">
         Show trends for:
-        <TitleDropdown value={METRIC_LABEL[metric]}>
+        {/* As in Tracksuit: Full funnel shows every metric for one brand; a metric shows every brand. */}
+        <TitleDropdown value={funnel ? "Full funnel" : METRIC_LABEL[view.metric]} width="w-52">
           {(close) => (
             <>
+              <MenuLabel>View for one brand</MenuLabel>
+              <MenuItem selected={funnel} onClick={() => pick(FULL_FUNNEL, close)}>Full funnel</MenuItem>
+              <MenuDivider />
               <MenuLabel>View for all brands</MenuLabel>
               {METRICS.map((m) => (
-                <MenuItem key={m} selected={m === metric} onClick={() => { setMetric(m); close(); }}>{METRIC_LABEL[m]}</MenuItem>
+                <MenuItem key={m} selected={show === m} onClick={() => pick(m, close)}>{METRIC_LABEL[m]}</MenuItem>
               ))}
             </>
           )}
         </TitleDropdown>
       </h1>
-      <FilterBar right={<ReliabilityMeter metric={metric} />} />
+      <FilterBar
+        showBrands={!funnel}
+        extra={funnel ? <BrandDropdown value={funnelBrand} onPick={setFunnelBrand} /> : undefined}
+        right={<ReliabilityMeter metric={funnel ? undefined : view.metric} />}
+      />
 
       <section className="rounded-3xl bg-lavender-100 p-4 sm:p-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg">{METRIC_LABEL[metric]} over time</h2>
+          <h2 className="text-lg">{chartTitle(view)}</h2>
           <div className="flex flex-wrap items-center gap-2">
             <FindCampaigns viewId={state.viewId} onSearched={showMarks} />
-            <AddMilestone viewId={state.viewId} months={waves} onAdded={showMarks} />
+            <AddMilestone key={funnel ? funnelBrand : ""} viewId={state.viewId} months={waves} brand={funnel ? funnelBrand : undefined} onAdded={showMarks} />
           </div>
         </div>
         <div className="rounded-2xl bg-[#fbf9f5] p-4 sm:p-5">
           <p className="mb-3 text-[11px] text-ink-soft">Filtered by: {filteredBy.join("  |  ")}</p>
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_230px]">
+          {/* Full funnel's legend is a little wider, so "Consideration" fits beside its Why?. */}
+          <div className={`grid gap-4 ${funnel ? "lg:grid-cols-[minmax(0,1fr)_250px]" : "lg:grid-cols-[minmax(0,1fr)_230px]"}`}>
             <div>
               <div className="relative">
-                <LineChart items={series.data ?? []} waves={waves} selected={picked} rolling={rolling} onExplain={explain} marks={marks} onMark={onMark} focus={focus} changes={changes} onCompareFrom={setCompareFrom} pinned={usable(pinned) ? pinned : null} onPin={setPinned} />
+                <LineChart
+                  lines={lines} waves={waves} selected={selected} rolling={rolling} onExplain={explain} marks={shownMarks} markColor={markColor} onMark={onMark}
+                  focus={focus} changes={changes} onCompareFrom={setCompareFrom} pinned={usable(pinned) ? pinned : null} onPin={setPinned}
+                  label={funnel ? chartTitle(view) : `${chartTitle(view)} by brand`} ranked={!funnel}
+                />
                 {active && <MarkCard key={active.mark.key} viewId={state.viewId} active={active} onClose={() => setActive(null)} onReviewed={() => { setActive(null); setRev((r) => r + 1); }} />}
               </div>
               {/* Under the axis, as in Tracksuit: the rolling average (a choice), and why the first points are dashed. */}
@@ -451,26 +519,26 @@ export function Timeline() {
             </div>
             <div>
               <ul className="space-y-1.5">
-                {latest.map((i) => {
-                  const on = picked.includes(i.brand_id);
-                  const ch = changes.get(i.brand_id);
+                {rows.map(({ line, point }) => {
+                  const on = selected.includes(line.id);
+                  const ch = changes.get(line.id);
                   const sig = ch?.is_significant;
                   return (
                     <li
-                      key={i.brand_id}
-                      onMouseEnter={() => setHoverBrand(i.brand_id)}
-                      onMouseLeave={() => setHoverBrand(null)}
-                      className={`flex items-center rounded-full transition ${on ? "bg-lavender-100" : "bg-white hover:bg-lavender-50"} ${bandShown && i.brand_id === focus ? "ring-1 ring-lavender-300" : ""}`}
+                      key={line.id}
+                      onMouseEnter={() => setHoverLine(line.id)}
+                      onMouseLeave={() => setHoverLine(null)}
+                      className={`flex items-center rounded-full transition ${on ? "bg-lavender-100" : "bg-white hover:bg-lavender-50"} ${bandShown && line.id === focus ? "ring-1 ring-lavender-300" : ""}`}
                     >
-                      <button type="button" onClick={() => toggle(i.brand_id)} aria-pressed={on} className="flex min-w-0 flex-1 items-center gap-2 px-3 py-1 text-left text-sm">
-                        <span className="size-3 shrink-0 rounded-full" style={{ background: colorOf(i.brand_id) }} />
-                        <span className="w-9 shrink-0 text-[13px] font-semibold tabular-nums">{pct(i.value.percent)}</span>
-                        <span className="min-w-0 flex-1 truncate">{i.brand_name}</span>
+                      <button type="button" onClick={() => toggle(line.id)} aria-pressed={on} className="flex min-w-0 flex-1 items-center gap-2 px-3 py-1 text-left text-sm">
+                        <span className="size-3 shrink-0 rounded-full" style={{ background: line.color }} />
+                        <span className="w-9 shrink-0 text-[13px] font-semibold tabular-nums">{pct(point.value.percent)}</span>
+                        <span className="min-w-0 flex-1 truncate">{line.name}</span>
                       </button>
                       {sig && ch && (
                         <button
                           type="button"
-                          onClick={() => explain(i, ch)}
+                          onClick={() => explain(point, ch)}
                           title="A statistically significant change. Ask AI why."
                           className={`mr-1 shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold ring-1 ring-transparent transition ${
                             ch.diff < 0 ? "text-red-ok hover:bg-red-100 hover:ring-red-ok" : "text-mint-600 hover:bg-mint-100 hover:ring-mint-600"
@@ -485,7 +553,7 @@ export function Timeline() {
               </ul>
               <p className="mt-2 flex items-start gap-2 px-1 text-[11px] leading-snug text-ink-soft">
                 <svg viewBox="0 0 12 12" className="mt-0.5 size-3 shrink-0" aria-hidden><circle cx="6" cy="6" r="4.5" fill="#6b6185" /></svg>
-                Markers are milestones: click one for details.
+                Markers are {funnel ? `${brandName(funnelBrand)}'s milestones` : "milestones"}: click one for details.
               </p>
               {firstWave === endWave ? (
                 <p className="mt-3 px-1 text-[11px] leading-snug text-ink-soft">One month shown: pick a longer rolling period to see changes.</p>
@@ -500,10 +568,12 @@ export function Timeline() {
                   Filled arrows are real changes: click one to ask why.
                 </p>
               )}
-              {bandShown && focus && (
+              {bandShown && focusLine && (
                 <p className="mt-2 flex items-start gap-2 px-1 text-[11px] leading-snug text-ink-soft">
-                  <span className="mt-0.5 h-3 w-4 shrink-0 rounded-sm" style={{ background: colorOf(focus), opacity: 0.25 }} aria-hidden />
-                  <span>Shaded: {BRANDS.find((b) => b.id === focus)?.name}'s likely range. Hollow dots: under 200 people. Hover a brand to switch.</span>
+                  <span className="mt-0.5 h-3 w-4 shrink-0 rounded-sm" style={{ background: focusLine.color, opacity: 0.25 }} aria-hidden />
+                  <span>
+                    Shaded: {funnel ? `the likely range for ${focusLine.name}` : `${focusLine.name}'s likely range`}. Hollow dots: under 200 people. Hover a {funnel ? "stage" : "brand"} to switch.
+                  </span>
                 </p>
               )}
             </div>

@@ -11,10 +11,13 @@ import { Dropdown, MenuItem, Panel, usePopover } from "./Menu.tsx";
 const KINDS = ["campaign", "promotion", "pricing", "product", "seasonality"] as const;
 const field = "h-10 w-full rounded-xl border border-[#e4dfec] bg-white px-3.5 text-sm placeholder:text-ink-soft/70 focus:border-lavender-500 focus:outline-none";
 
-/** `months`: the waves on the chart, so a new milestone is always visible. Defaults to the latest. */
-export function AddMilestone({ viewId, months, onAdded }: { viewId: string; months: number[]; onAdded: (brandId: string) => void }) {
+/**
+ * `months`: the waves on the chart, so a new milestone is always visible. Defaults to the latest.
+ * `brand`: the brand it starts on (the Timeline's Full funnel brand); else your own.
+ */
+export function AddMilestone({ viewId, months, brand: initial = ACCOUNT_BRAND, onAdded }: { viewId: string; months: number[]; brand?: string; onAdded: (brandId: string) => void }) {
   const { open, setOpen, ref } = usePopover();
-  const [brand, setBrand] = useState<string>(ACCOUNT_BRAND);
+  const [brand, setBrand] = useState<string>(initial);
   const [picked, setPicked] = useState<number | null>(null);
   const [kind, setKind] = useState<string>("campaign");
   const [label, setLabel] = useState("");
