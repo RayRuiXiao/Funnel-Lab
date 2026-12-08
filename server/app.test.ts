@@ -98,6 +98,56 @@ describe("funnel", () => {
   });
 });
 
+describe("competitor average (labs)", () => {
+  const AVG = "/v2/labs/category-views/cv_new_cars_nz/competitor-average";
+  const six = { start_period: "2026-11-01", end_period: "2026-11-01", smoothing: "6mo" };
+  const metrics = '["PROMPTED_AWARENESS","CONSIDERATION","USAGE"]';
+
+  it("is the mean of the competitors' percentages, with a change against the preceding window", async () => {
+    const { body } = await get(`${AVG}${q({ ...six, metrics })}`);
+    const brands = (await get(`${VIEW}/funnel${q({ ...six, metrics, minimum_indicator: "INSUFFICIENT" })}`)).body.items.filter((i: any) => i.brand_id !== "tesla");
+    expect(body.items).toHaveLength(3);
+    for (const a of body.items) {
+      const rivals = brands.filter((b: any) => b.metric === a.metric);
+      expect(rivals).toHaveLength(10);
+      expect(a.value.percent).toBeCloseTo(rivals.reduce((s: number, b: any) => s + b.value.percent, 0) / rivals.length, 10);
+      expect(a.competitors).not.toContain("tesla");
+      expect(a.change.vs_period).toBe("2026-05-01");
+      expect(a.sample.size).toBe(rivals[0].sample.size);
+    }
+  });
+
+  it("tests its change on respondent rows: small moves across every competitor are real", async () => {
+    // Each person answers for every competitor, so their average is far steadier than any one brand.
+    const { body } = await get(`${AVG}${q({ ...six, metrics })}`);
+    const by = Object.fromEntries(body.items.map((a: any) => [a.metric, a]));
+    expect(by.PROMPTED_AWARENESS.change.diff).toBeGreaterThan(0.01);
+    expect(by.PROMPTED_AWARENESS.change.p_value).toBeLessThan(0.0001);
+    expect(by.CONSIDERATION.change.p_value).toBeLessThan(0.05);
+    expect(by.USAGE.change.p_value).toBeLessThan(0.05);
+    for (const a of body.items) {
+      expect(a.change.is_significant).toBe(true);
+      expect(a.precision.ci[0]).toBeLessThan(a.value.percent);
+      expect(a.precision.ci[1]).toBeGreaterThan(a.value.percent);
+    }
+  });
+
+  it("averages only the competitors in brand_ids, and needs two of them", async () => {
+    const two = await get(`${AVG}${q({ ...six, metrics: '["CONSIDERATION"]', brand_ids: '["tesla","byd","mg"]' })}`);
+    const pair = (await get(`${VIEW}/funnel${q({ ...six, metrics: '["CONSIDERATION"]', brand_ids: '["byd","mg"]' })}`)).body.items;
+    expect(two.body.items[0].competitors).toEqual(["byd", "mg"]);
+    expect(two.body.items[0].value.percent).toBeCloseTo((pair[0].value.percent + pair[1].value.percent) / 2, 10);
+    const one = await get(`${AVG}${q({ ...six, brand_ids: '["tesla","byd"]' })}`);
+    expect(one.status).toBe(422);
+    expect(one.body.error_code).toBe("validation_failed");
+  });
+
+  it("has no change when the window before would start before the first wave", async () => {
+    const { body } = await get(`${AVG}${q({ ...six, smoothing: "12mo", metrics: '["CONSIDERATION"]' })}`);
+    expect(body.items[0].change).toBeNull();
+  });
+});
+
 describe("conversion, statements, profile", () => {
   const base = { start_period: "2026-09-01", end_period: "2026-11-01" };
   it("conversion_rate = to_weight / from_weight", async () => {

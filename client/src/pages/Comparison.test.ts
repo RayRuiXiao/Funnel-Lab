@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { BRANDS } from "../../../lib/domain.ts";
 import { twoProportionTest } from "../../../lib/stats.ts";
-import type { FunnelItem } from "../api.ts";
+import type { AverageItem, FunnelItem } from "../api.ts";
 import { usableFix } from "../components/ReliabilityMeter.tsx";
-import { initialState, lastMonths } from "../state.ts";
+import { initialState, lastMonths, whyAsk } from "../state.ts";
 import {
-  AVERAGE_ID, canPick, comparisonCards, comparisonFor, competitorAverage, earlierSpan, laterSpan, monthAt, pageMeterContext, periodChange,
-  shownPoints, spanLabel, unavailable,
+  AVERAGE_ID, canPick, comparisonCards, comparisonContext, comparisonFor, comparisonRequest, earlierSpan, emptyPeriods, laterSpan, monthAt,
+  monthsFromLink, pageMeterContext, periodChange, points, spanLabel, unavailable, whyArgs, type Choice, type Pair,
 } from "./Comparison.tsx";
 
 const item = (brand_id: string, percent: number, o: { n?: number; period?: string; change?: FunnelItem["change"]; size?: number } = {}) =>
@@ -16,6 +17,14 @@ const item = (brand_id: string, percent: number, o: { n?: number; period?: strin
     precision: { n_eff: o.n ?? 3000, ci: [percent - 0.1, percent + 0.1], moe: 0.1 },
     change: o.change ?? null,
   }) as FunnelItem;
+const average = (percent: number, o: { period?: string; change?: FunnelItem["change"] } = {}) =>
+  ({
+    period: o.period ?? "2026-11-01", metric: "PROMPTED_AWARENESS", competitors: ["byd", "mg"],
+    value: { percent, weight: 0, base_weight: 0 }, sample: { size: 3826, indicator: "RELIABLE" },
+    precision: { n_eff: 35000, ci: [percent - 0.01, percent + 0.01], moe: 0.01 }, change: o.change ?? null,
+  }) as AverageItem;
+const ALL = BRANDS.map((b) => b.id);
+const choice = (o: Partial<Choice> = {}): Choice => ({ months: 6, vs: "preceding", metric: "CONSIDERATION", filters: [], brands: ALL, ...o });
 
 describe("comparison periods (survey: Dec 2025 to Nov 2026)", () => {
   it("names months in the dashboard's style, including ones before the survey started", () => {
@@ -41,13 +50,13 @@ describe("comparison periods (survey: Dec 2025 to Nov 2026)", () => {
     expect(earlierSpan(12, "last_year")).toEqual(earlierSpan(12, "preceding"));
   });
 
-  it("offers only comparisons the survey has every month for, and says which month is missing", () => {
+  it("offers only comparisons the survey has every month for, naming the months it would need", () => {
     expect(unavailable(3, "preceding")).toBeNull();
     expect(unavailable(6, "preceding")).toBeNull();
-    expect(unavailable(12, "preceding")).toBe("Needs survey data from Dec 2024");
-    expect(unavailable(3, "last_year")).toBe("Needs survey data from Sep 2025");
-    expect(unavailable(6, "last_year")).toBe("Needs survey data from Jun 2025");
-    expect(unavailable(12, "last_year")).toBe("Needs survey data from Dec 2024");
+    expect(unavailable(12, "preceding")).toBe("Needs Dec 2024 — Nov 2025; the survey started Dec 2025");
+    expect(unavailable(3, "last_year")).toBe("Needs Sep 2025 — Nov 2025; the survey started Dec 2025");
+    expect(unavailable(6, "last_year")).toBe("Needs Jun 2025 — Nov 2025; the survey started Dec 2025");
+    expect(unavailable(12, "last_year")).toBe("Needs Dec 2024 — Nov 2025; the survey started Dec 2025");
   });
 
   it("can't pick Last 12 months; picking a period keeps the comparison when it can, else switches to one that works", () => {
@@ -64,6 +73,133 @@ describe("comparison periods (survey: Dec 2025 to Nov 2026)", () => {
     expect(unavailable(6, "last_year", 23)).toBeNull();
     expect(comparisonFor(6, "last_year", 23)).toBe("last_year");
     expect(canPick(12, 23)).toBe(true);
+  });
+
+  it("opens an Ask AI link's period (?months=6) only when the page can compare it", () => {
+    expect(monthsFromLink("6")).toBe(6);
+    expect(monthsFromLink("3")).toBe(3);
+    expect([monthsFromLink("12"), monthsFromLink("5"), monthsFromLink("6mo"), monthsFromLink(null)]).toEqual([null, null, null, null]);
+  });
+});
+
+describe("what a choice asks the API", () => {
+  it("asks for each period's funnel at the period's length, ending with each period's last month", () => {
+    const req = comparisonRequest(choice({ filters: ["Gender:Female"] }))!;
+    const base = { smoothing: "6mo", filters: ["Gender:Female"], metrics: ["CONSIDERATION"], minimum_indicator: "INSUFFICIENT" };
+    expect(req.funnel).toEqual([
+      { start_period: "2026-05-01", end_period: "2026-05-01", ...base },
+      { start_period: "2026-11-01", end_period: "2026-11-01", ...base },
+    ]);
+    expect([req.earlier, req.later]).toEqual([{ start: 0, end: 5 }, { start: 6, end: 11 }]);
+    const three = comparisonRequest(choice({ months: 3 }))!;
+    expect(three.funnel.map((p) => [p.end_period, p.smoothing])).toEqual([["2026-08-01", "3mo"], ["2026-11-01", "3mo"]]);
+  });
+
+  it("asks for the average of the competitors shown (never your brand), when there are two or more", () => {
+    const req = comparisonRequest(choice({ brands: ["tesla", "mg", "byd"] }))!;
+    expect(req.average!.map((p) => [p.end_period, p.brand_ids])).toEqual([["2026-05-01", ["byd", "mg"]], ["2026-11-01", ["byd", "mg"]]]);
+    expect(comparisonRequest(choice({ brands: ["tesla", "byd"] }))!.average).toBeNull();
+  });
+
+  it("asks nothing for a comparison the survey can't make", () => {
+    expect(comparisonRequest(choice({ months: 12 }))).toBeNull();
+    expect(comparisonRequest(choice({ vs: "last_year" }))).toBeNull();
+  });
+});
+
+describe("what the page tells Ask AI", () => {
+  it("describes its two periods, not the dashboard's Date range, for typed questions", () => {
+    const ctx = comparisonContext(choice({ filters: ["Region:Otago"] }))!;
+    expect(ctx).toMatchObject({ from: 5, end: 11, months: 6 });
+    expect(ctx.note).toContain("Comparison page, CONSIDERATION");
+    expect(ctx.note).toContain("2026-06-01 to 2026-11-01 (end_period 2026-11-01, smoothing 6mo) against the preceding 6 months, 2025-12-01 to 2026-05-01 (from_period 2026-05-01)");
+    expect(ctx.note).toContain('filters ["Region:Otago"]');
+    expect(comparisonContext(choice({ months: 12 }))).toBeNull();
+  });
+});
+
+describe("the change between the periods", () => {
+  it("uses the API's change when it's against this earlier period", () => {
+    const before = item("byd", 0.71, { period: "2026-05-01" });
+    const after = item("byd", 0.75, { change: { vs_period: "2026-05-01", diff: 0.041, p_value: 0.001, is_significant: true } });
+    expect(periodChange(before, after)).toEqual({ diff: 0.041, is_significant: true });
+  });
+
+  it("tests the two periods itself when the API's change is against another period", () => {
+    const before = item("byd", 0.71, { period: "2025-11-01" });
+    const after = item("byd", 0.75, { change: { vs_period: "2026-05-01", diff: 0.01, p_value: 0.5, is_significant: false } });
+    const t = twoProportionTest(0.71, 3000, 0.75, 3000);
+    expect(periodChange(before, after)).toEqual({ diff: t.diff, is_significant: t.significant });
+    expect(t.significant).toBe(true);
+  });
+
+  it("shows the change in whole points, rounded like everywhere else (so it matches the diagnosis)", () => {
+    expect(points({ diff: -0.028, is_significant: true })).toBe(3); // 10.4% → 7.6% reads 10% → 8%, but it's a 3-point fall
+    expect(points({ diff: 0.012, is_significant: false })).toBe(1);
+    expect(points({ diff: 0.004, is_significant: false })).toBe(0); // shown as "–"
+  });
+});
+
+describe("Why? on a card", () => {
+  const pair = (o: Partial<Pair> = {}): Pair => ({
+    id: "jaecoo", name: "Jaecoo", average: false, before: { percent: 0.104 }, after: { percent: 0.076 }, change: { diff: -0.028, is_significant: true }, ...o,
+  });
+
+  it("asks about exactly the comparison the data was loaded for, with the exact change", () => {
+    const args = whyArgs(pair(), choice({ months: 3, filters: ["Region:Otago"] }))!;
+    expect(args).toEqual({
+      brand_id: "jaecoo", metric: "CONSIDERATION", diff: -0.028, fromWave: 8, endWave: 11, smoothing: 3, filters: ["Region:Otago"], ranges: true,
+    });
+    const { question, call } = whyAsk(args);
+    expect(question).toMatch(/^Why did Jaecoo's consideration fall 3 points from June–August to September–November 2026 among people in Otago\?/);
+    expect(call.input).toMatchObject({ from_period: "2026-08-01", end_period: "2026-11-01", smoothing: "3mo", filters: ["Region:Otago"] });
+    expect(whyArgs(pair(), choice())).toMatchObject({ fromWave: 5, endWave: 11, smoothing: 6 });
+  });
+
+  it("has nothing to ask for a change that could be noise, or for the competitor average", () => {
+    expect(whyArgs(pair({ change: { diff: -0.028, is_significant: false } }), choice())).toBeNull();
+    expect(whyArgs(pair({ id: AVERAGE_ID, average: true }), choice())).toBeNull();
+  });
+});
+
+describe("comparison cards", () => {
+  const before = ["tesla", "toyota", "byd", "mg", "audi"].map((id, i) => item(id, 0.5 + i / 20, { period: "2026-05-01" }));
+  const after = ["tesla", "toyota", "byd", "mg", "audi"].map((id, i) => item(id, 0.52 + i / 20, { size: id === "mg" ? 150 : undefined }));
+  const avg = { before: average(0.6, { period: "2026-05-01" }), after: average(0.62, { change: { vs_period: "2026-05-01", diff: 0.02, p_value: 0.001, is_significant: true } }) };
+
+  it("puts Competitor Average first, then the brands in the Brands filter from A to Z (your brand isn't moved first)", () => {
+    const cards = comparisonCards(before, after, ["tesla", "toyota", "byd", "mg", "audi"], avg);
+    expect(cards.map((c) => c.name)).toEqual(["Competitor Average", "Audi", "BYD", "MG", "Tesla", "Toyota"]);
+  });
+
+  it("takes the competitor average and its change from the API (tested on respondent rows)", () => {
+    const [a] = comparisonCards(before, after, ALL, avg);
+    expect(a).toMatchObject({ id: AVERAGE_ID, average: true, before: { percent: 0.6 }, after: { percent: 0.62 }, change: { diff: 0.02, is_significant: true } });
+    expect(comparisonCards(before, after, ["tesla", "byd"], null).map((c) => c.id)).toEqual(["byd", "tesla"]);
+  });
+
+  it("only shows the brands in the Brands filter", () => {
+    expect(comparisonCards(before, after, ["tesla", "byd", "mg"], avg).map((c) => c.id)).toEqual([AVERAGE_ID, "byd", "mg", "tesla"]);
+  });
+
+  it("gives a value on under 200 people its likely range, and leaves a missing period empty", () => {
+    const cards = comparisonCards(before.filter((i) => i.brand_id !== "audi"), after, ["tesla", "mg", "audi"], null);
+    const mg = cards.find((c) => c.id === "mg")!;
+    expect(mg.after!.range!.people).toBe(150);
+    expect(mg.after!.range!.ci[0]).toBeCloseTo(0.57);
+    expect(mg.before!.range).toBeUndefined();
+    const audi = cards.find((c) => c.id === "audi")!;
+    expect(audi.before).toBeNull();
+    expect(audi.change).toBeNull();
+  });
+
+  it("knows when no one in the group answered in a period, so there's nothing to compare", () => {
+    expect(emptyPeriods(before, after)).toEqual([false, false]);
+    expect(emptyPeriods([], after)).toEqual([true, false]);
+    expect(emptyPeriods(before.map((i) => ({ ...i, sample: { size: 0, indicator: "INSUFFICIENT" } })), [])).toEqual([true, true]);
+    const [card] = comparisonCards([item("byd", 1, { size: 0, period: "2026-05-01" })], [item("byd", 1, { size: 1 })], ["byd"], null);
+    expect(card.before).toBeNull();
+    expect(card.change).toBeNull();
   });
 });
 
@@ -95,90 +231,5 @@ describe("the reliability meter on this page", () => {
     ctx.set({ filters: { Region: ["Otago"] } });
     expect(picked).toEqual([6]);
     expect(patches).toEqual([{ filters: { Region: ["Otago"] } }]);
-  });
-});
-
-describe("the change between the periods", () => {
-  it("uses the API's change when it's against this earlier period", () => {
-    const before = item("byd", 0.71, { period: "2026-05-01" });
-    const after = item("byd", 0.75, { change: { vs_period: "2026-05-01", diff: 0.041, p_value: 0.001, is_significant: true } });
-    expect(periodChange(before, after)).toEqual({ diff: 0.041, is_significant: true });
-  });
-
-  it("tests the two periods itself when the API's change is against another period", () => {
-    const before = item("byd", 0.71, { period: "2025-11-01" });
-    const after = item("byd", 0.75, { change: { vs_period: "2026-05-01", diff: 0.01, p_value: 0.5, is_significant: false } });
-    const t = twoProportionTest(0.71, 3000, 0.75, 3000);
-    expect(periodChange(before, after)).toEqual({ diff: t.diff, is_significant: t.significant });
-    expect(t.significant).toBe(true);
-  });
-
-  it("shows the difference between the whole numbers on the bars", () => {
-    expect(shownPoints(0.804, 0.816)).toBe(2); // "80%" → "82%" is up 2, though the exact change is 1.2
-    expect(shownPoints(0.853, 0.834)).toBe(-2);
-    expect(shownPoints(0.902, 0.898)).toBe(0); // "90%" both: shown as "–"
-  });
-});
-
-describe("competitor average", () => {
-  const pair = (id: string, before: number, after: number, n = 3000) => ({ id, before: item(id, before, { n, period: "2026-05-01" }), after: item(id, after, { n }) });
-
-  it("is the mean of the competitors shown, leaving out your brand", () => {
-    const avg = competitorAverage([pair("tesla", 0.9, 0.5), pair("byd", 0.2, 0.3), pair("mg", 0.4, 0.5)], "tesla")!;
-    expect(avg.id).toBe(AVERAGE_ID);
-    expect(avg.before!.percent).toBeCloseTo(0.3);
-    expect(avg.after!.percent).toBeCloseTo(0.4);
-    expect(avg.change!.diff).toBeCloseTo(0.1);
-    expect(avg.before!.range).toBeUndefined(); // an average of brands, not a sample of people
-  });
-
-  it("needs at least two competitors", () => {
-    expect(competitorAverage([pair("tesla", 0.9, 0.8), pair("byd", 0.2, 0.3)], "tesla")).toBeNull();
-  });
-
-  it("calls a change real only if it would be however closely the brands move together", () => {
-    const rivals = (d: number) => ["byd", "mg", "kia", "audi"].map((id) => pair(id, 0.5, 0.5 + d));
-    // 1.5 points down across four brands: real if the brands were independent samples, but not in the
-    // worst case (the same people answer for every brand), so it isn't called real.
-    const small = competitorAverage(rivals(-0.015), "tesla")!;
-    const independentSe = Math.sqrt((4 * 2 * (0.25 / 3000)) / 16);
-    expect(Math.abs(small.change!.diff) / independentSe).toBeGreaterThan(1.96);
-    expect(small.change!.is_significant).toBe(false);
-    // 4 points down across them all is real either way.
-    expect(competitorAverage(rivals(-0.04), "tesla")!.change!.is_significant).toBe(true);
-    // As is a 4-point fall for one brand on its own (same test as a single brand).
-    expect(twoProportionTest(0.5, 3000, 0.46, 3000).significant).toBe(true);
-  });
-});
-
-describe("comparison cards", () => {
-  const before = ["tesla", "toyota", "byd", "mg", "audi"].map((id, i) => item(id, 0.5 + i / 20, { period: "2026-05-01" }));
-  const after = ["tesla", "toyota", "byd", "mg", "audi"].map((id, i) => item(id, 0.52 + i / 20, { size: id === "mg" ? 150 : undefined }));
-
-  it("puts Competitor Average first, then the brands in the Brands filter from A to Z (your brand isn't moved first)", () => {
-    const cards = comparisonCards(before, after, ["tesla", "toyota", "byd", "mg", "audi"], "tesla");
-    expect(cards.map((c) => c.name)).toEqual(["Competitor Average", "Audi", "BYD", "MG", "Tesla", "Toyota"]);
-  });
-
-  it("only shows the brands in the Brands filter, and averages just the competitors among them", () => {
-    const cards = comparisonCards(before, after, ["tesla", "byd", "mg"], "tesla");
-    expect(cards.map((c) => c.id)).toEqual([AVERAGE_ID, "byd", "mg", "tesla"]);
-    expect(cards[0].after!.percent).toBeCloseTo((0.52 + 0.1 + 0.52 + 0.15) / 2);
-  });
-
-  it("has no Competitor Average with fewer than two competitors", () => {
-    expect(comparisonCards(before, after, ["tesla", "byd"], "tesla").map((c) => c.id)).toEqual(["byd", "tesla"]);
-  });
-
-  it("gives a value on under 200 people its likely range, and leaves a missing period empty", () => {
-    const cards = comparisonCards(before.filter((i) => i.brand_id !== "audi"), after, ["tesla", "mg", "audi"], "tesla");
-    const mg = cards.find((c) => c.id === "mg")!;
-    expect(mg.after!.range!.people).toBe(150);
-    expect(mg.after!.range!.ci[0]).toBeCloseTo(0.57);
-    expect(mg.after!.range!.ci[1]).toBeCloseTo(0.77);
-    expect(mg.before!.range).toBeUndefined();
-    const audi = cards.find((c) => c.id === "audi")!;
-    expect(audi.before).toBeNull();
-    expect(audi.change).toBeNull();
   });
 });

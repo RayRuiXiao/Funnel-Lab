@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import {
   ACCOUNT_BRAND, BRANDS, LATEST_WAVE, METRIC_LABEL, WAVES, brandName, monthSpan, monthYear, plainGroup, type AskCall, type BrandId, type Dimension, type Metric,
 } from "../../lib/domain.ts";
@@ -175,6 +175,38 @@ export function useView() {
 export function usePeriod(): Period {
   const { state, kind } = useView();
   return activePeriod(state, kind);
+}
+
+/**
+ * What a page with its own period shows (Comparison: the last N months against the N before), so Ask AI
+ * uses it instead of the dashboard's Date range: `note` is the context added to typed questions, and
+ * from/end/months the comparison its "why" suggestion asks about (as in comparisonOf). Null on other pages.
+ */
+export interface PagePeriod { from: number; end: number; months: number; note: string }
+let pagePeriod: PagePeriod | null = null;
+const pageListeners = new Set<() => void>();
+const setPagePeriod = (p: PagePeriod | null) => {
+  pagePeriod = p;
+  pageListeners.forEach((l) => l());
+};
+/** The current page's own period, if it has one (read by Ask AI). */
+export function usePagePeriod(): PagePeriod | null {
+  return useSyncExternalStore(
+    (l) => {
+      pageListeners.add(l);
+      return () => void pageListeners.delete(l);
+    },
+    () => pagePeriod,
+  );
+}
+/** A page publishes its own period while it's on screen; it's cleared when the page goes. */
+export function usePublishPagePeriod(p: PagePeriod | null) {
+  const key = JSON.stringify(p);
+  useEffect(() => {
+    setPagePeriod(p);
+    return () => setPagePeriod(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
 }
 
 /** "Dimension:Value" strings → the dashboard's filter state. */

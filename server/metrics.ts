@@ -262,6 +262,74 @@ export function funnelSeries(q: FunnelQuery) {
   return items;
 }
 
+// ---------- competitor average (Funnel Lab extension) ----------
+interface AverageRow { w: number; aware: number; consider: number; investigate: number; usage: number; prefer: number }
+
+/** Each respondent in the window and group, with the share of the competitors they're at each stage for. */
+function competitorRows(w: Window, filters: Filters, competitors: BrandId[]): AverageRow[] {
+  const { sql, params } = whereFor(w, filters);
+  return getDb()
+    .prepare(
+      `SELECT r.weight w, AVG(b.aware) aware, AVG(b.consider) consider, AVG(b.investigate) investigate, AVG(b.usage) usage, AVG(b.prefer) prefer
+       FROM brand_responses b JOIN respondents r ON r.id = b.respondent_id
+       WHERE ${sql} AND b.brand_id IN (${competitors.map(() => "?").join(",")}) GROUP BY r.id`,
+    )
+    .all(...params, ...competitors) as unknown as AverageRow[];
+}
+
+/**
+ * The competitor average as one point: each respondent's share of the competitors (aware of 7 of 10
+ * is 0.7), averaged with the survey weights. That equals the mean of the competitors' percentages.
+ * Its spread comes from the same rows, so it counts that each person answers for every brand: the
+ * linearised variance of a weighted mean, Σw²(x − x̄)² / (Σw)². `n_eff` is the sample size a simple
+ * random sample would need for that precision, so the usual two-proportion test and Wilson interval
+ * apply to it as to any brand.
+ */
+export function averagePoint(rows: AverageRow[], metric: Metric): MetricPoint {
+  const col = METRIC_COL[metric];
+  let w = 0, w2 = 0, wx = 0;
+  for (const r of rows) { w += r.w; w2 += r.w * r.w; wx += r.w * r[col]; }
+  const p = w > 0 ? wx / w : 0;
+  let ss = 0;
+  for (const r of rows) ss += r.w * r.w * (r[col] - p) ** 2;
+  const variance = w > 0 ? ss / (w * w) : 0;
+  const n_eff = variance > 0 ? (p * (1 - p)) / variance : kishNeff(w, w2);
+  return {
+    value: { percent: p, weight: wx, base_weight: w },
+    sample: { indicator: indicatorFor(rows.length), size: rows.length },
+    precision: { n_eff, ci: wilson(p, n_eff), moe: marginOfError(n_eff, p) },
+  };
+}
+
+/**
+ * GET /labs/category-views/{id}/competitor-average — the competitors' average, one item per period ×
+ * metric, with a `change` against the previous window that doesn't overlap (as on /funnel). Competitors
+ * are `brand_ids` without the account brand (default: every competitor); two or more are needed.
+ */
+export function competitorAverageSeries(q: FunnelQuery) {
+  const competitors = [...new Set(q.brand_ids?.length ? q.brand_ids : BRANDS.map((b) => b.id))].filter((id) => id !== CATEGORY_VIEW.account_brand_id);
+  if (competitors.length < 2) throw new ApiError(422, "validation_failed", "brand_ids must include at least two competitors (the account brand isn't one)");
+  const metrics = q.metrics?.length ? q.metrics : [...METRICS];
+  const items = [];
+  for (let end = q.start; end <= q.end; end++) {
+    const w = windowEnding(end, q.smoothing);
+    const prev = previousWindow(w);
+    const rows = competitorRows(w, q.filters, competitors);
+    const prevRows = w.start - windowSize(w) >= 0 ? competitorRows(prev, q.filters, competitors) : null;
+    for (const m of metrics) {
+      const pt = averagePoint(rows, m);
+      if (q.minimum_indicator && INDICATOR_RANK[pt.sample.indicator] < INDICATOR_RANK[q.minimum_indicator]) continue;
+      const before = prevRows && averagePoint(prevRows, m);
+      const test = before && twoProportionTest(before.value.percent, before.precision.n_eff, pt.value.percent, pt.precision.n_eff);
+      items.push({
+        period: WAVES[end], metric: m, competitors, ...pt,
+        change: test ? { vs_period: WAVES[prev.end], diff: test.diff, p_value: test.pValue, is_significant: test.significant } : null,
+      });
+    }
+  }
+  return items;
+}
+
 /** GET /category-views/{id}/conversion — stage-to-stage rates within the aware base. */
 export function conversion(w: Window, filters: Filters, brand_ids?: BrandId[]) {
   type Stage = "aware" | "consider" | "investigate" | "usage";

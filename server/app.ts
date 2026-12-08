@@ -23,7 +23,8 @@ import { takeBoost, takeCampaignEdit, takeMilestoneEdit, takeModelCall, takeWebS
 import { EVENT_KINDS, LABEL_MAX, addMilestone, deleteMilestone, editEvent, setHidden } from "./milestones.ts";
 import { createBoostLead, listBoostLeads, reliabilityReport } from "./reliability.ts";
 import {
-  aiPerception, categoryViewMetadata, categoryViewSummary, events, conversion, funnelSeries, parseFilters, parseSmoothing, profile, statements, waveIndex, windowEnding,
+  aiPerception, categoryViewMetadata, categoryViewSummary, competitorAverageSeries, events, conversion, funnelSeries, parseFilters, parseSmoothing, profile, statements,
+  waveIndex, windowEnding,
 } from "./metrics.ts";
 
 // ---------- cursor pagination (opaque, signed tokens) ----------
@@ -173,10 +174,27 @@ app.get("/v2/labs/category-views/:id/reliability", (c) => {
     c.req.query(),
   );
   const end = waveIndex(c.req.query("end_period"), LATEST_WAVE, "end_period");
+  // max_smoothing: the longest period the page can show (Comparison can't compare 12 months yet), so no fix goes past it.
+  const max = c.req.query("max_smoothing");
   return c.json({
-    ...reliabilityReport({ filters: parseFilters(c.req.query("filters")), metric: q.metric, brand_id: q.brand_id, end, smoothing: parseSmoothing(c.req.query("smoothing")) }),
+    ...reliabilityReport({
+      filters: parseFilters(c.req.query("filters")), metric: q.metric, brand_id: q.brand_id, end, smoothing: parseSmoothing(c.req.query("smoothing")),
+      max_smoothing: max === undefined ? undefined : parseSmoothing(max),
+    }),
     notice: SYNTHETIC_NOTICE,
   });
+});
+
+// The competitors' average, from respondent rows: same parameters and item shape as /funnel, without a brand (see competitorAverageSeries).
+app.get("/v2/labs/category-views/:id/competitor-average", (c) => {
+  requireView(c);
+  const { start, end } = periodRange(c);
+  const q = validate(z.object({ brand_ids: brandIds, metrics: metricsParam, minimum_indicator: indicatorEnum.default("DIRECTIONAL") }), c.req.query());
+  const items = competitorAverageSeries({
+    start, end, smoothing: parseSmoothing(c.req.query("smoothing")), filters: parseFilters(c.req.query("filters")),
+    brand_ids: q.brand_ids as BrandId[] | undefined, metrics: q.metrics as Metric[] | undefined, minimum_indicator: q.minimum_indicator as Indicator,
+  });
+  return paginate(c, items);
 });
 
 const leadBody = z.object({

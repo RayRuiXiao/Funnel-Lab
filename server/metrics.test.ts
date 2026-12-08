@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { BRANDS, LATEST_WAVE, type BrandId } from "../lib/domain.ts";
 import { getDb } from "./db.ts";
-import { clearAggregateCache, conversion, funnelSeries, profile } from "./metrics.ts";
+import { averagePoint, clearAggregateCache, conversion, funnelSeries, profile } from "./metrics.ts";
 import { warmCache } from "./warm.ts";
 import { diagnose } from "./diagnose.ts";
 import { addMilestone, deleteMilestone } from "./milestones.ts";
@@ -76,5 +76,31 @@ describe("diagnosis cache", () => {
     } finally {
       deleteMilestone(m.id);
     }
+  });
+});
+
+describe("competitor average point", () => {
+  const row = (w: number, x: number) => ({ w, aware: x, consider: x, investigate: x, usage: x, prefer: x });
+
+  it("with one brand and equal weights, matches a brand's own point (n_eff is the number of people)", () => {
+    const rows = [...Array(30)].map((_, i) => row(1, i < 12 ? 1 : 0));
+    const pt = averagePoint(rows, "CONSIDERATION");
+    expect(pt.value.percent).toBeCloseTo(0.4, 12);
+    expect(pt.precision.n_eff).toBeCloseTo(30, 9);
+    expect(pt.sample).toEqual({ size: 30, indicator: "INSUFFICIENT" });
+  });
+
+  it("is the weighted mean of each person's share of the competitors, with the variance of that mean", () => {
+    const rows = [row(2, 0.5), row(1, 1), row(1, 0)];
+    const pt = averagePoint(rows, "PROMPTED_AWARENESS");
+    expect(pt.value.percent).toBeCloseTo(0.5, 12); // (2·0.5 + 1 + 0) / 4
+    const variance = (4 * 0 + 1 * 0.25 + 1 * 0.25) / 16; // Σw²(x − x̄)² / (Σw)²
+    expect(pt.precision.n_eff).toBeCloseTo((0.5 * 0.5) / variance, 9);
+    expect(pt.precision.moe).toBeCloseTo(1.959964 * Math.sqrt(variance), 6);
+  });
+
+  it("falls back to the Kish base when everyone answers alike, and is empty with no one", () => {
+    expect(averagePoint([row(1, 0.3), row(3, 0.3)], "USAGE").precision.n_eff).toBeCloseTo(16 / 10, 9);
+    expect(averagePoint([], "USAGE")).toMatchObject({ value: { percent: 0 }, sample: { size: 0 } });
   });
 });

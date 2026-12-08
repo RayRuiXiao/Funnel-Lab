@@ -125,9 +125,11 @@ export function ReliabilityMeter({ metric = "CONSIDERATION", periods }: { metric
   const [boosting, setBoosting] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const filters = toFilterStrings(state.filters);
+  // The server ranks its best few fixes among the lengths the page can show, so an unusable one never pushes out a usable one.
+  const max = periods?.months.length ? `${Math.max(...periods.months)}mo` : undefined;
   const report = useAsync(
-    () => labs.reliability(state.viewId, { filters, metric, end_period: periodOf(period).end_period, smoothing: smoothingOf(period) }),
-    [state.viewId, period.end, period.months, filters.join("|"), metric],
+    () => labs.reliability(state.viewId, { filters, metric, end_period: periodOf(period).end_period, smoothing: smoothingOf(period), max_smoothing: max }),
+    [state.viewId, period.end, period.months, filters.join("|"), metric, max],
   );
   useEffect(() => {
     const close = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && !boosting && setOpen(false);

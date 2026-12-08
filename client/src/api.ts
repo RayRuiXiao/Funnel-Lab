@@ -144,9 +144,24 @@ export interface CampaignEdit { label?: string; detail?: string | null; sources?
 const postJson = async <T>(path: string, body: object = {}) =>
   readJson<T>(await fetch(`${API_BASE}/v2${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
 
+/** The competitors' average for a period and metric: a funnel item without a brand, from respondent rows. */
+export interface AverageItem extends MetricPoint {
+  period: string;
+  metric: Metric;
+  competitors: BrandId[];
+  change: FunnelItem["change"];
+}
+
 export const labs = {
-  reliability: (id: string, p: { filters: string[]; metric: Metric; end_period: string; smoothing: string }) =>
+  /** `max_smoothing`: the longest period the page can show, so no "use more months" fix goes past it. */
+  reliability: (id: string, p: { filters: string[]; metric: Metric; end_period: string; smoothing: string; max_smoothing?: string }) =>
     getJson<ReliabilityReport>(`/labs/category-views/${id}/reliability`, { ...p, filters: JSON.stringify(p.filters) }),
+  /** The average of the competitors in `brand_ids` (the account brand is left out; two or more needed). */
+  competitorAverage: (id: string, p: FunnelParams) =>
+    getAll<AverageItem>(`/labs/category-views/${id}/competitor-average`, {
+      start_period: p.start_period, end_period: p.end_period, smoothing: p.smoothing,
+      filters: arr(p.filters), brand_ids: arr(p.brand_ids), metrics: arr(p.metrics), minimum_indicator: p.minimum_indicator,
+    }),
   createBoostLead: async (id: string, body: { filters: string[]; end_period: string; smoothing: string; note?: string; requested_via?: "dashboard" | "chat" }) => {
     const res = await fetch(`${API_BASE}/v2/labs/category-views/${id}/boost-leads`, {
       method: "POST",
@@ -192,8 +207,11 @@ export const labs = {
 // ---------- "Ask" chat (/v2/labs) ----------
 export interface ChatTurn { role: "user" | "assistant"; content: string }
 export interface PendingBoost { filters: string[]; group: string; end_period: string; smoothing: string; note?: string; estimate: { extra_completes_per_month: [number, number]; months_until_readable: number; notes: string[] } }
-/** A dashboard view behind a chat answer: page, metric and filters (from the tools it used). */
-export interface DashboardView { page: string; label: string; metric?: string; filters: string[]; brand?: string; end_period?: string; smoothing?: string }
+/**
+ * A dashboard view behind a chat answer: page, metric and filters (from the tools it used). `months`: the
+ * Comparison page's own period (the last N months), carried in the link so the Date range isn't touched.
+ */
+export interface DashboardView { page: string; label: string; metric?: string; filters: string[]; brand?: string; end_period?: string; smoothing?: string; months?: number }
 export interface ChatReply { reply: string; tool_calls: { name: string; title: string; input: unknown; ok: boolean }[]; pending_boost: PendingBoost | null; model: string; views: DashboardView[] }
 
 export const chatApi = {
