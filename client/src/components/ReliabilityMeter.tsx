@@ -107,8 +107,18 @@ function BoostDialog({ report, onClose }: { report: ReliabilityReport; onClose: 
   );
 }
 
-/** `metric`: the metric the page is showing (Timeline's "Show trends for", Statements' Metric); pages that show every stage use Consideration. */
-export function ReliabilityMeter({ metric = "CONSIDERATION" }: { metric?: Metric }) {
+/** A page with its own period control (Comparison): the period lengths it can show, and how its "longer period" fix reads. */
+export interface PagePeriods { months: readonly number[]; title: (months: number) => string }
+
+/** A fix the page can use: a longer period only when the page offers that length. */
+export const usableFix = (f: Fix, periods?: PagePeriods) =>
+  f.kind !== "extend_period" || !periods || (f.apply?.smoothing !== undefined && periods.months.includes(f.apply.smoothing));
+
+/**
+ * `metric`: the metric the page is showing (Timeline's "Show trends for", Statements' Metric); pages that show every stage use Consideration.
+ * `periods`: for a page with its own period control, so the meter never offers a period the page can't show.
+ */
+export function ReliabilityMeter({ metric = "CONSIDERATION", periods }: { metric?: Metric; periods?: PagePeriods }) {
   const { state, set, kind } = useView();
   const period = usePeriod();
   const [open, setOpen] = useState(false);
@@ -128,6 +138,8 @@ export function ReliabilityMeter({ metric = "CONSIDERATION" }: { metric?: Metric
   const r = report.data;
   if (!r) return <div className="h-12 w-44 animate-pulse rounded-xl bg-lavender-50" />;
   const tone = r.status.tone;
+  const fixes = r.fixes.filter((f) => usableFix(f, periods));
+  const title = (f: Fix) => (periods && f.kind === "extend_period" && f.apply?.smoothing ? periods.title(f.apply.smoothing) : fixTitle(f, kind));
 
   const apply = (fix: Fix) => {
     if (fix.kind === "boost") return setBoosting(true);
@@ -173,11 +185,11 @@ export function ReliabilityMeter({ metric = "CONSIDERATION" }: { metric?: Metric
             <RangeBar value={r.value} range={r.range} />
           </div>
 
-          {r.fixes.length > 0 && (
+          {fixes.length > 0 && (
             <>
               <p className="mt-4 mb-1.5 text-xs font-semibold">Make it solid</p>
               <ul className="space-y-1.5">
-                {r.fixes.map((f) => {
+                {fixes.map((f) => {
                   const Icon = ICON[f.kind];
                   const t = f.result ? toneOf(f.result.indicator) : "amber";
                   return (
@@ -185,7 +197,7 @@ export function ReliabilityMeter({ metric = "CONSIDERATION" }: { metric?: Metric
                       <button type="button" onClick={() => apply(f)} className="flex w-full items-start gap-2.5 rounded-xl border border-lavender-100 p-2.5 text-left hover:border-lavender-300 hover:bg-lavender-50/50">
                         <Icon className="mt-0.5 size-4 shrink-0 text-lavender-700" aria-hidden />
                         <span className="flex-1">
-                          <span className="block text-sm font-medium">{fixTitle(f, kind)}</span>
+                          <span className="block text-sm font-medium">{title(f)}</span>
                           <span className="block text-[11px] text-ink-soft">{f.detail}</span>
                         </span>
                         <span className="flex shrink-0 flex-col items-end gap-1">

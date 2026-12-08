@@ -4,6 +4,7 @@ import { AskPanel, type AskMode } from "./components/AskPanel.tsx";
 import { FilterBar } from "./components/FilterBar.tsx";
 import { Navbar } from "./components/Navbar.tsx";
 import { ReliabilityMeter } from "./components/ReliabilityMeter.tsx";
+import { Comparison } from "./pages/Comparison.tsx";
 import { Conversion } from "./pages/Conversion.tsx";
 import { FunnelOverview } from "./pages/FunnelOverview.tsx";
 import { Profile } from "./pages/Profile.tsx";
@@ -17,6 +18,7 @@ interface Route { path: string; section: string; tab: string; render: () => Reac
 const ROUTES: Route[] = [
   { path: "funnel/overview", section: "Funnel", tab: "Overview", render: () => <FunnelOverview />, brandsFilter: false },
   { path: "funnel/timeline", section: "Funnel", tab: "Timeline", render: () => <Timeline />, ownFilters: true },
+  { path: "funnel/comparison", section: "Funnel", tab: "Comparison", render: () => <Comparison />, ownFilters: true },
   { path: "conversion", section: "Conversion", tab: "Overview", render: () => <Conversion /> },
   { path: "statements", section: "Statements", tab: "Overview", render: () => <Statements />, ownFilters: true },
   { path: "category/profile", section: "Category", tab: "Profile", render: () => <Profile />, ownFilters: true },

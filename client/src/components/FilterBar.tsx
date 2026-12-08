@@ -6,7 +6,8 @@ import { PeriodDropdown } from "./PeriodMenus.tsx";
 
 export { Dropdown } from "./Menu.tsx";
 
-export function FilterBar({ showBrands = true, showDemographics = true, right, extra }: { showBrands?: boolean; showDemographics?: boolean; right?: ReactNode; extra?: ReactNode }) {
+/** `showPeriod={false}`: for a page with its own period control (Comparison's "Last N months"). */
+export function FilterBar({ showPeriod = true, showBrands = true, showDemographics = true, right, extra }: { showPeriod?: boolean; showBrands?: boolean; showDemographics?: boolean; right?: ReactNode; extra?: ReactNode }) {
   const { state, set } = useView();
   const activeDims = DIMENSION_NAMES.filter((d) => state.filters[d]?.length);
   const demoLabel = activeDims.length ? activeDims.map((d) => state.filters[d]!.join(", ")).join(" · ") : "All demographics";
@@ -27,7 +28,7 @@ export function FilterBar({ showBrands = true, showDemographics = true, right, e
   return (
     <div className="flex flex-wrap items-center gap-3">
       {/* Date range on snapshot pages, Rolling period on the Timeline (see PeriodMenus). */}
-      <PeriodDropdown />
+      {showPeriod && <PeriodDropdown />}
 
       {showDemographics && (
         <Dropdown label="Demographics" value={demoLabel} width="w-72" shrink>

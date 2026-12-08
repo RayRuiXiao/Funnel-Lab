@@ -150,8 +150,11 @@ describe("chat via OpenRouter", () => {
     // Third search in one answer is refused.
     expect(results.at(-1)).toMatchObject({ error: "search_limit" });
     expect(body.tool_calls.map((t: any) => t.name)).toEqual(["diagnose_change", "search_web", "search_web", "search_web"]);
-    // The answer comes with a button for the view the diagnosis used.
-    expect(body.views).toEqual([expect.objectContaining({ page: "funnel/timeline", metric: "CONSIDERATION", label: "Open Timeline · Consideration" })]);
+    // The answer comes with buttons for the views the diagnosis used: the trend, and the last 3 months against the 3 before.
+    expect(body.views).toEqual([
+      expect.objectContaining({ page: "funnel/timeline", metric: "CONSIDERATION", label: "Open Timeline · Consideration" }),
+      expect.objectContaining({ page: "funnel/comparison", metric: "CONSIDERATION", label: "Open Comparison · Consideration · Last 3 months" }),
+    ]);
   });
 
   it("offers search_web in the chat with the rule that it is outside context only", async () => {

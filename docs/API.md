@@ -109,7 +109,7 @@ curl -G "localhost:8787/v2/category-views/cv_new_cars_nz/funnel" \
   "change": { "vs_period": "2026-08-01", "diff": -0.065, "p_value": 0.0007, "is_significant": true } }
 ```
 
-`change` compares against the previous window that doesn't overlap this one (for `3mo`, three months earlier). Overlapping rolling windows share respondents, so testing one against the other would be invalid.
+`change` compares against the previous window that doesn't overlap this one (for `3mo`, three months earlier). Overlapping rolling windows share respondents, so testing one against the other would be invalid. With `6mo` ending November 2026 that's December 2025 – May 2026 (the dashboard's Comparison page reads it this way: the last 6 months against the preceding 6). `change` is `null` when that window would start before the first wave, as it does for `12mo`.
 
 ### `GET /v2/category-views/{id}/conversion`
 

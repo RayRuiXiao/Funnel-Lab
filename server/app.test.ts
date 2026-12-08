@@ -47,6 +47,15 @@ describe("funnel", () => {
     expect(body.items[0].change.is_significant).toBe(true);
   });
 
+  // The Comparison page reads each brand's last 3 or 6 months and its change against the same number of months just before.
+  it("compares a longer window with the one just before it, and has no change when that's before the first wave", async () => {
+    const six = await get(`${VIEW}/funnel${q({ ...base, smoothing: "6mo", metrics: '["PROMPTED_AWARENESS"]' })}`);
+    expect(six.body.items).toHaveLength(11);
+    expect(six.body.items[0].change.vs_period).toBe("2026-05-01");
+    const twelve = await get(`${VIEW}/funnel${q({ ...base, smoothing: "12mo", metrics: '["PROMPTED_AWARENESS"]' })}`);
+    expect(twelve.body.items[0].change).toBeNull();
+  });
+
   it("intersects across dimension types and drops thin points by default (minimum_indicator=DIRECTIONAL)", async () => {
     const filters = JSON.stringify(["Gender:Male", "Age:65+ years", "Region:Otago"]);
     const thin = await get(`${VIEW}/funnel${q({ ...base, filters })}`);
