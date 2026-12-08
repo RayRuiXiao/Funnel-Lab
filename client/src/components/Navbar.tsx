@@ -57,7 +57,7 @@ export function Navbar({ view, routes, current }: { view?: CategoryView; routes:
         {/* Wordmark only, like Tracksuit's header; the flask mark is the favicon. */}
         <a
           href="#/funnel/overview"
-          className="shrink-0 whitespace-nowrap pb-2.5 font-display text-[22px] font-normal leading-none tracking-[-0.015em] @md:text-[26px]"
+          className="shrink-0 whitespace-nowrap pb-2.5 text-[22px] font-semibold leading-none tracking-tight @md:text-[26px]"
           aria-label="Funnel Lab home"
         >
           Funnel Lab
