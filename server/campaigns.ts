@@ -7,7 +7,9 @@
 //   1. Find: two short, focused searches in parallel (offers and giveaways; launches, prices and
 //      advertising). One long catch-all query made the search engine return broad pages and miss
 //      things like a "test drive to win" giveaway. Each returns candidate campaigns with what,
-//      where, when and its sources.
+//      where, when and its sources. With keywords ("win a Prelude"), both searches are about those
+//      words instead: the exact phrase, and the phrase with the pages that confirm a campaign
+//      (terms and conditions, launch news). A time frame narrows both.
 //   2. Verify: an independent search that checks each candidate really ran, in mainstream New
 //      Zealand channels, and collects at least two sources for it.
 // The server then enforces the rules rather than trusting the model: verified, a real campaign
@@ -78,7 +80,7 @@ const candidate = z.object({
   channel: z.enum(CHANNELS),
   scope: z.enum(SCOPES),
   detail: text(300),
-  dates: text(40),
+  dates: text(60),
   sources: z.array(z.string()).default([]),
 });
 type Candidate = z.infer<typeof candidate>;
@@ -88,7 +90,7 @@ const verdict = z.object({
   verified: z.boolean(),
   channel: z.enum(CHANNELS).optional(),
   scope: z.enum(SCOPES).optional(),
-  dates: text(40),
+  dates: text(60),
   sources: z.array(z.string()).default([]),
 });
 
@@ -118,17 +120,40 @@ const log = (event: Record<string, unknown>) => {
   if (!process.env.VITEST) console.log(JSON.stringify({ at: "campaign-finder", ...event }));
 };
 
+// The default model thinks before it answers. With a tight token budget it once spent all of it
+// thinking and wrote nothing (finish_reason "length", empty reply), so every search came back empty:
+// keep its thinking short and leave plenty of room for the JSON.
+const REASONING = { enabled: false } as const;
+const MAX_TOKENS = 8000;
+
 async function search(system: string, user: string, stage: string) {
   const res = await openRouterComplete(
-    { messages: [{ role: "system", content: system }, { role: "user", content: user }], max_tokens: 3000, plugins: [{ id: "web", max_results: MAX_RESULTS }] },
+    { messages: [{ role: "system", content: system }, { role: "user", content: user }], max_tokens: MAX_TOKENS, reasoning: REASONING, plugins: [{ id: "web", max_results: MAX_RESULTS }] },
     90_000,
   );
   const msg = res.choices[0]?.message;
   const cited = (msg?.annotations ?? []).flatMap((a) => (a.url_citation?.url ? [a.url_citation.url] : []));
   const items = parseItems(msg?.content ?? "");
   // What the search returned and what the model made of it: tells a search miss from a model miss.
-  log({ stage, query: user.slice(0, 200), pages: cited, items: items.length, reply_chars: msg?.content?.length ?? 0, model: res.model });
+  log({ stage, query: user.slice(0, 200), pages: cited, items: items.length, reply_chars: msg?.content?.length ?? 0, finish: res.choices[0]?.finish_reason, model: res.model });
   return { items, cited };
+}
+
+/** Words that say what a campaign was (not the brand's name or filler), for matching two descriptions. */
+const words = (label: string, brand: string) =>
+  new Set(label.toLowerCase().replace(/[^a-z0-9$ ]+/g, " ").split(/\s+/).filter((w) => w.length > 2 && !brand.toLowerCase().split(" ").includes(w) && !["the", "and", "for", "new", "all"].includes(w)));
+/**
+ * The same campaign twice: same month, and mostly the same words; or some of the same words and a
+ * shared source page. (A shared page alone isn't enough: one offers page can list several campaigns.)
+ */
+export function sameCampaign(a: Pick<Candidate, "month" | "label" | "sources">, b: Pick<Candidate, "month" | "label" | "sources">, brand: string) {
+  if (a.month !== b.month) return false;
+  const wa = words(a.label, brand);
+  const wb = words(b.label, brand);
+  const overlap = [...wa].filter((w) => wb.has(w)).length / Math.max(1, Math.min(wa.size, wb.size));
+  const pages = new Set(a.sources.map(pageKey));
+  const sharedPage = b.sources.some((u) => pageKey(u) && pages.has(pageKey(u)));
+  return overlap >= 0.6 || (sharedPage && overlap >= 0.4);
 }
 
 export interface SearchResult {
@@ -137,15 +162,24 @@ export interface SearchResult {
   query: string;
 }
 
-export async function findCampaigns(brandId: BrandId): Promise<SearchResult> {
+/** What to look for: optional words (a model, an offer, a theme) and months (YYYY-MM, inside the survey). */
+export interface FindOptions { keywords?: string; from?: string; to?: string }
+
+export async function findCampaigns(brandId: BrandId, opts: FindOptions = {}): Promise<SearchResult> {
   const name = brandName(brandId);
-  const from = WAVES[0].slice(0, 7);
-  const to = WAVES.at(-1)!.slice(0, 7);
+  const from = opts.from ?? WAVES[0].slice(0, 7);
+  const to = opts.to ?? WAVES.at(-1)!.slice(0, 7);
   const years = [...new Set([from, to].map((m) => m.slice(0, 4)))].join("–");
-  const queries = [
-    `${name} New Zealand ${years} offers, giveaways and competitions: test drive to win, drive-away deals, finance offers`,
-    `${name} New Zealand ${years} new model launches, price changes and advertising campaigns`,
-  ];
+  const keywords = opts.keywords?.trim() || null;
+  const queries = keywords
+    ? [
+        `${name} New Zealand ${years} "${keywords}"`,
+        `${name} NZ ${keywords} ${years}: promotion terms and conditions, launch news, advertising`,
+      ]
+    : [
+        `${name} New Zealand ${years} offers, giveaways and competitions: test drive to win, drive-away deals, finance offers`,
+        `${name} New Zealand ${years} new model launches, price changes and advertising campaigns`,
+      ];
   const query = queries.join(" | ");
   const dropped: SearchResult["dropped"] = { not_verified: 0, not_a_campaign: 0, too_few_sources: 0, outside_survey: 0, duplicate: 0, unreadable: 0 };
 
@@ -157,22 +191,24 @@ export async function findCampaigns(brandId: BrandId): Promise<SearchResult> {
       '"retailer":"where it ran","channel":"major retailer|brand|media|small or overseas shop","scope":"brand-wide|range|single product",' +
       '"detail":"what they did in one or two plain sentences: the offer or message, which models, which channels, any prices","dates":"when it ran, e.g. 3–16 Jul 2026",' +
       '"sources":["every page you used"]}. ' +
-      `Only campaigns that ran in New Zealand between ${from} and ${to}. Prefer ones on the brand's official NZ site or social accounts, or reported by two or more independent sites. At most 8 items. If nothing qualifies, reply [].`,
+      `Only campaigns that started in New Zealand between ${from} and ${to}. ` +
+      (keywords ? `Only campaigns that match "${keywords}" (a model, an offer or a theme). ` : "") +
+      "Prefer ones on the brand's official NZ site or social accounts, or reported by two or more independent sites. " +
+      "A promotion's terms and conditions page on the brand's NZ site is strong evidence: take the dates from it. At most 8 items. If nothing qualifies, reply [].",
     q,
-    i === 0 ? "find: offers" : "find: launches",
+    keywords ? (i === 0 ? "find: keywords" : "find: keywords in context") : i === 0 ? "find: offers" : "find: launches",
   )));
   const candidates: Candidate[] = [];
-  const seen = new Set<string>();
   for (const raw of finds.flatMap((f) => f.items)) {
     const p = candidate.safeParse(raw);
     if (!p.success) { dropped.unreadable++; continue; }
-    const key = `${p.data.month}|${p.data.label.toLowerCase()}`;
-    if (seen.has(key)) continue; // both searches found it
-    seen.add(key);
+    // Both searches often find the same campaign under different wording: merge it, keeping every source.
+    const twin = candidates.find((c) => sameCampaign(c, p.data, name));
+    if (twin) { twin.sources = [...new Set([...twin.sources, ...p.data.sources])]; continue; }
     if (candidates.length < MAX_CANDIDATES) candidates.push(p.data);
   }
   if (!candidates.length) {
-    log({ brand: brandId, result: "nothing found by either search", dropped });
+    log({ brand: brandId, keywords, from, to, result: "nothing found by either search", dropped });
     return { found: [], dropped, query };
   }
 
@@ -224,12 +260,12 @@ export async function findCampaigns(brandId: BrandId): Promise<SearchResult> {
     const independent = sources.filter((u) => !isOfficialSource(brandId, u)).length;
     if (!official && independent < MIN_SOURCES) return drop(c.label, "too_few_sources");
     const wave = WAVES.findIndex((w) => w.startsWith(c.month));
-    if (wave < 0) return drop(c.label, "outside_survey");
+    if (wave < 0 || c.month < from || c.month > to) return drop(c.label, "outside_survey"); // or outside the chosen time frame
     if (exists.get(brandId, wave, c.label)) return drop(c.label, "duplicate");
     const row = insert.get(now, wave, brandId, c.kind, c.label, c.retailer, sources[0], JSON.stringify(sources), c.detail, v.dates ?? c.dates);
     found.push(toSuggestion(row as unknown as Row));
   });
-  log({ brand: brandId, candidates: candidates.length, verdicts: verdicts.size, found: found.map((f) => f.label), rejected });
+  log({ brand: brandId, keywords, from, to, candidates: candidates.length, verdicts: verdicts.size, found: found.map((f) => f.label), rejected });
   return { found, dropped, query };
 }
 
@@ -239,8 +275,12 @@ export function listSuggestions(status?: Suggestion["status"]): Suggestion[] {
   return rows.map(toSuggestion);
 }
 
-/** Keep: copy into events (source 'web') so it shows on the timeline. Dismiss: hide it. */
-export function reviewSuggestion(id: number, action: "keep" | "dismiss"): Suggestion {
+/**
+ * Keep: copy into events (source 'web') so it shows on the timeline, with any `links` the person
+ * added (e.g. the brand's Instagram post, which web search can't find) after the found sources.
+ * Dismiss: hide it.
+ */
+export function reviewSuggestion(id: number, action: "keep" | "dismiss", links: string[] = []): Suggestion {
   const db = getDb();
   const row = db.prepare("SELECT * FROM campaign_suggestions WHERE id = ?").get(id) as unknown as Row | undefined;
   if (!row) throw new ApiError(404, "suggestion_not_found", `No campaign suggestion with id ${id}.`);
@@ -249,10 +289,13 @@ export function reviewSuggestion(id: number, action: "keep" | "dismiss"): Sugges
     db.prepare("UPDATE campaign_suggestions SET status = 'dismissed' WHERE id = ?").run(id);
     return toSuggestion({ ...row, status: "dismissed" });
   }
+  const found = row.sources ? (JSON.parse(row.sources) as string[]) : [row.url];
+  const keys = new Set(found.map(pageKey));
+  const sources = [...found, ...links.filter((u) => { const k = pageKey(u); return k && !keys.has(k) && keys.add(k); })];
   const ev = db
     .prepare("INSERT INTO events (wave, brand_id, kind, label, source, url, sources, retailer, detail, dates) VALUES (?,?,?,?, 'web', ?,?,?,?,?) RETURNING id")
-    .get(row.wave, row.brand_id, row.kind, row.label, row.url, row.sources ?? JSON.stringify([row.url]), row.retailer, row.detail, row.dates) as { id: number };
-  db.prepare("UPDATE campaign_suggestions SET status = 'kept', event_id = ? WHERE id = ?").run(ev.id, id);
+    .get(row.wave, row.brand_id, row.kind, row.label, row.url, JSON.stringify(sources), row.retailer, row.detail, row.dates) as { id: number };
+  db.prepare("UPDATE campaign_suggestions SET status = 'kept', event_id = ?, sources = ? WHERE id = ?").run(ev.id, JSON.stringify(sources), id);
   eventsChanged();
-  return toSuggestion({ ...row, status: "kept", event_id: ev.id });
+  return toSuggestion({ ...row, status: "kept", event_id: ev.id, sources: JSON.stringify(sources) });
 }

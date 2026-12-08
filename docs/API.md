@@ -244,9 +244,17 @@ Adding and deleting together are capped at 60 per visitor per hour (`429 rate_li
 
 ### `POST /v2/labs/category-views/{id}/campaign-suggestions/search`
 
-Body `{ "brand_id": "byd" }`. Finds that brand's real campaigns in New Zealand during the survey months, in three web searches (OpenRouter's web plugin, 10 results each):
+Body `{ "brand_id": "honda", "keywords": "win a Prelude", "from": "2026-01", "to": "2026-11" }`. Only `brand_id` is required:
 
-1. **Find:** two short, focused searches in parallel, one for offers and giveaways (e.g. test drive to win) and one for launches, prices and advertising. Each returns candidate campaigns with what, where, when, and their sources.
+| Field | Rule |
+|---|---|
+| `brand_id` | Required. One of the view's brands. |
+| `keywords` | Optional, up to 80 characters: a model, an offer or a theme. Both find searches are then about these words. |
+| `from`, `to` | Optional survey months, `YYYY-MM` (`from` on or before `to`). Only campaigns that started in this window are kept. Default: the whole survey. |
+
+Finds that brand's real campaigns in New Zealand, in three web searches (OpenRouter's web plugin, 10 results each):
+
+1. **Find:** two short, focused searches in parallel. Without keywords, one is for offers and giveaways (e.g. test drive to win) and one for launches, prices and advertising. With keywords, one is for the exact phrase and one for the phrase with the pages that confirm a campaign (terms and conditions, launch news). Each returns candidate campaigns with what, where, when, and their sources. A promotion's terms and conditions page on the brand's NZ site counts as strong evidence, and its dates are used.
 2. **Verify:** an independent search that checks each candidate really ran, in a mainstream channel, and collects confirming pages: the brand's own NZ website or NZ social account if possible, otherwise at least 2 independent sites.
 
 A campaign means a model launch, a lasting price change, an offer across a model line or the whole brand (drive-away deals, end-of-year or EOFY sales, finance offers, giveaways), advertising or sponsorship, or a fleet deal. One dealership's deal on one car isn't one. Mainstream means the brand's own NZ channels and authorised dealers, and national media including motoring media; private sellers, marketplaces and overseas sites don't count. The server enforces these rules itself rather than trusting the model.
@@ -258,7 +266,7 @@ Returns `{ found, dropped, query }`. `found` lists the new suggestions, all `pen
 | `not_verified` | The verify search couldn't confirm it. |
 | `not_a_campaign` | One product only, or only at small or overseas shops. |
 | `too_few_sources` | Not trusted: no official brand source (its NZ website, or an NZ social account whose handle names the brand and NZ) and fewer than 2 independent sites. Only pages the searches actually returned count, so made-up links never do. |
-| `outside_survey` | It started outside the survey's 12 months. |
+| `outside_survey` | It started outside the survey's 12 months, or outside the `from`–`to` window. |
 | `duplicate` | The same brand, month and name was already found. |
 | `unreadable` | The model's item didn't match the expected shape. |
 
@@ -272,7 +280,7 @@ Paginated suggestions. `status=pending|kept|dismissed` filters them.
 
 ### `POST /v2/labs/category-views/{id}/campaign-suggestions/{sid}/keep` · `…/dismiss`
 
-Keep copies the suggestion into events (`source: "web"`, with its retailer, detail, dates and link), so it shows on the Timeline and in "why" answers. Dismiss hides it. Each suggestion can be reviewed once (`409 already_reviewed` after that). Capped at 60 reviews per visitor per hour. Nothing found on the web reaches the timeline without this step.
+Keep copies the suggestion into events (`source: "web"`, with its retailer, detail, dates and links), so it shows on the Timeline and in "why" answers. Keep takes an optional body `{ "links": ["https://www.instagram.com/p/…"] }`: up to 3 web links a person adds, for pages web search can't reach (such as the brand's Instagram post). They're added after the found sources, without repeats. Dismiss hides it. Each suggestion can be reviewed once (`409 already_reviewed` after that). Capped at 60 reviews per visitor per hour. Nothing found on the web reaches the timeline without this step.
 
 ### `POST /v2/labs/category-views/{id}/chat`
 

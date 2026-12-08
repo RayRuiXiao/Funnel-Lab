@@ -156,9 +156,12 @@ export const labs = {
   deleteMilestone: async (id: string, eventId: number) =>
     readJson<MarketEvent>(await fetch(`${API_BASE}/v2/labs/category-views/${id}/events/${eventId}`, { method: "DELETE" })),
   campaignSuggestions: (id: string) => getAll<CampaignSuggestion>(`/labs/category-views/${id}/campaign-suggestions`, { status: "pending" }),
-  findCampaigns: (id: string, brand_id: string) => postJson<CampaignSearch>(`/labs/category-views/${id}/campaign-suggestions/search`, { brand_id }),
-  reviewCampaign: (id: string, suggestionId: number, action: "keep" | "dismiss") =>
-    postJson<CampaignSuggestion>(`/labs/category-views/${id}/campaign-suggestions/${suggestionId}/${action}`),
+  /** Web-search one brand's campaigns; `keywords` and a `from`/`to` month window (YYYY-MM) are optional. */
+  findCampaigns: (id: string, body: { brand_id: string; keywords?: string; from?: string; to?: string }) =>
+    postJson<CampaignSearch>(`/labs/category-views/${id}/campaign-suggestions/search`, body),
+  /** Keep (with any extra `links`, e.g. the brand's Instagram post) or dismiss a find. */
+  reviewCampaign: (id: string, suggestionId: number, action: "keep" | "dismiss", links: string[] = []) =>
+    postJson<CampaignSuggestion>(`/labs/category-views/${id}/campaign-suggestions/${suggestionId}/${action}`, action === "keep" ? { links } : {}),
 };
 
 // ---------- "Ask" chat (/v2/labs) ----------
