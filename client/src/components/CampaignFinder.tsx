@@ -24,8 +24,9 @@ const host = (url: string) => { try { return new URL(url).hostname.replace(/^www
  * "Find campaigns" pill for the chart header: a dropdown like Add milestone (brand, months, keywords,
  * then the finds). It stays mounted while closed, so a search can finish in the background and its
  * finds are still there when it's reopened; if it finishes closed, "N found" invites a look.
+ * `brand`: the brand its search follows (the Timeline's Full funnel brand); else your own to start.
  */
-export function FindCampaigns({ viewId, onSearched }: { viewId: string; onSearched: (brandId: string) => void }) {
+export function FindCampaigns({ viewId, brand, onSearched }: { viewId: string; brand?: BrandId; onSearched: (brandId: string) => void }) {
   const { open, setOpen, ref } = usePopover();
   const [busy, setBusy] = useState(false);
   const [unseen, setUnseen] = useState(0);
@@ -49,6 +50,7 @@ export function FindCampaigns({ viewId, onSearched }: { viewId: string; onSearch
         <div className={open ? "max-sm:[&>[role=menu]]:right-auto max-sm:[&>[role=menu]]:left-0 max-sm:[&>[role=menu]]:max-w-[calc(100vw-4rem)]" : "hidden"}>
           <FindCampaignsPanel
             viewId={viewId}
+            brand={brand}
             onBusy={(b, found = 0) => { setBusy(b); if (!b && !openRef.current) setUnseen(found); }}
             onChanged={onSearched}
           />

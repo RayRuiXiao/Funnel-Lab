@@ -10,16 +10,23 @@ export type TrendView = { kind: "metric"; metric: Metric } | { kind: "funnel"; b
 export const FULL_FUNNEL = "FULL_FUNNEL";
 export type ShowValue = Metric | typeof FULL_FUNNEL;
 
+/** The change badges' fall and rise colours (the app's red-ok and mint-600). */
+export const CHANGE_COLOR = { down: "#c8473d", up: "#3f8f5b" } as const;
+/** The app's lavender accents (the pinned month, Unpin, the highlighted legend row). */
+export const ACCENT_COLORS = ["#5e4a9c", "#8f7fd0"] as const;
+
 /**
- * One colour per funnel stage, top of the funnel to the bottom: distinct hues (checked for colour-blind
- * readers on neighbouring stages), none of them the red and green the change badges use.
+ * One colour per funnel stage, top of the funnel to the bottom: blue, pink, cyan, ochre, plum. Every
+ * pair stays far apart (CIELAB ΔE over 30, and over 15 for colour-blind readers), and each is far from
+ * the badges' red and green and from the lavender accents, so a line never reads as a change or a pin.
+ * Usage and Preference, which often cross, are the most different pair. White pill text reads on all.
  */
 export const STAGE_COLOR: Record<Metric, string> = {
-  PROMPTED_AWARENESS: "#5e4a9c",
-  CONSIDERATION: "#d55181",
-  INVESTIGATION: "#2a78d6",
-  USAGE: "#18a070",
-  PREFERENCE: "#eb6834",
+  PROMPTED_AWARENESS: "#2b6cb0",
+  CONSIDERATION: "#d53f8c",
+  INVESTIGATION: "#0f9fb0",
+  USAGE: "#b7791f",
+  PREFERENCE: "#702459",
 };
 /** In Full funnel every milestone is the one brand's, so markers take a neutral colour, not a stage's. */
 export const FUNNEL_MARK_COLOR = "#6b6185";
