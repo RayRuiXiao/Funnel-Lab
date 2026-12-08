@@ -4,8 +4,9 @@ import { BRANDS, LATEST_WAVE, METRICS, METRIC_LABEL, WAVES, waveLabel, type Metr
 
 export type Page = "funnel/overview" | "funnel/timeline" | "conversion" | "statements" | "category/profile";
 export interface DashboardView { page: Page; label: string; metric?: string; filters: string[]; brand?: string; end_period?: string; smoothing?: string }
-/** Rolling windows the dashboard offers. */
-const SMOOTHINGS = ["1mo", "3mo", "6mo", "12mo"];
+/** Rolling averages the Timeline offers. Other pages show a date range, which can be any 1–12 months. */
+const ROLLING = ["1mo", "3mo", "6mo", "12mo"];
+const RANGE = /^([1-9]|1[0-2])mo$/;
 
 interface Call { name: string; input: unknown; ok: boolean }
 const PAGE_LABEL: Record<Page, string> = {
@@ -33,7 +34,8 @@ export function viewsFor(calls: Call[], max = 3): DashboardView[] {
     // The period the answer looked at, when it wasn't the dashboard's default (latest month, 3-month average).
     const end = WAVES.indexOf(i.end_period ?? "");
     if (end >= 0 && end !== LATEST_WAVE) v.end_period = WAVES[end];
-    if (i.smoothing && SMOOTHINGS.includes(i.smoothing) && i.smoothing !== "3mo") v.smoothing = i.smoothing;
+    const shown = v.page === "funnel/timeline" ? ROLLING.includes(i.smoothing ?? "") : RANGE.test(i.smoothing ?? "");
+    if (i.smoothing && shown && i.smoothing !== "3mo") v.smoothing = i.smoothing;
     const key = JSON.stringify([v.page, v.metric, [...v.filters].sort(), v.end_period, v.smoothing]);
     if (out.some((o) => JSON.stringify([o.page, o.metric, [...o.filters].sort(), o.end_period, o.smoothing]) === key)) continue;
     const parts = [

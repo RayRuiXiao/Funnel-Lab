@@ -4,11 +4,11 @@
 // Brands whose audience is too small to read are disabled, as in Tracksuit.
 import { Copy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { BRANDS, CATEGORY_VIEW, DIMENSION_NAMES, METRICS, METRIC_LABEL, brandName, waveLabel, type Dimension, type Metric } from "../../../lib/domain.ts";
+import { BRANDS, CATEGORY_VIEW, DIMENSION_NAMES, METRICS, METRIC_LABEL, WAVES, brandName, rangeLabel, type Dimension, type Metric } from "../../../lib/domain.ts";
 import { api2, type ProfileItem } from "../api.ts";
 import { FilterBar } from "../components/FilterBar.tsx";
 import { Dropdown, MenuItem, MenuLabel, MenuNote, TitleDropdown } from "../components/Menu.tsx";
-import { periodOf, useView } from "../state.ts";
+import { useView } from "../state.ts";
 import { useAsync } from "../useAsync.ts";
 
 const AUDIENCE: Record<Metric, string> = {
@@ -54,7 +54,7 @@ function buildSeries(rows: ProfileItem[]): Series[] {
 function Options({ series, selected, onPick, close, exclude }: { series: Series[]; selected: string; onPick: (id: string) => void; close: () => void; exclude: string }) {
   return (
     <>
-      <MenuNote>Brands are disabled when too few people are in their audience. Try a longer rolling period to include more data.</MenuNote>
+      <MenuNote>Brands are disabled when too few people are in their audience. Try a longer date range to include more data.</MenuNote>
       {series.filter((s) => s.id !== exclude).map((s) => {
         const off = s.audience < MIN_AUDIENCE;
         return (
@@ -187,10 +187,10 @@ export function Profile() {
   const [brandId, setBrandId] = useState<string>(CATEGORY_VIEW.account_brand_id);
   const [baseId, setBaseId] = useState<string>(CATEGORY);
   const [focus, setFocus] = useState<Dimension | "all">("all");
-  const period = periodOf(state);
+  const { from, to } = state.range;
   const data = useAsync(
-    () => api2.profile(state.viewId, { ...period, metric, brand_ids: JSON.stringify(BRANDS.map((b) => b.id)) }),
-    [state.viewId, state.endWave, state.smoothing, metric],
+    () => api2.profile(state.viewId, { start_period: WAVES[from], end_period: WAVES[to], metric, brand_ids: JSON.stringify(BRANDS.map((b) => b.id)) }),
+    [state.viewId, from, to, metric],
   );
   const series = data.data ? buildSeries(data.data) : [];
   const usable = (id: string) => series.find((s) => s.id === id && s.audience >= MIN_AUDIENCE);
@@ -198,7 +198,7 @@ export function Profile() {
   const base = (baseId !== brand?.id && usable(baseId)) || series.find((s) => s.id === CATEGORY);
   const dims = focus === "all" ? DIMENSION_NAMES : [focus];
   const values = (d: Dimension) => [...new Set((data.data ?? []).filter((r) => r.demographic.name === d).map((r) => r.demographic.value))];
-  const periodLabel = `${waveLabel(Math.max(0, state.endWave - state.smoothing + 1))} — ${waveLabel(state.endWave)}`;
+  const periodLabel = rangeLabel(from, to);
   const brandSeries = series.filter((s) => s.id !== CATEGORY);
 
   return (
@@ -245,7 +245,7 @@ export function Profile() {
         </p>
         {brand && brand.audience < MIN_AUDIENCE && (
           <p className="mb-4 rounded-xl bg-amber-100 px-4 py-2.5 text-sm text-amber-800">
-            Only {brand.audience} people {AUDIENCE[metric]} {brand.name} in this period: too few to read this breakdown reliably. Choose a longer rolling period.
+            Only {brand.audience} people {AUDIENCE[metric]} {brand.name} in this period: too few to read this breakdown reliably. Choose a longer date range.
           </p>
         )}
         {!brand || !base ? (

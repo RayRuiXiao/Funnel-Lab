@@ -25,7 +25,7 @@ The dashboard also calls these endpoints, so the browser's Network tab shows the
 |---|---|
 | **IDs** | The category view is `cv_new_cars_nz`. Brand ids are lower case with hyphens: `tesla`, `toyota`, `honda`, `kia`, `mercedes-benz`, `bmw`, `audi`, `porsche`, `byd`, `mg`, `jaecoo`. |
 | **Periods** | `start_period` / `end_period` are the first day of a month, `YYYY-MM-01`. The data covers `2025-12-01` to `2026-11-01`. |
-| **Smoothing** | Rolling window: `1mo` … `12mo`, or `1y`. Default `3mo`. |
+| **Smoothing** | Rolling window: `1mo` … `12mo`, or `1y`. Default `3mo`. The dashboard's Date range (one figure over, say, Jun – Nov 2026) is `end_period=2026-11-01` with `smoothing` = the months in the range (`6mo`); the Timeline's rolling average is `smoothing` over its months. Near the first month a window covers only the months there are (`2025-12-01` with `3mo` is December alone). |
 | **Arrays in the query string** | JSON, URL-encoded: `brand_ids=["byd"]` is sent as `brand_ids=%5B%22byd%22%5D`. |
 | **Filters** | `filters=["Dimension:Value", …]`. The same dimension means OR (`Age:18 to 24 years`, `Age:25 to 34 years`). Different dimensions mean AND. Valid values are listed under `dimensions` in the category view's metadata. |
 | **Pagination** | List endpoints return `{ items, next_token, notice }`. To get the next page, send `next_token` back unchanged. It only works with the same query, and it's signed, so an edited one is rejected. `page_size` is 1–1000 (default 1000). |
@@ -312,7 +312,7 @@ The response is `{ reply, tool_calls, pending_boost, model }`:
 |---|---|
 | `tool_calls` | Each tool the model ran: `name`, `title`, `input` and `ok`. |
 | `pending_boost` | A boost the model proposed. It isn't sent until the user confirms (see `boost-leads`). |
-| `views` | Up to three dashboard views behind the answer, worked out from the tools it used: `{ page, label, metric?, filters, brand?, end_period?, smoothing? }` (the period only when it isn't the default). The chat shows them as "Open …" buttons, which open exactly that view. |
+| `views` | Up to three dashboard views behind the answer, worked out from the tools it used: `{ page, label, metric?, filters, brand?, end_period?, smoothing? }` (the period only when it isn't the default; `smoothing` is any `1mo`–`12mo` date range for snapshot pages, and only the Timeline's rolling averages, `1mo`, `6mo` or `12mo`, for the Timeline). The chat shows them as "Open …" buttons, which open exactly that view. |
 
 The tools are the same ones the MCP server exposes ([`server/tools.ts`](../server/tools.ts)), plus one chat-only tool:
 

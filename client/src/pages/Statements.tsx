@@ -6,13 +6,13 @@
 // shown competitors on each statement) sits next to the brand by default, as in Tracksuit.
 import { ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { BRANDS, CATEGORY_VIEW, METRICS, STATEMENTS, waveLabel, type Metric } from "../../../lib/domain.ts";
+import { BRANDS, CATEGORY_VIEW, METRICS, STATEMENTS, WAVES, rangeLabel, type Metric } from "../../../lib/domain.ts";
 import { api2, pct, type StatementItem } from "../api.ts";
 import { FilterBar } from "../components/FilterBar.tsx";
 import { HoverCard, LikelyCard, isWeak } from "../components/Likely.tsx";
 import { Dropdown, MenuItem } from "../components/Menu.tsx";
 import { ReliabilityMeter } from "../components/ReliabilityMeter.tsx";
-import { periodOf, toFilterStrings, useHashParam, useView } from "../state.ts";
+import { toFilterStrings, useHashParam, useView } from "../state.ts";
 import { useAsync } from "../useAsync.ts";
 
 const PILL_W = 40; // px, a "57%" pill
@@ -86,8 +86,8 @@ export function Statements() {
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<string[]>([CATEGORY_VIEW.account_brand_id, AVG]);
   const data = useAsync(
-    () => api2.statements(state.viewId, { ...periodOf(state), filters: toFilterStrings(state.filters), metric: gate }),
-    [state.viewId, state.endWave, state.smoothing, JSON.stringify(state.filters), gate],
+    () => api2.statements(state.viewId, { start_period: WAVES[state.range.from], end_period: WAVES[state.range.to], filters: toFilterStrings(state.filters), metric: gate }),
+    [state.viewId, state.range.from, state.range.to, JSON.stringify(state.filters), gate],
   );
   const g = GATES.find((x) => x.id === gate)!;
   const shown = (data.data ?? []).filter((d) => state.brands.includes(d.brand_id));
@@ -100,7 +100,7 @@ export function Statements() {
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const f = toFilterStrings(state.filters).map((s) => s.split(":")[1]);
   const { ref: stripRef, width } = useWidth<HTMLDivElement>();
-  const filteredBy = [`${waveLabel(Math.max(0, state.endWave - state.smoothing + 1))} — ${waveLabel(state.endWave)}`, f.length ? f.join(", ") : "All demographics", CATEGORY_VIEW.category.name, CATEGORY_VIEW.geography.name];
+  const filteredBy = [rangeLabel(state.range.from, state.range.to), f.length ? f.join(", ") : "All demographics", CATEGORY_VIEW.category.name, CATEGORY_VIEW.geography.name];
 
   return (
     <div className="space-y-5">

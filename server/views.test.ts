@@ -38,4 +38,14 @@ describe("dashboard buttons for a chat answer", () => {
     expect(d).not.toHaveProperty("end_period");
     expect(d).not.toHaveProperty("smoothing");
   });
+
+  it("keeps any 1–12 month date range for snapshot pages, but only the Timeline's rolling averages there", () => {
+    const [funnel] = viewsFor([{ name: "get_funnel", input: { end_period: "2026-10-01", smoothing: "5mo" }, ok: true }]);
+    expect(funnel).toMatchObject({ page: "funnel/overview", end_period: "2026-10-01", smoothing: "5mo" });
+    const [trend] = viewsFor([{ name: "diagnose_change", input: { end_period: "2026-10-01", smoothing: "5mo" }, ok: true }]);
+    expect(trend).toMatchObject({ page: "funnel/timeline", end_period: "2026-10-01" });
+    expect(trend).not.toHaveProperty("smoothing");
+    const [bad] = viewsFor([{ name: "get_statements", input: { smoothing: "13mo" }, ok: true }]);
+    expect(bad).not.toHaveProperty("smoothing");
+  });
 });

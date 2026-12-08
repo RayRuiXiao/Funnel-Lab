@@ -160,6 +160,19 @@ export const waveLabel = (i: number, withYear = true) => {
   return d.toLocaleString("en-NZ", { month: "short", ...(withYear ? { year: "2-digit" } : {}) });
 };
 
+// Tracksuit's own date styles, spelled out so they don't depend on the browser's locale data ("Sept" vs "Sep").
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const yearMonth = (i: number) => {
+  const [y, m] = WAVES[i].split("-");
+  return { year: y, month: MONTHS[Number(m) - 1] };
+};
+/** "Sep 2026", as in Tracksuit's Date range and Rolling period values. */
+export const monthLabel = (i: number) => `${yearMonth(i).month} ${yearMonth(i).year}`;
+/** "Sep '26", as on Tracksuit's chart axes. */
+export const axisLabel = (i: number) => `${yearMonth(i).month} '${yearMonth(i).year.slice(2)}`;
+/** "Sep 2026 — Nov 2026", or "Nov 2026" when it's one month. */
+export const rangeLabel = (from: number, to: number) => (from === to ? monthLabel(to) : `${monthLabel(from)} — ${monthLabel(to)}`);
+
 /** Filters as the API takes them: ["Age:18 to 24 years", "Gender:Female"]. */
 export type FilterString = `${string}:${string}`;
 /** Parsed filters: values OR within a dimension, dimensions AND together. */

@@ -1,38 +1,131 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import {
-  ACCOUNT_BRAND, BRANDS, LATEST_WAVE, METRIC_LABEL, WAVES, brandName, monthSpan, plainGroup, type AskCall, type BrandId, type Dimension, type Metric,
+  ACCOUNT_BRAND, BRANDS, LATEST_WAVE, METRIC_LABEL, WAVES, brandName, monthSpan, monthYear, plainGroup, type AskCall, type BrandId, type Dimension, type Metric,
 } from "../../lib/domain.ts";
 
-/** Dashboard-wide view state, shared by every page (like the filter row in Tracksuit's dashboard). */
+/**
+ * Snapshot pages (Funnel overview, Conversion, Statements, Category profile) show one figure per brand
+ * over a date range: these survey months, first to last (indexes into WAVES, inclusive).
+ */
+export interface DateRange { from: number; to: number }
+
+/**
+ * The Timeline shows `months` survey months ending with `to`, each point a `rolling`-month rolling
+ * average. Near the survey's first month a point can only average the months there are.
+ */
+export interface Trend { months: number; to: number; rolling: number }
+
+/**
+ * Dashboard-wide view state, shared by every page (like the filter row in Tracksuit's dashboard).
+ * The date range and the Timeline's period are kept apart, so switching pages never turns a 6-month
+ * date range into a 6-month rolling average, or the reverse.
+ */
 export interface ViewState {
   viewId: string;
-  endWave: number; // index into WAVES
-  smoothing: number; // months in the rolling window
+  range: DateRange;
+  trend: Trend;
   filters: Partial<Record<Dimension, string[]>>;
   brands: BrandId[];
 }
 
+/** Which period a page shows: a date range (one figure per brand) or a trend over time. */
+export type PeriodKind = "range" | "trend";
+export const periodKind = (page: string): PeriodKind => (page === "funnel/timeline" ? "trend" : "range");
+
+/** Date range presets, the Timeline's spans and its rolling averages, in months. */
+export const RANGE_PRESETS = [3, 6, 12];
+export const TREND_SPANS = [3, 6, 12];
+export const ROLLING = [1, 3, 6, 12];
+
+/** The last `months` survey months up to `to` (fewer when the survey hasn't run that long). */
+export const lastMonths = (months: number, to = LATEST_WAVE): DateRange => ({ from: Math.max(0, to - months + 1), to });
+export const rangeMonths = (r: DateRange) => r.to - r.from + 1;
+
+/** The months on the Timeline's axis, from the span's first month (never before the survey's first) to `to`. */
+export function trendWaves(t: Trend): number[] {
+  const from = Math.max(0, t.to - t.months + 1);
+  return Array.from({ length: t.to - from + 1 }, (_, i) => from + i);
+}
+/** Months of data behind a Timeline point: fewer than the rolling average near the survey's first month. */
+export const monthsBehind = (wave: number, rolling: number) => Math.min(rolling, wave + 1);
+
 export const initialState = (viewId: string): ViewState => ({
   viewId,
-  endWave: LATEST_WAVE,
-  smoothing: 3,
+  range: lastMonths(3),
+  trend: { months: 12, to: LATEST_WAVE, rolling: 3 },
   filters: {},
   brands: BRANDS.map((b) => b.id),
 });
 
+/**
+ * The figures on screen as one period, as the API takes it (end_period + smoothing): the date range on
+ * snapshot pages; on the Timeline, the rolling window behind its last point.
+ */
+export interface Period { end: number; months: number }
+export const activePeriod = (s: ViewState, kind: PeriodKind): Period =>
+  kind === "trend" ? { end: s.trend.to, months: s.trend.rolling } : { end: s.range.to, months: rangeMonths(s.range) };
+
+/** A period's first and last months, as the API takes them. */
+export const periodOf = (p: Period) => ({
+  start_period: WAVES[Math.max(0, p.end - p.months + 1)],
+  end_period: WAVES[p.end],
+});
+export const smoothingOf = (p: Period) => `${p.months}mo`;
+
+/**
+ * Puts a period (an end month and a number of months) on the kind of page that shows it: a date range
+ * of that many months, or the Timeline's rolling average ending that month. Either part defaults to
+ * what's on screen now.
+ */
+export function periodPatch(s: ViewState, kind: PeriodKind, end?: number, months?: number): Pick<ViewState, "range"> | Pick<ViewState, "trend"> {
+  const now = activePeriod(s, kind);
+  const e = end ?? now.end;
+  const m = months ?? now.months;
+  return kind === "trend" ? { trend: { ...s.trend, to: e, rolling: m } } : { range: lastMonths(m, e) };
+}
+
+/** "3mo" → 3, "1y" → 12; anything else (or outside 1–12 months) → undefined. */
+export function parseMonths(smoothing: string | undefined): number | undefined {
+  const m = /^(\d{1,2})mo$/.exec(smoothing ?? "");
+  const n = smoothing === "1y" ? 12 : m ? Number(m[1]) : NaN;
+  return Number.isInteger(n) && n >= 1 && n <= 12 ? n : undefined;
+}
+
+/**
+ * The state an "Open …" button in Ask AI gives: the defaults, only that view's filters, and the answer's
+ * period (end_period + smoothing) on the page it opens: a date range there, or the Timeline's rolling average.
+ */
+export function viewStateFor(viewId: string, v: { page: string; filters: string[]; end_period?: string; smoothing?: string }): ViewState {
+  const s: ViewState = { ...initialState(viewId), filters: fromFilterStrings(v.filters) };
+  const end = v.end_period ? WAVES.indexOf(v.end_period) : -1;
+  return { ...s, ...periodPatch(s, periodKind(v.page), end >= 0 ? end : undefined, parseMonths(v.smoothing)) };
+}
+
 export const toFilterStrings = (f: ViewState["filters"]) =>
   (Object.entries(f) as [Dimension, string[]][]).flatMap(([d, vs]) => vs.map((v) => `${d}:${v}`));
 
-export const periodOf = (s: ViewState) => ({
-  start_period: WAVES[Math.max(0, s.endWave - s.smoothing + 1)],
-  end_period: WAVES[s.endWave],
-});
+/** What the dashboard shows, added to a typed question so "this group" or "this period" means something. */
+export function dashboardContext(s: ViewState, kind: PeriodKind): string {
+  const f = toFilterStrings(s.filters);
+  const filters = `filters ${f.length ? JSON.stringify(f) : "none"}`;
+  if (kind === "trend") {
+    const w = trendWaves(s.trend);
+    return `(Dashboard context: timeline ${WAVES[w[0]]} to ${WAVES[s.trend.to]}, each month a ${s.trend.rolling}mo rolling average (smoothing ${s.trend.rolling}mo), ${filters}.)`;
+  }
+  const r = s.range;
+  return `(Dashboard context: date range ${WAVES[r.from]} to ${WAVES[r.to]}, one figure over those months (end_period ${WAVES[r.to]}, smoothing ${rangeMonths(r)}mo), ${filters}.)`;
+}
 
-export const ViewContext = createContext<{ state: ViewState; set: (patch: Partial<ViewState>) => void } | null>(null);
+export const ViewContext = createContext<{ state: ViewState; set: (patch: Partial<ViewState>) => void; kind: PeriodKind } | null>(null);
 export function useView() {
   const ctx = useContext(ViewContext);
   if (!ctx) throw new Error("useView outside ViewContext");
   return ctx;
+}
+/** The period behind the figures on the current page (see activePeriod). */
+export function usePeriod(): Period {
+  const { state, kind } = useView();
+  return activePeriod(state, kind);
 }
 
 /** "Dimension:Value" strings → the dashboard's filter state. */
@@ -62,21 +155,35 @@ export function useHashParam(name: string): string | null {
   return value;
 }
 
+const monthName = (i: number) => monthYear(i).slice(0, -5);
+const yearOf = (i: number) => WAVES[i].slice(0, 4);
+/** "June–August 2026", "December 2025–February 2026", "November 2026"; without the year when `year` is false and it's one year. */
+function spanText(from: number, to: number, year: boolean): string {
+  if (yearOf(from) !== yearOf(to)) return `${monthYear(from)}–${monthYear(to)}`;
+  const months = from === to ? monthName(to) : `${monthName(from)}–${monthName(to)}`;
+  return year ? `${months} ${yearOf(to)}` : months;
+}
+
 /**
  * A "Why?" button's question and the exact diagnosis it needs, built from the settings on screen: the
  * brand, metric, the two months being compared, the rolling window and the group. The question names
  * all of them, so it reads right in the chat; the call carries them, so the answer is about exactly that.
  * A competitor's move is asked from your side: what it means for you, and what you should do.
+ * `ranges`: the two figures are date ranges (a snapshot page against the same months just before), so
+ * the question names both ranges instead of two months and a rolling average.
  */
 export function whyAsk(o: {
-  brand_id: BrandId; metric: Metric; diff: number; fromWave: number; endWave: number; smoothing: number; filters: string[];
+  brand_id: BrandId; metric: Metric; diff: number; fromWave: number; endWave: number; smoothing: number; filters: string[]; ranges?: boolean;
 }): { question: string; call: AskCall } {
   const ours = brandName(ACCOUNT_BRAND);
   const group = o.filters.length ? ` among ${plainGroup(o.filters)}` : "";
   const window = o.smoothing === 3 ? "" : o.smoothing === 1 ? " (single months)" : ` (${o.smoothing}-month averages)`;
-  const move =
-    `${brandName(o.brand_id)}'s ${METRIC_LABEL[o.metric].toLowerCase()} ${o.diff < 0 ? "fall" : "rise"} ` +
-    `${Math.round(Math.abs(o.diff) * 100)} points between ${monthSpan(o.fromWave, o.endWave)}${window}${group}`;
+  const prev = Math.max(0, o.fromWave - o.smoothing + 1);
+  const cur = Math.max(0, o.endWave - o.smoothing + 1);
+  const when = o.ranges
+    ? `from ${spanText(prev, o.fromWave, yearOf(o.fromWave) !== yearOf(o.endWave))} to ${spanText(cur, o.endWave, true)}`
+    : `between ${monthSpan(o.fromWave, o.endWave)}${window}`;
+  const move = `${brandName(o.brand_id)}'s ${METRIC_LABEL[o.metric].toLowerCase()} ${o.diff < 0 ? "fall" : "rise"} ${Math.round(Math.abs(o.diff) * 100)} points ${when}${group}`;
   return {
     question: o.brand_id === ACCOUNT_BRAND
       ? `Why did ${move}? What are the likely causes, and what should we do?`

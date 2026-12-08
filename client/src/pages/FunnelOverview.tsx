@@ -3,11 +3,11 @@
 // right (penetration ring, what it means, the screener question, a link to the profile).
 import { ChevronRight, Info } from "lucide-react";
 import { useState } from "react";
-import { BRANDS, CATEGORY_QUESTION, CATEGORY_VIEW, METRICS, METRIC_ABOUT, METRIC_LABEL, brandName, type BrandId, type Metric } from "../../../lib/domain.ts";
+import { BRANDS, CATEGORY_QUESTION, CATEGORY_VIEW, METRICS, METRIC_ABOUT, METRIC_LABEL, WAVES, brandName, monthLabel, rangeLabel, type BrandId, type Metric } from "../../../lib/domain.ts";
 import { api, pct, type FunnelItem } from "../api.ts";
 import { IndicatorBadge } from "../components/IndicatorBadge.tsx";
 import { HoverCard, LikelyCard, RangeEnd, barPos, isWeak } from "../components/Likely.tsx";
-import { periodOf, toFilterStrings, useView, whyAsk } from "../state.ts";
+import { rangeMonths, toFilterStrings, useView, whyAsk } from "../state.ts";
 import { askAi, useAsync } from "../useAsync.ts";
 
 const BAR_ORIGIN = "3rem"; // room for the % label inside the bar; 0% starts here (see barPos)
@@ -86,10 +86,10 @@ function Stage({ metric, rows, accountId, hidden, onToggle, months }: {
           <button
             type="button"
             onClick={() => {
-              // The change shown is against the period just before (same length), so compare the month before it.
+              // The change shown is against the same number of months just before the date range.
               const { question, call } = whyAsk({
-                brand_id: accountId as BrandId, metric, diff: ch.diff, fromWave: state.endWave - months, endWave: state.endWave,
-                smoothing: months, filters: toFilterStrings(state.filters),
+                brand_id: accountId as BrandId, metric, diff: ch.diff, fromWave: state.range.from - 1, endWave: state.range.to,
+                smoothing: months, filters: toFilterStrings(state.filters), ranges: true,
               });
               askAi(question, call);
             }}
@@ -157,15 +157,21 @@ export function FunnelOverview() {
   const { state } = useView();
   const accountId = CATEGORY_VIEW.account_brand_id;
   const [hidden, setHidden] = useState<string[]>([]);
+  // One figure per brand and stage over the date range: the API's single point at its last month,
+  // averaging as many months as the range has (with its change against the same months just before).
+  const { from, to } = state.range;
+  const months = rangeMonths(state.range);
   const funnel = useAsync(
     () =>
       api.funnel(state.viewId, {
-        ...periodOf(state), smoothing: `${state.smoothing}mo`, filters: toFilterStrings(state.filters),
+        start_period: WAVES[to], end_period: WAVES[to], smoothing: `${months}mo`, filters: toFilterStrings(state.filters),
         brand_ids: BRANDS.map((b) => b.id), minimum_indicator: "INSUFFICIENT",
       }),
-    [state.viewId, state.endWave, state.smoothing, JSON.stringify(state.filters)],
+    [state.viewId, from, to, JSON.stringify(state.filters)],
   );
-  const latest = funnel.data?.filter((i) => i.period === periodOf(state).end_period) ?? [];
+  const latest = funnel.data?.filter((i) => i.period === WAVES[to]) ?? [];
+  const before = from - months >= 0 ? rangeLabel(from - months, from - 1) : null;
+  const span = months === 1 ? "month" : `${months} months`;
   const toggle = (id: string) => setHidden((h) => (h.includes(id) ? h.filter((x) => x !== id) : [...h, id]));
   const inCategory = CATEGORY_VIEW.adults * CATEGORY_VIEW.penetration;
 
@@ -175,10 +181,14 @@ export function FunnelOverview() {
         <h2 className="mb-5 text-lg">{brandName(accountId)}'s funnel</h2>
         <div className="space-y-5">
           {METRICS.map((m) => (
-            <Stage key={m} metric={m} rows={latest.filter((i) => i.metric === m)} accountId={accountId} hidden={hidden} onToggle={toggle} months={state.smoothing} />
+            <Stage key={m} metric={m} rows={latest.filter((i) => i.metric === m)} accountId={accountId} hidden={hidden} onToggle={toggle} months={months} />
           ))}
         </div>
-        <p className="mt-5 text-[11px] text-ink-soft">▲▼ only appear when the change against the previous period is statistically significant. Click a stage to compare brands, or "Why?" to ask what drove a change.</p>
+        <p className="mt-5 text-[11px] text-ink-soft">
+          {before
+            ? `▲▼ compare with the ${span} before (${before}) and only appear when the change is statistically significant. Click a stage to compare brands, or "Why?" to ask what drove a change.`
+            : `No ▲▼ here: there's no earlier ${span} to compare with, as the survey starts in ${monthLabel(0)}. Click a stage to compare brands.`}
+        </p>
       </section>
 
       <section className="flex flex-col rounded-3xl bg-mint-100 p-6 text-center">
