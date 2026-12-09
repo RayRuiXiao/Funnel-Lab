@@ -260,14 +260,23 @@ export const TOOLS: ToolDef[] = [
   tool({
     name: "get_ai_perception",
     title: "What AI assistants say",
-    description: "Alternative data: monthly mention rate, sentiment (−1 to 1) and top associations when AI assistants answer questions about the category, per brand. Synthetic in this demo.",
-    input: { brand_ids: z.array(brandId()).default([ACCOUNT_BRAND]) },
+    description:
+      "Alternative data: monthly mention rate, sentiment (−1 to 1) and top associations when AI assistants answer questions about the category, per brand. Synthetic in this demo. " +
+      `By default the latest 12 months (${WAVES[LATEST_YEAR_START]} … ${WAVES[LATEST_WAVE]}); start_period reaches back to ${WAVES[0]}.`,
+    input: {
+      brand_ids: z.array(brandId()).default([ACCOUNT_BRAND]),
+      start_period: z.string().optional().describe(`First month, first day of month (${WAVES[0]} … ${WAVES[LATEST_WAVE]}). Defaults to ${WAVES[LATEST_YEAR_START]}.`),
+    },
     readOnly: true,
-    run: ({ brand_ids }) =>
-      (brand_ids as BrandId[]).map((b) => ({
+    run: ({ brand_ids, start_period }) => {
+      const from = waveIndex(start_period, LATEST_YEAR_START, "start_period");
+      return (brand_ids as BrandId[]).map((b) => ({
         brand: BRANDS.find((x) => x.id === b)!.name,
-        months: aiPerception(b).map((r) => ({ month: waveLabel(r.wave), mention_rate: r1(r.mention_rate), sentiment: Math.round(r.sentiment * 100) / 100, associations: r.associations })),
-      })),
+        months: aiPerception(b)
+          .filter((r) => r.wave >= from)
+          .map((r) => ({ month: waveLabel(r.wave), mention_rate: r1(r.mention_rate), sentiment: Math.round(r.sentiment * 100) / 100, associations: r.associations })),
+      }));
+    },
   }),
 
   tool({
@@ -363,7 +372,7 @@ Plain language:
 - Never show p-values, sample sizes, bases, ranges, confidence intervals, z-scores, tool or field names, or codes like RELIABLE / DIRECTIONAL.
 - Reliability in words: a reliable number needs no label. Directional → "an early signal". Insufficient → "too few people to tell".
 - Funnel in words: never say "conversion" or "reach". Say "fewer people who know you are considering you" or "fewer people have heard of you" (for a competitor: "fewer people who know BYD are considering it").
-- Months by name ("since August"), not "Aug 26".
+- Months by name ("since August"), not "Aug 26". The survey has two of every month, so add the year to any month outside the latest 12 ("December 2024"), and to both ends of a comparison a year apart.
 - "You", "we" and "us" always mean ${OURS}, never a competitor. Name competitors plainly, in the third person.
 - When asked about a competitor's move, explain it as a competitor's move, say what it means for ${OURS} (for example, whether it's winning people ${OURS} is losing), and make the next step something ${OURS} should do.`;
 
