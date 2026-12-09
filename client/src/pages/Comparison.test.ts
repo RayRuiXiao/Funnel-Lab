@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BRANDS } from "../../../lib/domain.ts";
+import { BRANDS, LATEST_WAVE, LATEST_YEAR_START as Y } from "../../../lib/domain.ts";
 import { twoProportionTest } from "../../../lib/stats.ts";
 import type { AverageItem, FunnelItem } from "../api.ts";
 import { usableFix } from "../components/ReliabilityMeter.tsx";
@@ -26,59 +26,59 @@ const average = (percent: number, o: { period?: string; change?: FunnelItem["cha
 const ALL = BRANDS.map((b) => b.id);
 const choice = (o: Partial<Choice> = {}): Choice => ({ months: 6, vs: "preceding", metric: "CONSIDERATION", filters: [], brands: ALL, ...o });
 
-describe("comparison periods (survey: Dec 2025 to Nov 2026)", () => {
+// Wave 0 is Dec 2024, the survey's first month; Y is Dec 2025, the first of the dashboard's 12 months.
+describe("comparison periods (survey: Dec 2024 to Nov 2026)", () => {
   it("names months in the dashboard's style, including ones before the survey started", () => {
-    expect(monthAt(0)).toBe("Dec 2025");
-    expect(monthAt(11)).toBe("Nov 2026");
-    expect(monthAt(-1)).toBe("Nov 2025");
-    expect(monthAt(-3)).toBe("Sep 2025");
-    expect(monthAt(-12)).toBe("Dec 2024");
-    expect(monthAt(-13)).toBe("Nov 2024");
-    expect(monthAt(12)).toBe("Dec 2026");
+    expect(monthAt(0)).toBe("Dec 2024");
+    expect(monthAt(Y)).toBe("Dec 2025");
+    expect(monthAt(LATEST_WAVE)).toBe("Nov 2026");
+    expect(monthAt(-1)).toBe("Nov 2024");
+    expect(monthAt(-3)).toBe("Sep 2024");
+    expect(monthAt(-12)).toBe("Dec 2023");
+    expect(monthAt(-13)).toBe("Nov 2023");
+    expect(monthAt(LATEST_WAVE + 1)).toBe("Dec 2026");
   });
 
   it("compares the latest months with the same number of months just before them", () => {
-    expect(laterSpan(6)).toEqual({ start: 6, end: 11 });
-    expect(earlierSpan(6, "preceding")).toEqual({ start: 0, end: 5 });
+    expect(laterSpan(6)).toEqual({ start: Y + 6, end: Y + 11 });
+    expect(earlierSpan(6, "preceding")).toEqual({ start: Y, end: Y + 5 });
     expect(spanLabel(earlierSpan(6, "preceding"))).toBe("Dec 2025 — May 2026");
     expect(spanLabel(laterSpan(6))).toBe("Jun 2026 — Nov 2026");
-    expect(earlierSpan(3, "preceding")).toEqual({ start: 6, end: 8 });
+    expect(earlierSpan(3, "preceding")).toEqual({ start: Y + 6, end: Y + 8 });
   });
 
   it("or with the same months a year earlier", () => {
-    expect(earlierSpan(3, "last_year")).toEqual({ start: -3, end: -1 });
+    expect(earlierSpan(3, "last_year")).toEqual({ start: Y - 3, end: Y - 1 });
+    expect(spanLabel(earlierSpan(3, "last_year"))).toBe("Sep 2025 — Nov 2025");
     expect(earlierSpan(12, "last_year")).toEqual(earlierSpan(12, "preceding"));
   });
 
+  it("offers every comparison, as the survey has the year before the dashboard's", () => {
+    for (const months of [3, 6, 12]) for (const vs of ["preceding", "last_year"] as const) expect(unavailable(months, vs)).toBeNull();
+    expect([3, 6, 12].map((m) => canPick(m))).toEqual([true, true, true]);
+    expect(comparisonFor(6, "last_year")).toBe("last_year");
+    expect(comparisonFor(12, "preceding")).toBe("preceding");
+  });
+
   it("offers only comparisons the survey has every month for, naming the months it would need", () => {
-    expect(unavailable(3, "preceding")).toBeNull();
-    expect(unavailable(6, "preceding")).toBeNull();
-    expect(unavailable(12, "preceding")).toBe("Needs Dec 2024 — Nov 2025; the survey started Dec 2025");
-    expect(unavailable(3, "last_year")).toBe("Needs Sep 2025 — Nov 2025; the survey started Dec 2025");
-    expect(unavailable(6, "last_year")).toBe("Needs Jun 2025 — Nov 2025; the survey started Dec 2025");
-    expect(unavailable(12, "last_year")).toBe("Needs Dec 2024 — Nov 2025; the survey started Dec 2025");
+    const end = Y - 1; // Nov 2025: the survey's first year alone
+    expect(unavailable(3, "preceding", end)).toBeNull();
+    expect(unavailable(6, "preceding", end)).toBeNull();
+    expect(unavailable(12, "preceding", end)).toBe("Needs Dec 2023 — Nov 2024; the survey started Dec 2024");
+    expect(unavailable(3, "last_year", end)).toBe("Needs Sep 2024 — Nov 2024; the survey started Dec 2024");
+    expect(unavailable(6, "last_year", end)).toBe("Needs Jun 2024 — Nov 2024; the survey started Dec 2024");
+    expect(unavailable(12, "last_year", end)).toBe("Needs Dec 2023 — Nov 2024; the survey started Dec 2024");
+    expect(canPick(12, end)).toBe(false);
+    expect(comparisonFor(12, "preceding", end)).toBeNull();
+    expect(comparisonFor(6, "preceding", end)).toBe("preceding");
+    expect(comparisonFor(6, "last_year", end)).toBe("preceding");
   });
 
-  it("can't pick Last 12 months; picking a period keeps the comparison when it can, else switches to one that works", () => {
-    expect(canPick(3)).toBe(true);
-    expect(canPick(6)).toBe(true);
-    expect(canPick(12)).toBe(false);
-    expect(comparisonFor(12, "preceding")).toBeNull();
-    expect(comparisonFor(6, "preceding")).toBe("preceding");
-    expect(comparisonFor(6, "last_year")).toBe("preceding");
-  });
-
-  it("opens up once there's more data (two years of waves)", () => {
-    expect(unavailable(12, "preceding", 23)).toBeNull();
-    expect(unavailable(6, "last_year", 23)).toBeNull();
-    expect(comparisonFor(6, "last_year", 23)).toBe("last_year");
-    expect(canPick(12, 23)).toBe(true);
-  });
-
-  it("opens an Ask AI link's period (?months=6) only when the page can compare it", () => {
+  it("opens an Ask AI link's period (?months=6) when the page can compare it", () => {
     expect(monthsFromLink("6")).toBe(6);
     expect(monthsFromLink("3")).toBe(3);
-    expect([monthsFromLink("12"), monthsFromLink("5"), monthsFromLink("6mo"), monthsFromLink(null)]).toEqual([null, null, null, null]);
+    expect(monthsFromLink("12")).toBe(12);
+    expect([monthsFromLink("5"), monthsFromLink("6mo"), monthsFromLink(null)]).toEqual([null, null, null]);
   });
 
   it("opens a share link's comparison (?vs=last_year) only when it works for those months", () => {
@@ -113,9 +113,11 @@ describe("what a choice asks the API", () => {
       { start_period: "2026-05-01", end_period: "2026-05-01", ...base },
       { start_period: "2026-11-01", end_period: "2026-11-01", ...base },
     ]);
-    expect([req.earlier, req.later]).toEqual([{ start: 0, end: 5 }, { start: 6, end: 11 }]);
+    expect([req.earlier, req.later]).toEqual([{ start: Y, end: Y + 5 }, { start: Y + 6, end: Y + 11 }]);
     const three = comparisonRequest(choice({ months: 3 }))!;
     expect(three.funnel.map((p) => [p.end_period, p.smoothing])).toEqual([["2026-08-01", "3mo"], ["2026-11-01", "3mo"]]);
+    expect(comparisonRequest(choice({ vs: "last_year" }))!.funnel.map((p) => p.end_period)).toEqual(["2025-11-01", "2026-11-01"]);
+    expect(comparisonRequest(choice({ months: 12 }))!.funnel.map((p) => [p.end_period, p.smoothing])).toEqual([["2025-11-01", "12mo"], ["2026-11-01", "12mo"]]);
   });
 
   it("asks for the average of the competitors shown (never your brand), when there are two or more", () => {
@@ -125,19 +127,20 @@ describe("what a choice asks the API", () => {
   });
 
   it("asks nothing for a comparison the survey can't make", () => {
-    expect(comparisonRequest(choice({ months: 12 }))).toBeNull();
-    expect(comparisonRequest(choice({ vs: "last_year" }))).toBeNull();
+    expect(comparisonRequest(choice({ months: 12 }), Y - 1)).toBeNull();
+    expect(comparisonRequest(choice({ vs: "last_year" }), Y - 1)).toBeNull();
   });
 });
 
 describe("what the page tells Ask AI", () => {
   it("describes its two periods, not the dashboard's Date range, for typed questions", () => {
     const ctx = comparisonContext(choice({ filters: ["Region:Otago"] }))!;
-    expect(ctx).toMatchObject({ from: 5, end: 11, months: 6 });
+    expect(ctx).toMatchObject({ from: Y + 5, end: Y + 11, months: 6 });
     expect(ctx.note).toContain("Comparison page, CONSIDERATION");
     expect(ctx.note).toContain("2026-06-01 to 2026-11-01 (end_period 2026-11-01, smoothing 6mo) against the preceding 6 months, 2025-12-01 to 2026-05-01 (from_period 2026-05-01)");
     expect(ctx.note).toContain('filters ["Region:Otago"]');
-    expect(comparisonContext(choice({ months: 12 }))).toBeNull();
+    expect(comparisonContext(choice({ months: 12 }))).toMatchObject({ from: Y - 1, end: LATEST_WAVE, months: 12 });
+    expect(comparisonContext(choice({ months: 12 }), Y - 1)).toBeNull();
   });
 });
 
@@ -171,12 +174,12 @@ describe("Why? on a card", () => {
   it("asks about exactly the comparison the data was loaded for, with the exact change", () => {
     const args = whyArgs(pair(), choice({ months: 3, filters: ["Region:Otago"] }))!;
     expect(args).toEqual({
-      brand_id: "jaecoo", metric: "CONSIDERATION", diff: -0.028, fromWave: 8, endWave: 11, smoothing: 3, filters: ["Region:Otago"], ranges: true,
+      brand_id: "jaecoo", metric: "CONSIDERATION", diff: -0.028, fromWave: Y + 8, endWave: Y + 11, smoothing: 3, filters: ["Region:Otago"], ranges: true,
     });
     const { question, call } = whyAsk(args);
     expect(question).toMatch(/^Why did Jaecoo's consideration fall 3 points from June–August to September–November 2026 among people in Otago\?/);
     expect(call.input).toMatchObject({ from_period: "2026-08-01", end_period: "2026-11-01", smoothing: "3mo", filters: ["Region:Otago"] });
-    expect(whyArgs(pair(), choice())).toMatchObject({ fromWave: 5, endWave: 11, smoothing: 6 });
+    expect(whyArgs(pair(), choice())).toMatchObject({ fromWave: Y + 5, endWave: Y + 11, smoothing: 6 });
   });
 
   it("has nothing to ask for a change that could be noise, or for the competitor average", () => {
@@ -250,9 +253,9 @@ describe("the reliability meter on this page", () => {
     const patches: object[] = [];
     const ctx = pageMeterContext({ state: initialState("cv"), set: (p) => patches.push(p) }, 3, (m) => picked.push(m));
     ctx.set({ range: lastMonths(6) });
-    ctx.set({ range: lastMonths(12) }); // can't be compared yet: ignored
+    ctx.set({ range: lastMonths(12) }); // a full year, against the year before
     ctx.set({ filters: { Region: ["Otago"] } });
-    expect(picked).toEqual([6]);
+    expect(picked).toEqual([6, 12]);
     expect(patches).toEqual([{ filters: { Region: ["Otago"] } }]);
   });
 });

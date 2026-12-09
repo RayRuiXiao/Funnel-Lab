@@ -140,8 +140,8 @@ describe("diagnosis behind every Why? button", () => {
   });
 
   it("names a one-month period as one month (the Timeline's first point, or a 1-month date range)", async () => {
-    const { body } = await diagnosis({ brand_id: "byd", from_period: "2025-12-01", end_period: "2026-11-01" });
-    expect(body.plain.period).toBe("Sep–Nov 2026 vs Dec 2025");
+    const { body } = await diagnosis({ brand_id: "byd", from_period: "2024-12-01", end_period: "2026-11-01" }); // the survey's first month
+    expect(body.plain.period).toBe("Sep–Nov 2026 vs Dec 2024");
     const { body: single } = await diagnosis({ end_period: "2026-11-01", smoothing: "1mo" });
     expect(single.plain.period).toBe("Nov 2026 vs Oct 2026");
   });

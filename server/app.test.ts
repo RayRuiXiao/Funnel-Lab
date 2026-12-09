@@ -53,7 +53,9 @@ describe("funnel", () => {
     expect(six.body.items).toHaveLength(11);
     expect(six.body.items[0].change.vs_period).toBe("2026-05-01");
     const twelve = await get(`${VIEW}/funnel${q({ ...base, smoothing: "12mo", metrics: '["PROMPTED_AWARENESS"]' })}`);
-    expect(twelve.body.items[0].change).toBeNull();
+    expect(twelve.body.items[0].change.vs_period).toBe("2025-11-01"); // the survey's earlier year
+    const first = { start_period: "2025-11-01", end_period: "2025-11-01", smoothing: "12mo", metrics: '["PROMPTED_AWARENESS"]' };
+    expect((await get(`${VIEW}/funnel${q(first)}`)).body.items[0].change).toBeNull(); // Dec 2024 – Nov 2025: nothing before it
   });
 
   it("intersects across dimension types and drops thin points by default (minimum_indicator=DIRECTIONAL)", async () => {
@@ -143,8 +145,10 @@ describe("competitor average (labs)", () => {
   });
 
   it("has no change when the window before would start before the first wave", async () => {
-    const { body } = await get(`${AVG}${q({ ...six, smoothing: "12mo", metrics: '["CONSIDERATION"]' })}`);
+    const { body } = await get(`${AVG}${q({ start_period: "2025-11-01", end_period: "2025-11-01", smoothing: "12mo", metrics: '["CONSIDERATION"]' })}`);
     expect(body.items[0].change).toBeNull();
+    const latest = await get(`${AVG}${q({ ...six, smoothing: "12mo", metrics: '["CONSIDERATION"]' })}`);
+    expect(latest.body.items[0].change.vs_period).toBe("2025-11-01");
   });
 });
 

@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { Fix } from "../api.ts";
+import { LATEST_YEAR_START as Y } from "../../../lib/domain.ts";
 import { initialState } from "../state.ts";
 import { suggestions } from "./AskPanel.tsx";
 import { fixTitle } from "./ReliabilityMeter.tsx";
 
 describe("the page's period in Ask AI's suggested questions", () => {
-  const s = { ...initialState("cv"), range: { from: 6, to: 11 }, trend: { months: 12, to: 10, rolling: 1 } };
+  const s = { ...initialState("cv"), range: { from: Y + 6, to: Y + 11 }, trend: { months: 12, to: Y + 10, rolling: 1 } };
   it("sends a snapshot page's date range as end_period + smoothing", () => {
     for (const q of suggestions(s, "range").slice(0, 3)) expect(q.call.input).toMatchObject({ end_period: "2026-11-01", smoothing: "6mo" });
   });
@@ -18,7 +19,7 @@ describe("the page's period in Ask AI's suggested questions", () => {
     expect(why(initialState("cv"), "trend")?.call.input).toMatchObject({ from_period: "2025-12-01", end_period: "2026-11-01", smoothing: "3mo" });
   });
   it("on a page with its own period (Comparison), asks about what that page compares, not the Date range", () => {
-    const page = { from: 5, end: 11, months: 6, note: "(Dashboard context: …)" };
+    const page = { from: Y + 5, end: Y + 11, months: 6, note: "(Dashboard context: …)" };
     const qs = suggestions(initialState("cv"), "range", page);
     expect(qs.find((q) => q.call.name === "diagnose_change")?.call.input).toMatchObject({ from_period: "2026-05-01", end_period: "2026-11-01", smoothing: "6mo" });
     expect(qs.find((q) => q.call.name === "check_reliability")?.call.input).toMatchObject({ end_period: "2026-11-01", smoothing: "6mo" });
