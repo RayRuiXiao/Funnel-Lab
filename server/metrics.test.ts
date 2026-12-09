@@ -48,7 +48,8 @@ describe("profile performance", () => {
     const n = countQueries(() => {
       profile(brands, "PROMPTED_AWARENESS", latest);
       conversion(latest, {});
-      funnelSeries({ start: LATEST_YEAR_START, end: LATEST_WAVE, smoothing: 3, filters: {}, minimum_indicator: "INSUFFICIENT" }); // the Timeline's year
+      // The Timeline's year, at each rolling average it offers beyond a month.
+      for (const smoothing of [3, 6, 12]) funnelSeries({ start: LATEST_YEAR_START, end: LATEST_WAVE, smoothing, filters: {}, minimum_indicator: "INSUFFICIENT" });
     });
     expect(n).toBe(0);
   });

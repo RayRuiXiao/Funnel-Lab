@@ -156,6 +156,21 @@ export function warmupSteps(size = 3): (() => void)[] {
   return steps;
 }
 
+/**
+ * The Timeline's 6- and 12-month averages over the latest 12 months, with the windows their changes compare
+ * with: all-respondents totals only. Each reads up to a year of rows, so warm-up runs them one at a time.
+ */
+export function longWindowSteps(): (() => void)[] {
+  const steps: (() => void)[] = [];
+  for (const size of [6, 12]) {
+    for (let end = Math.max(size - 1, LATEST_YEAR_START - size); end <= LATEST_WAVE; end++) {
+      const w = windowEnding(end, size);
+      steps.push(() => void brandAggs(w, {}));
+    }
+  }
+  return steps;
+}
+
 function brandAggs(w: Window, filters: Filters, groupBy?: Dimension): BrandAgg[] {
   const { sql, params } = whereFor(w, filters);
   const key = JSON.stringify([sql, params, groupBy ?? null]);
