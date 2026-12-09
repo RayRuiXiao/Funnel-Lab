@@ -19,12 +19,14 @@ const req = async (path: string, init?: { method: string; body?: object; visitor
 const add = (body: object) => req("/events", { method: "POST", body });
 const remove = (id: number | string, visitor?: string) => req(`/events/${id}`, { method: "DELETE", visitor });
 const list = async () => (await req("/events")).body.items as any[];
-const valid = { brand_id: BRAND, period: "2026-01", kind: "campaign", label: "Audi Q6 e-tron test-drive weekend" };
+// Every milestone this file adds carries TAG, so it deletes only its own (other test files add Audi milestones too).
+const TAG = "(milestones test)";
+const valid = { brand_id: BRAND, period: "2026-01", kind: "campaign", label: `Audi Q6 e-tron test-drive weekend ${TAG}` };
 const CALENDAR = "Audi calendar event (test)"; // a market calendar event of our own, so other test files' events are untouched
 
 beforeEach(() => resetLimits());
 afterAll(() => {
-  getDb().prepare("DELETE FROM events WHERE source = 'manual' AND brand_id = ?").run(BRAND);
+  getDb().prepare("DELETE FROM events WHERE source = 'manual' AND label LIKE ?").run(`%${TAG}`);
   getDb().prepare("DELETE FROM events WHERE source = 'logged' AND label LIKE ?").run(`${CALENDAR}%`);
 });
 
@@ -45,11 +47,13 @@ describe("manual milestones", () => {
     expect(deleted.status).toBe(200);
     expect(deleted.body).toMatchObject({ id: created.body.id, source: "manual" });
     expect((await list()).some((e) => e.id === created.body.id)).toBe(false);
-    expect((await remove(created.body.id)).status).toBe(404);
+    // Not deleted again by its id: the test files share one database, and SQLite gives the next event the
+    // highest free id, so another file's new event (a kept web find, say) may already have it.
+    expect((await remove(999999)).status).toBe(404);
   });
 
   it("takes YYYY-MM-01 as well as YYYY-MM", async () => {
-    const r = await add({ ...valid, period: "2026-01-01", kind: "seasonality", label: "Back to school" });
+    const r = await add({ ...valid, period: "2026-01-01", kind: "seasonality", label: `Back to school ${TAG}` });
     expect(r.status).toBe(201);
     expect(r.body.period).toBe("2026-01-01");
   });
@@ -82,7 +86,7 @@ describe("manual milestones", () => {
 
   it("takes calendar events and milestones off the timeline and puts them back; they stay listed", async () => {
     const cal = getDb().prepare("INSERT INTO events (wave, brand_id, kind, label, source) VALUES (1, ?, 'campaign', ?, 'logged') RETURNING id").get(BRAND, CALENDAR) as { id: number };
-    const manual = (await add({ ...valid, label: "Audi hidden-then-shown milestone" })).body;
+    const manual = (await add({ ...valid, label: `Audi hidden-then-shown milestone ${TAG}` })).body;
     const patch = (id: number, body: object) => req(`/events/${id}`, { method: "PATCH", body });
     const listAll = async () => (await req("/events?include_hidden=true")).body.items as any[];
     for (const id of [cal.id, manual.id]) {
@@ -102,7 +106,7 @@ describe("manual milestones", () => {
   it("corrects any event's name, details and links: the market calendar's and a milestone's", async () => {
     const SITE = "https://www.audi.co.nz/q6/";
     const cal = getDb().prepare("INSERT INTO events (wave, brand_id, kind, label, source, url) VALUES (1, ?, 'campaign', ?, 'logged', ?) RETURNING id").get(BRAND, CALENDAR, SITE) as { id: number };
-    const manual = (await add({ ...valid, label: "Audi milestone to correct" })).body;
+    const manual = (await add({ ...valid, label: `Audi milestone to correct ${TAG}` })).body;
     const patch = (id: number, body: object) => req(`/events/${id}`, { method: "PATCH", body });
     const IG = "https://www.instagram.com/p/audi_nz_q6/";
     const fixed = await patch(cal.id, { label: `${CALENDAR}, corrected`, detail: " Launch event in Auckland. ", sources: [SITE, IG, IG.slice(0, -1)] });
@@ -110,8 +114,8 @@ describe("manual milestones", () => {
     expect(fixed.body).toMatchObject({ label: `${CALENDAR}, corrected`, detail: "Launch event in Auckland.", url: SITE, sources: [SITE, IG], source: "logged", hidden: false });
     expect((await list()).find((e) => e.id === cal.id)).toMatchObject({ label: `${CALENDAR}, corrected`, sources: [SITE, IG] });
     // Only what's sent changes, hiding can go with it, and a milestone can lose its links and details.
-    expect((await patch(manual.id, { sources: [IG], hidden: true })).body).toMatchObject({ label: "Audi milestone to correct", sources: [IG], url: IG, hidden: true });
-    expect((await patch(manual.id, { sources: [], detail: null })).body).toMatchObject({ label: "Audi milestone to correct", sources: [], url: null, detail: null, hidden: true });
+    expect((await patch(manual.id, { sources: [IG], hidden: true })).body).toMatchObject({ label: `Audi milestone to correct ${TAG}`, sources: [IG], url: IG, hidden: true });
+    expect((await patch(manual.id, { sources: [], detail: null })).body).toMatchObject({ label: `Audi milestone to correct ${TAG}`, sources: [], url: null, detail: null, hidden: true });
     for (const bad of [{}, { label: " " }, { label: "x".repeat(121) }, { detail: "x".repeat(501) }, { sources: ["ftp://audi.co.nz/q6"] }, { sources: Array(9).fill(IG) }]) {
       expect((await patch(cal.id, bad)).status, JSON.stringify(bad)).toBe(422);
     }

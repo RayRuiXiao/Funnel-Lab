@@ -70,7 +70,7 @@ describe("diagnosis cache", () => {
     const q = { brand_id: "tesla" as BrandId, metric: "CONSIDERATION" as const };
     await diagnose(q, { narrate: false });
     expect(await countQueriesAsync(() => diagnose(q, { narrate: false }), /FROM events/)).toBe(0);
-    const m = addMilestone({ brand_id: "audi", period: "2026-01", kind: "campaign", label: "Cache test milestone" } as any);
+    const m = addMilestone({ brand_id: "audi", period: "2026-01", kind: "campaign", label: "Diagnosis cache test milestone (metrics test)" } as any);
     try {
       expect(await countQueriesAsync(() => diagnose(q, { narrate: false }), /FROM events/)).toBeGreaterThan(0);
     } finally {
