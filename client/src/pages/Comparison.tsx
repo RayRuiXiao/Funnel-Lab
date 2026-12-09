@@ -55,8 +55,8 @@ export function earlierSpan(months: number, vs: Vs, end = LATEST_WAVE): Span {
 
 /**
  * "Jun 2026", in the dashboard's month style (lib/domain's monthLabel), for any month index: also before
- * the survey started (-1 is Nov 2025). The survey runs twelve consecutive months, so index i is the same
- * calendar month as index i mod 12.
+ * the survey started (-1 is Nov 2024). Waves are consecutive months (at least twelve of them), so index i
+ * falls in the same calendar month as wave i mod 12.
  */
 export function monthAt(i: number): string {
   if (i >= 0 && i < WAVES.length) return monthLabel(i);
@@ -67,7 +67,8 @@ export const spanLabel = (s: Span) => (s.start === s.end ? monthAt(s.end) : `${m
 
 /**
  * Why a comparison can't be made yet, naming the months it would need from before the survey started
- * ("Needs Dec 2024 — Nov 2025; the survey started Dec 2025"), or null when it can.
+ * ("Needs Dec 2023 — Nov 2024; the survey started Dec 2024"), or null when it can. With two years of
+ * waves every option the page offers can be made; this guards an end month early in the survey.
  */
 export function unavailable(months: number, vs: Vs, end = LATEST_WAVE): string | null {
   const later = laterSpan(months, end);
@@ -142,7 +143,7 @@ export function comparisonContext(c: Choice, end = LATEST_WAVE): PagePeriod | nu
       `(Dashboard context: Comparison page, ${c.metric} for each brand shown and the competitor average: ` +
       `${WAVES[later.start]} to ${WAVES[later.end]} (end_period ${WAVES[later.end]}, smoothing ${c.months}mo) against ${against}, ` +
       `${WAVES[earlier.start]} to ${WAVES[earlier.end]} (from_period ${WAVES[earlier.end]}); one figure per brand and period; ` +
-      `the survey starts ${WAVES[0]}, with no earlier data; brand_ids ${JSON.stringify(c.brands)}, ${filters}.)`,
+      `the survey runs ${WAVES[0]} to ${WAVES[LATEST_WAVE]}, with no earlier data; brand_ids ${JSON.stringify(c.brands)}, ${filters}.)`,
   };
 }
 
@@ -455,7 +456,9 @@ function Help() {
         >
           <p>Compare each brand's funnel metric over the last 3, 6 or 12 months with the period just before it, or with the same months a year earlier.</p>
           <p>A filled arrow is a real change, not survey noise: click it to ask AI why. Competitor Average is the average of the competitors shown.</p>
-          <p className="text-ink-soft">The survey started in {monthLabel(0)}, so comparisons that need earlier months aren't available yet.</p>
+          {PERIODS.some((m) => !canPick(m) || COMPARISONS.some((vs) => unavailable(m, vs))) && (
+            <p className="text-ink-soft">The survey started in {monthLabel(0)}, so comparisons that need earlier months aren't available yet.</p>
+          )}
         </div>
       )}
     </div>

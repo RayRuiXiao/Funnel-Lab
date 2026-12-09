@@ -109,7 +109,7 @@ curl -G "localhost:8787/v2/category-views/cv_new_cars_nz/funnel" \
   "change": { "vs_period": "2026-08-01", "diff": -0.065, "p_value": 0.0007, "is_significant": true } }
 ```
 
-`change` compares against the previous window that doesn't overlap this one (for `3mo`, three months earlier). Overlapping rolling windows share respondents, so testing one against the other would be invalid. With `6mo` ending November 2026 that's December 2025 – May 2026 (the dashboard's Comparison page reads it this way: the last 6 months against the preceding 6). `change` is `null` when that window would start before the first wave, as it does for `12mo`.
+`change` compares against the previous window that doesn't overlap this one (for `3mo`, three months earlier). Overlapping rolling windows share respondents, so testing one against the other would be invalid. With `6mo` ending November 2026 that's December 2025 – May 2026 (the dashboard's Comparison page reads it this way: the last 6 months against the preceding 6). `change` is `null` when that window would start before the first wave (December 2024): for `12mo`, any period ending before December 2025.
 
 ### `GET /v2/category-views/{id}/conversion`
 
@@ -345,7 +345,7 @@ The response is `{ reply, tool_calls, pending_boost, model }`:
 |---|---|
 | `tool_calls` | Each tool the model ran: `name`, `title`, `input` and `ok`. |
 | `pending_boost` | A boost the model proposed. It isn't sent until the user confirms (see `boost-leads`). |
-| `views` | Up to three dashboard views behind the answer, worked out from the tools it used: `{ page, label, metric?, filters, brand?, end_period?, smoothing?, months?, show? }` (the period only when it isn't the default; `1y` reads as `12mo`). A summary opens the Timeline it summarised: its metric, or with `show: "full-funnel"` and `brand`, that brand's Full funnel. A trend or a "why" opens the Timeline when its `smoothing` is one of the Timeline's rolling averages (`1mo`, `3mo`, `6mo`, `12mo`); any other length opens the Funnel overview with that date range. A "why" about the latest 3 or 6 months against the same number of months just before (a Why? from the Comparison page, or the default diagnosis) also gets a `funnel/comparison` view. Its period is `months`, which the dashboard opens as `?months=N`, leaving the Date range alone. The chat shows them as "Open …" buttons, which open exactly that view. |
+| `views` | Up to three dashboard views behind the answer, worked out from the tools it used: `{ page, label, metric?, filters, brand?, end_period?, smoothing?, months?, show? }` (the period only when it isn't the default; `1y` reads as `12mo`). A summary opens the Timeline it summarised: its metric, or with `show: "full-funnel"` and `brand`, that brand's Full funnel. A trend or a "why" opens the Timeline when its `smoothing` is one of the Timeline's rolling averages (`1mo`, `3mo`, `6mo`, `12mo`); any other length opens the Funnel overview with that date range. A "why" about the latest 3, 6 or 12 months against the same number of months just before (a Why? from the Comparison page, or the default diagnosis) also gets a `funnel/comparison` view. Its period is `months`, which the dashboard opens as `?months=N`, leaving the Date range alone. The chat shows them as "Open …" buttons, which open exactly that view. |
 
 The tools are the same ones the MCP server exposes ([`server/tools.ts`](../server/tools.ts)), plus one chat-only tool:
 

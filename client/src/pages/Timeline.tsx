@@ -7,8 +7,9 @@
 // month or a milestone makes that month the start, for every highlighted line.
 // The filter row's "Rolling period" is the span the chart shows (12 months by default); the rolling
 // average behind each point is chosen in the underlined note under the axis. The survey starts in
-// Dec 2025, so the first points of a span that starts there average only the months there are: they
-// are drawn dashed, with their (wider) likely ranges as usual, and the note says so.
+// Dec 2024, a year before the default span, so every default point is a full average; a span moved back
+// to the survey's first months averages only the months there are: those points are drawn dashed,
+// with their (wider) likely ranges as usual, and the note says so.
 // Campaigns show like Tracksuit's milestones: a dashed line through the chart with a marker on top,
 // solid for logged, kept or hand-added ones, hollow for web finds waiting for review.
 import { Rows2, Sparkles } from "lucide-react";

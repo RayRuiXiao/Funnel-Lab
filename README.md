@@ -16,7 +16,7 @@
 
 <img src="docs/screenshots/funnel-timeline.jpg" alt="Timeline of awareness for all eleven brands with campaign milestones" width="100%" />
 
-**Comparison.** Each brand's last 3 or 6 months against the period just before, as a pair of bars, with the competitor average first. A filled arrow marks a real change, and clicking it asks the assistant why. Comparing a full year, or the same months a year earlier, needs data from before the survey started (December 2025), so those options are shown but can't be picked yet.
+**Comparison.** Each brand's last 3, 6 or 12 months against the period just before, or against the same months a year earlier, as a pair of bars, with the competitor average first. A filled arrow marks a real change, and clicking it asks the assistant why.
 
 **Ask AI.** A chat docked beside the dashboard. It answers from the same tools as the MCP server and keeps survey facts apart from outside web context. The button underneath opens the matching view.
 
