@@ -254,11 +254,17 @@ function metricSentences(f: MetricFacts, intro: string): Record<string, string> 
     s.suggestion = "To test these changes, show a longer period or pick a shorter rolling average.";
   } else if (y.real) {
     const up = y.change > 0;
-    const marketToo = ca && Math.sign(ca.change) === Math.sign(y.change) && Math.abs(ca.change) * 2 >= Math.abs(y.change);
+    const why = "Use Why? in the legend to look for the cause.";
+    // With a competitor average, compare with it. Without one (fewer than two competitors shown), only
+    // the competitors' own real moves count as evidence; with no competitor shown, claim nothing.
+    const marketToo = ca
+      ? Math.sign(ca.change) === Math.sign(y.change) && Math.abs(ca.change) * 2 >= Math.abs(y.change)
+      : moves.some((c) => Math.sign(c.change) === Math.sign(y.change));
     s.suggestion = marketToo
-      ? up ? "Competitors rose too, so part of your rise may be the whole market growing." : "Competitors fell too, so part of your fall may be the whole market cooling."
-      : up ? `This suggests your gain is your own${ca ? ": the competitor average didn't rise as much" : ""}.`
-      : `This suggests your fall is specific to you${ca ? ": the competitor average held up better" : ""}. Use Why? in the legend to look for the cause.`;
+      ? up ? "Competitors rose too, so part of your rise may be the whole market growing." : `Competitors fell too, so part of your fall may be the whole market cooling. ${why}`
+      : f.brands.count <= 1 ? why
+      : up ? `This suggests your gain is your own: ${ca ? "the competitor average didn't rise as much" : "the competitors shown didn't rise with you"}.`
+      : `This suggests your fall is specific to you: ${ca ? "the competitor average held up better" : "the competitors shown didn't fall with you"}. ${why}`;
   } else {
     const gainer = moves.find((c) => c.change > 0);
     s.suggestion = gainer ? `Your position is steady, but keep an eye on ${b(gainer.brand)}, which is gaining.` : "Your position is steady, and nothing here needs a reaction yet.";

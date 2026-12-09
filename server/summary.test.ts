@@ -182,6 +182,18 @@ describe("summary template", () => {
 describe("summarize_trend (the Summarize button's tool, for Ask AI and MCP)", () => {
   const def = TOOLS.find((t) => t.name === "summarize_trend")!;
   const run = (input: object) => runTool(def, input, { surface: "chat", pending: [] }) as Promise<any>;
+
+  it("only says a change is yours alone when there's something to compare it with", async () => {
+    const period = { show: "CONSIDERATION", start_period: "2025-12-01", end_period: "2026-11-01", smoothing: "3mo" };
+    // One competitor that fell too: no competitor average, but its real fall counts as the market moving.
+    const pair = await run({ ...period, brand_ids: ["tesla", "toyota"] });
+    expect(pair.summary).toMatch(/Competitors fell too/);
+    expect(pair.summary).not.toMatch(/specific to you/);
+    // No competitor shown: no claim either way, just where to look.
+    const alone = await run({ ...period, brand_ids: ["tesla"] });
+    expect(alone.summary).not.toMatch(/specific to you|your own|Competitors (fell|rose) too/);
+    expect(alone.summary).toMatch(/Use Why\? in the legend/);
+  });
   const AUCKLAND_YEAR = { show: "CONSIDERATION", filters: ["Region:Auckland"], start_period: "2025-12-01", end_period: "2026-11-01", smoothing: "3mo" };
 
   it("is read-only and offered on both surfaces", () => {
