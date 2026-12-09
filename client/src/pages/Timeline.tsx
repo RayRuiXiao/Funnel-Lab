@@ -120,6 +120,8 @@ function LineChart({ lines, waves, selected, rolling, onExplain, marks = [], mar
   const ticks = Array.from({ length: 11 }, (_, i) => i / 10);
   const first = waves[0];
   const last = waves.at(-1)!;
+  /** Each month's hover area: as wide as the gap between months, at most 44 px. */
+  const hit = Math.min(44, (W - PAD.l - PAD.r) / Math.max(1, last - first));
   const sel = selected.filter((id) => byId.has(id));
   const pointAt = (id: string, w: number) => byId.get(id)?.points.find((p) => WAVES.indexOf(p.period) === w);
   // Pills stay wholly above the axis and its month labels, so several small values (a brand's usage and preference) stay readable.
@@ -167,9 +169,12 @@ function LineChart({ lines, waves, selected, rolling, onExplain, marks = [], mar
           // Click: keep comparing from this month; click it again to let go. The last month can't be a start.
           onClick={() => onPin(pinned === w || w === last ? null : w)}
         >
-          <rect x={x(w) - 22} y={PAD.t} width={44} height={H - PAD.t - PAD.b} fill="transparent" />
+          <rect x={x(w) - hit / 2} y={PAD.t} width={hit} height={H - PAD.t - PAD.b} fill="transparent" />
           <line x1={x(w)} x2={x(w)} y1={y(0)} y2={y(0) + 4} stroke="#3b2f5c" />
-          <text x={x(w)} y={y(0) + 16} textAnchor="middle" className={w === pinned ? "fill-lavender-700 text-[10px] font-semibold" : "fill-ink-soft text-[10px]"}>{axisLabel(w)}</text>
+          {/* Over a year, every other month is labelled (counting back from the last), so labels don't run together. */}
+          {(waves.length <= 13 || (last - w) % 2 === 0 || w === pinned) && (
+            <text x={x(w)} y={y(0) + 16} textAnchor="middle" className={w === pinned ? "fill-lavender-700 text-[10px] font-semibold" : "fill-ink-soft text-[10px]"}>{axisLabel(w)}</text>
+          )}
         </g>
       ))}
       {pinned !== null && waves.includes(pinned) && <line x1={x(pinned)} x2={x(pinned)} y1={PAD.t} y2={y(0)} stroke="#8f7fd0" strokeWidth={1.5} />}

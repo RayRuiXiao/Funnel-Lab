@@ -13,6 +13,7 @@ import { BRANDS, CATEGORY_VIEW, LATEST_YEAR_START, WAVES, isOfficialSource, mont
 import { labs, type CampaignEdit, type CampaignSearch, type CampaignSuggestion, type MarketEvent } from "../api.ts";
 import { KIND } from "./CampaignFinder.tsx";
 import { Dropdown, MenuItem, Panel } from "./Menu.tsx";
+import { MonthMenuList } from "./PeriodMenus.tsx";
 
 const LAST = WAVES.length - 1;
 const MONTHS = WAVES.map((_, i) => i);
@@ -105,13 +106,9 @@ function SearchTab({ viewId, follow, onBusy, onChanged }: { viewId: string; foll
     }
   };
 
-  // Month lists scroll rather than run on.
+  // Month lists scroll rather than run on: newest first, by year, opened on the chosen month.
   const months = (selected: number, pick: (i: number) => void) => (close: () => void) => (
-    <div className="max-h-56 overflow-y-auto">
-      {MONTHS.map((i) => (
-        <MenuItem key={i} selected={i === selected} onClick={() => { pick(i); close(); }}>{monthLabel(i)}</MenuItem>
-      ))}
-    </div>
+    <MonthMenuList months={MONTHS} selected={selected} onPick={(i) => { pick(i); close(); }} />
   );
   const left = result ? Object.entries(result.dropped).filter(([, n]) => n > 0) : [];
   const leftCount = left.reduce((s, [, n]) => s + n, 0);

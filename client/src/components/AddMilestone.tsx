@@ -7,6 +7,7 @@ import { ACCOUNT_BRAND, BRANDS, WAVES, monthLabel } from "../../../lib/domain.ts
 import { labs } from "../api.ts";
 import { KIND } from "./CampaignFinder.tsx";
 import { Dropdown, MenuItem, Panel, usePopover } from "./Menu.tsx";
+import { MonthMenuList } from "./PeriodMenus.tsx";
 
 const KINDS = ["campaign", "promotion", "pricing", "product", "seasonality"] as const;
 const field = "h-10 w-full rounded-xl border border-[#e4dfec] bg-white px-3.5 text-sm placeholder:text-ink-soft/70 focus:border-lavender-500 focus:outline-none";
@@ -64,13 +65,7 @@ export function AddMilestone({ viewId, months, brand: initial = ACCOUNT_BRAND, o
             </Dropdown>
             <div className="flex gap-2">
               <Dropdown label="Month" value={monthLabel(month)} width="w-36" shrink>
-                {(close) => (
-                  <div className="max-h-56 overflow-y-auto">
-                    {[...months].reverse().map((w) => (
-                      <MenuItem key={w} selected={w === month} onClick={() => { setPicked(w); close(); }}>{monthLabel(w)}</MenuItem>
-                    ))}
-                  </div>
-                )}
+                {(close) => <MonthMenuList months={months} selected={month} onPick={(w) => { setPicked(w); close(); }} />}
               </Dropdown>
               <Dropdown label="Type" value={KIND[kind]} width="w-40" align="right" shrink>
                 {(close) => KINDS.map((k) => (

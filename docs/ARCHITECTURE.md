@@ -59,7 +59,7 @@ Only after that does a model write a summary, and only from that evidence. If th
 
 | Decision | Why | Cost |
 |---|---|---|
-| **Compute from respondent rows at request time** | Any filter combination gets an honest base, interval and test, with no pre-built cube to fall out of date. | Doesn't scale as is (see §2). Measured locally on ~15,400 respondents, nothing cached: stacked-filter funnel ~2 ms, a 12-month trend of 3-month averages ~120 ms (of 12-month averages ~470 ms), full diagnosis ~510 ms. Start-up warming caches the default pages' aggregates. |
+| **Compute from respondent rows at request time** | Any filter combination gets an honest base, interval and test, with no pre-built cube to fall out of date. | Doesn't scale as is (see §2). Measured locally on ~15,400 respondents, nothing cached: stacked-filter funnel ~2 ms, a 12-month trend of 3-month averages ~120 ms (of 12-month averages ~470 ms), full diagnosis ~510 ms. Start-up warming caches the default pages' aggregates, then the Timeline's 6- and 12-month averages (about 2 s in all). |
 | **Match Tracksuit's API v2 contract** | The client is written the way a customer would integrate; extensions live under `/v2/labs` so the contract stays clean. | Two extra fields (`precision`, `sample.size`) that the real API doesn't expose. They're labelled. |
 | **Statistics decide, the LLM narrates** | A confident wrong cause is worse than no answer. Deterministic steps are testable; the narrative can't introduce facts. | Less flexible than letting the model explore freely. |
 | **Reliability travels with every number** | The model can't drop the caveat because it never gets a number without one. | Bigger tool payloads. |

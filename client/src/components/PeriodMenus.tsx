@@ -12,6 +12,44 @@ import { Dropdown, MenuDivider, MenuItem, MenuLabel, MenuNote, TextDropdown } fr
 const months = (m: number) => (m === 1 ? "1 month" : `${m} months`);
 export const rollingLabel = (m: number) => (m === 1 ? "No rolling average" : `${m}-month rolling average`);
 
+/**
+ * Survey months (indexes into WAVES) by calendar year, the latest year first, so month lists open on the
+ * latest months. `order` is the months' order inside a year: newest first for lists, oldest first for grids.
+ */
+export function byYear(waves: readonly number[], order: "newest" | "oldest" = "newest"): { year: string; waves: number[] }[] {
+  const years = new Map<string, number[]>();
+  for (const w of [...waves].sort((a, b) => a - b)) {
+    const y = WAVES[w].slice(0, 4);
+    years.set(y, [...(years.get(y) ?? []), w]);
+  }
+  return [...years].reverse().map(([year, ws]) => ({ year, waves: order === "newest" ? ws.reverse() : ws }));
+}
+
+/** Scrolls a list so its selected item is in view when it opens (without scrolling the page). */
+const showSelected = (el: HTMLElement | null) => {
+  const item = el?.querySelector<HTMLElement>("[data-selected]");
+  if (el && item) el.scrollTop = Math.max(0, item.offsetTop - (el.clientHeight - item.offsetHeight) / 2);
+};
+
+/** A dropdown's month list: newest first, a heading per year, opened on the selected month. */
+export function MonthMenuList({ months: list, selected, onPick, className = "max-h-56" }: {
+  months: readonly number[]; selected: number; onPick: (wave: number) => void; className?: string;
+}) {
+  const groups = byYear(list);
+  return (
+    <div ref={showSelected} className={`relative overflow-y-auto ${className}`}>
+      {groups.map((g) => (
+        <div key={g.year} role="group" aria-label={g.year}>
+          {groups.length > 1 && <MenuLabel>{g.year}</MenuLabel>}
+          {g.waves.map((w) => (
+            <MenuItem key={w} selected={w === selected} onClick={() => onPick(w)}>{monthLabel(w)}</MenuItem>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** The filter row's period: a Date range on snapshot pages, the Rolling period on the Timeline. */
 export function PeriodDropdown() {
   const { kind } = useView();
@@ -53,28 +91,37 @@ export function MonthRangePicker({ value, onPick }: { value: DateRange; onPick: 
     if ("range" in next) onPick(next.range);
     else setAnchor(next.anchor);
   };
+  // A year per block, the latest first, so the grid opens on the latest months; earlier years scroll below.
+  const years = byYear(WAVES.map((_, i) => i), "oldest");
   return (
     <div className="px-3 pb-1.5">
-      <div className="grid grid-cols-3 gap-1" onMouseLeave={() => setHover(null)}>
-        {WAVES.map((_, i) => {
-          const edge = i === shown.from || i === shown.to;
-          const inside = i > shown.from && i < shown.to;
-          return (
-            <button
-              key={i}
-              type="button"
-              onClick={() => pick(i)}
-              onMouseEnter={() => setHover(i)}
-              onFocus={() => setHover(i)}
-              aria-pressed={edge || inside}
-              className={`rounded-lg px-1 py-1.5 text-xs transition ${
-                edge ? "bg-lavender-700 font-semibold text-white" : inside ? "bg-lavender-100 text-ink" : "text-ink hover:bg-lavender-50"
-              }`}
-            >
-              {monthLabel(i)}
-            </button>
-          );
-        })}
+      <div className="max-h-64 overflow-y-auto" onMouseLeave={() => setHover(null)}>
+        {years.map((g) => (
+          <div key={g.year} role="group" aria-label={g.year}>
+            {years.length > 1 && <p className="px-1 pb-1 pt-1.5 text-[11px] text-ink-soft">{g.year}</p>}
+            <div className="grid grid-cols-3 gap-1">
+              {g.waves.map((i) => {
+                const edge = i === shown.from || i === shown.to;
+                const inside = i > shown.from && i < shown.to;
+                return (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => pick(i)}
+                    onMouseEnter={() => setHover(i)}
+                    onFocus={() => setHover(i)}
+                    aria-pressed={edge || inside}
+                    className={`rounded-lg px-1 py-1.5 text-xs transition ${
+                      edge ? "bg-lavender-700 font-semibold text-white" : inside ? "bg-lavender-100 text-ink" : "text-ink hover:bg-lavender-50"
+                    }`}
+                  >
+                    {monthLabel(i)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
       </div>
       <p className="mt-2 px-1 text-[11px] text-ink-soft" aria-live="polite">
         {anchor === null ? "Pick the first month, then the last." : `From ${monthLabel(anchor)}: now pick the last month.`}
@@ -98,13 +145,7 @@ export function RollingPeriodDropdown() {
       ))}
       <MenuDivider />
       <MenuLabel>Ending</MenuLabel>
-      <div className="max-h-48 overflow-auto">
-        {WAVES.map((_, i) => i).reverse().map((i) => (
-          <MenuItem key={i} selected={t.to === i} onClick={() => set({ trend: { ...t, to: i } })}>
-            {monthLabel(i)}
-          </MenuItem>
-        ))}
-      </div>
+      <MonthMenuList months={WAVES.map((_, i) => i)} selected={t.to} onPick={(i) => set({ trend: { ...t, to: i } })} className="max-h-48" />
       {w.length < t.months && <MenuNote>The survey starts in {monthLabel(0)}, so this shows {months(w.length)}.</MenuNote>}
     </Dropdown>
   );

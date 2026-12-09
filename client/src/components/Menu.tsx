@@ -154,6 +154,7 @@ export function MenuItem({ children, selected, disabled, onClick, title }: { chi
       disabled={disabled}
       onClick={onClick}
       title={title}
+      data-selected={selected || undefined}
       className={`mx-1.5 flex w-[calc(100%-0.75rem)] items-center gap-2 rounded-lg px-3 py-2 text-left text-sm ${
         disabled ? "cursor-not-allowed text-ink-soft/45" : selected ? "bg-lavender-100 font-semibold" : "hover:bg-lavender-50"
       }`}

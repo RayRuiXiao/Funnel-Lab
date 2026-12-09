@@ -34,7 +34,7 @@ export const periodKind = (page: string): PeriodKind => (page === "funnel/timeli
 
 /** Date range presets, the Timeline's spans and its rolling averages, in months. */
 export const RANGE_PRESETS = [3, 6, 12];
-export const TREND_SPANS = [3, 6, 12];
+export const TREND_SPANS = [3, 6, 12, 24]; // 24: the whole survey, two years
 export const ROLLING = [1, 3, 6, 12];
 
 /** The last `months` survey months up to `to` (fewer when the survey hasn't run that long). */
