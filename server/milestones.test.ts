@@ -25,7 +25,7 @@ const CALENDAR = "Audi calendar event (test)"; // a market calendar event of our
 beforeEach(() => resetLimits());
 afterAll(() => {
   getDb().prepare("DELETE FROM events WHERE source = 'manual' AND brand_id = ?").run(BRAND);
-  getDb().prepare("DELETE FROM events WHERE source = 'logged' AND label = ?").run(CALENDAR);
+  getDb().prepare("DELETE FROM events WHERE source = 'logged' AND label LIKE ?").run(`${CALENDAR}%`);
 });
 
 describe("manual milestones", () => {
@@ -97,6 +97,25 @@ describe("manual milestones", () => {
     }
     expect((await patch(cal.id, { hidden: "yes" })).status).toBe(422);
     expect((await patch(999999, { hidden: true })).status).toBe(404);
+  });
+
+  it("corrects any event's name, details and links: the market calendar's and a milestone's", async () => {
+    const SITE = "https://www.audi.co.nz/q6/";
+    const cal = getDb().prepare("INSERT INTO events (wave, brand_id, kind, label, source, url) VALUES (1, ?, 'campaign', ?, 'logged', ?) RETURNING id").get(BRAND, CALENDAR, SITE) as { id: number };
+    const manual = (await add({ ...valid, label: "Audi milestone to correct" })).body;
+    const patch = (id: number, body: object) => req(`/events/${id}`, { method: "PATCH", body });
+    const IG = "https://www.instagram.com/p/audi_nz_q6/";
+    const fixed = await patch(cal.id, { label: `${CALENDAR}, corrected`, detail: " Launch event in Auckland. ", sources: [SITE, IG, IG.slice(0, -1)] });
+    expect(fixed.status).toBe(200);
+    expect(fixed.body).toMatchObject({ label: `${CALENDAR}, corrected`, detail: "Launch event in Auckland.", url: SITE, sources: [SITE, IG], source: "logged", hidden: false });
+    expect((await list()).find((e) => e.id === cal.id)).toMatchObject({ label: `${CALENDAR}, corrected`, sources: [SITE, IG] });
+    // Only what's sent changes, hiding can go with it, and a milestone can lose its links and details.
+    expect((await patch(manual.id, { sources: [IG], hidden: true })).body).toMatchObject({ label: "Audi milestone to correct", sources: [IG], url: IG, hidden: true });
+    expect((await patch(manual.id, { sources: [], detail: null })).body).toMatchObject({ label: "Audi milestone to correct", sources: [], url: null, detail: null, hidden: true });
+    for (const bad of [{}, { label: " " }, { label: "x".repeat(121) }, { detail: "x".repeat(501) }, { sources: ["ftp://audi.co.nz/q6"] }, { sources: Array(9).fill(IG) }]) {
+      expect((await patch(cal.id, bad)).status, JSON.stringify(bad)).toBe(422);
+    }
+    expect((await patch(999999, { label: "x" })).status).toBe(404);
   });
 
   it("caps changes per visitor", async () => {
