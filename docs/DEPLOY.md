@@ -34,8 +34,8 @@ Every push to `main` redeploys automatically.
 
 ## Things to know
 
-- **Kept awake.** The free tier sleeps after about 15 idle minutes, and the next visit then takes up to a minute to load. [`keep-awake.yml`](../.github/workflows/keep-awake.yml) visits `/healthz` every 5 minutes so it never sleeps. That is free on a public repo and uses about 744 of Render's 750 free hours a month, so keep it to one free service per Render workspace. GitHub turns the schedule off after 60 days without commits: Actions › Keep awake › Enable workflow turns it back on.
-- **Data resets on each deploy.** Boost requests, milestones added by hand and campaigns found or kept on the hosted site are lost when it redeploys or restarts (or wakes from sleep, which the keep-awake ping prevents). Add a Render disk (or a hosted database) to keep them.
+- **Awake 6am–2am NZ.** The free tier sleeps after about 15 idle minutes, and the next visit then takes up to a minute to load. [`keep-awake.yml`](../.github/workflows/keep-awake.yml) visits `/healthz` every 5 minutes from 5:57am to 1:57am NZ time, then lets it sleep. That is free on a public repo and uses about 630 of Render's 750 free hours a month. It isn't a guarantee: GitHub can run a visit late or skip it, and Render may restart a free service at any time. GitHub turns the schedule off after 60 days without commits: Actions › Keep awake › Enable workflow turns it back on.
+- **Data resets on each deploy.** Boost requests, milestones added by hand and campaigns found or kept on the hosted site are lost when it redeploys or restarts (or wakes from its 2–6am sleep, so every morning). Add a Render disk (or a hosted database) to keep them.
 - **Limits** are set in `render.yaml` or Render's Environment tab (see [`API.md`](API.md#environment-variables)). Counts are kept in memory, so a restart resets them.
 - **Calling the API from another website** (a separate front end, a notebook in the browser): set `ALLOWED_ORIGINS` to that site's origin. It isn't needed for the built-in dashboard.
 - **Another host?** Anything that runs Node 22+ works: set `PORT`, run `npm ci && npm run build && npm run seed`, then `npm start`.
