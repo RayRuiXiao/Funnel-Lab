@@ -85,11 +85,12 @@ describe("dashboard buttons for a chat answer", () => {
     const pages = (input: object) => viewsFor([{ name: "diagnose_change", input, ok: true }]).map((v) => v.page);
     expect(pages({ from_period: "2026-02-01", end_period: "2026-11-01", smoothing: "3mo" })).toEqual(["funnel/timeline"]); // not the months just before
     expect(pages({ end_period: "2026-08-01", smoothing: "3mo" })).toEqual(["funnel/timeline"]); // doesn't end with the latest month
-    expect(pages({ smoothing: "12mo" })).toEqual(["funnel/timeline"]); // needs the year before the survey started
+    expect(pages({ end_period: "2025-11-01", smoothing: "12mo" })).toEqual(["funnel/timeline"]); // needs the year before the survey started
     expect(pages({ smoothing: "1mo" })).toEqual(["funnel/timeline"]); // not a period the page offers
     expect(pages({ smoothing: "5mo" })).toEqual(["funnel/overview"]); // a 5-month date range opens on the Funnel overview
     expect(viewsFor([{ name: "get_trend", input: {}, ok: true }]).map((v) => v.page)).toEqual(["funnel/timeline"]);
-    expect(comparisonMonths({ smoothing: "1y" })).toBeNull();
+    expect(comparisonMonths({ smoothing: "1y" })).toBe(12); // the latest 12 months against the 12 before them
+    expect(comparisonMonths({ end_period: "2025-11-01", smoothing: "12mo" })).toBeNull();
     expect(comparisonMonths({ smoothing: "6mo" })).toBe(6);
   });
 });

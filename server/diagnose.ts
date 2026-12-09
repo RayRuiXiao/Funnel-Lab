@@ -343,6 +343,45 @@ async function computeDiagnosis(input: DiagnoseInput): Promise<Diagnosis> {
     });
   }
 
+  // The season: buying, and the showroom visits and test drives before it, peak with end-of-year deals
+  // (Dec–Jan) and the March financial year-end. When the two periods hold different numbers of those months
+  // and the move goes the season's way, the season is a cause in its own right, ranked ahead of a campaign,
+  // and the same months a year earlier show how much of the move is more than the season.
+  const peaksNow = peakMonths(current);
+  const peaksBefore = peakMonths(previous);
+  if (head.test.significant && (metric === "USAGE" || metric === "INVESTIGATION") && peaksNow !== peaksBefore && Math.sign(peaksNow - peaksBefore) === dir) {
+    const yearEarlier = { start: current.start - 12, end: current.end - 12 };
+    const yoy = yearEarlier.start >= 0 ? compare(brand, metric, current, yearEarlier, filters) : null;
+    const beyond = yoy?.test.significant && Math.sign(yoy.test.diff) === dir; // more than the season: something else too
+    const count = (n: number) => (n === 0 ? "none" : `${n}`);
+    const when = `The later months include ${count(peaksNow)} of the peak buying months (December, January, March); the earlier ones ${count(peaksBefore)}.`;
+    const evidence = [when];
+    const plainPoints = [when];
+    if (yoy) {
+      evidence.push(`Against the same months a year earlier (${months(yearEarlier)}), ${label.toLowerCase()} moved ${pts(yoy.test.diff)} (${yoy.test.significant ? fmtP(yoy.test.pValue) : "within normal variation"}).`);
+      plainPoints.push(
+        yoy.test.significant
+          ? `Against the same months a year earlier, it ${yoy.test.diff > 0 ? "rose" : "fell"} ${points(yoy.test.diff)}: ${beyond ? "more than the season alone" : "the other way"}.`
+          : `Against the same months a year earlier, it's about the same: the season explains it.`,
+      );
+    }
+    hypotheses.push({
+      id: "seasonality",
+      title: `Seasonal: ${up ? "the peak buying months lift" : "the peak buying months are behind it, lowering"} ${label.toLowerCase()}`,
+      confidence: beyond ? "medium" : "high", score: beyond ? 2 : 3,
+      evidence,
+      caveats: beyond ? ["The same months a year earlier moved too, so the season isn't the whole story."] : [],
+      confirm_with: ["Compare the same months a year earlier (Comparison › Same period last year)."],
+      plain: {
+        title: up ? "The buying season lifts it" : "The buying season is over",
+        points: plainPoints,
+        next_step: beyond
+          ? `Compare the same months a year earlier before crediting a ${own ? "campaign" : "competitor's campaign"}: part of this is the season.`
+          : "Compare the same months a year earlier (Comparison › Same period last year) before crediting a campaign.",
+      },
+    });
+  }
+
   // A rise the brand's own campaign, offer or launch lines up with (once nothing above already cites one).
   // This is where the team's own milestones and kept web finds matter most: e.g. a giveaway they found.
   const ownCited = [...cited].some((id) => evts.find((e) => e.id === id)?.brand_id === brand);
@@ -411,10 +450,12 @@ async function computeDiagnosis(input: DiagnoseInput): Promise<Diagnosis> {
     .filter((e) => !cited.has(e.id) && (e.brand_id === brand ? !plausibleOwn(e) : !moved.has(e.brand_id as BrandId)))
     .slice(-4)
     .map((e) => `${eventName(e)} (${monthName(waveLabel(e.wave))}): the timing and the people affected don't match.`);
-  if (metric === "USAGE") ruled_out.push("Seasonality: car buying peaks with end-of-year deals (Dec–Jan) and the March financial year-end, so compare the same season year on year before crediting a campaign.");
+  if (metric === "USAGE" && !hypotheses.some((h) => h.id === "seasonality")) {
+    ruled_out.push("Seasonality: car buying peaks with end-of-year deals (Dec–Jan) and the March financial year-end, so compare the same season year on year before crediting a campaign.");
+  }
 
-  // Most evidence first; on a tie, the brand's own story (its perception, its campaign) before rivals and reach.
-  const ORDER = ["noise", "perception", "campaign", "competitor", "reach", "unexplained"];
+  // Most evidence first; on a tie, the brand's own story (its perception, then the season, then its campaign) before rivals and reach.
+  const ORDER = ["noise", "perception", "seasonality", "campaign", "competitor", "reach", "unexplained"];
   hypotheses.sort((a, b) => b.score - a.score || ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
 
   const report: Diagnosis = {
@@ -479,6 +520,10 @@ type Event = ReturnType<typeof events>[number];
 const SOURCE_RANK: Record<EventSource, number> = { manual: 0, web: 1, logged: 2 };
 /** How a cause names where its event came from, so the team sees their own milestones being used. */
 const SOURCE_WORDS: Record<EventSource, string> = { manual: "your team's milestone", web: "a campaign your team found and kept", logged: "a campaign on the market calendar" };
+/** Car buying peaks with end-of-year deals (Dec–Jan) and the March financial year-end: how many of those months a period holds. */
+const PEAK_MONTHS = new Set(["12", "01", "03"]);
+const peakMonths = (w: Window) => WAVES.slice(w.start, w.end + 1).filter((d) => PEAK_MONTHS.has(d.slice(5, 7))).length;
+
 const KIND_WORD: Record<string, string> = { campaign: "campaign", promotion: "offer", product: "launch", pricing: "price change", seasonality: "season" };
 /**
  * The event that best explains a move for `brand`: the team's own entries first, then the kind that

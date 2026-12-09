@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { WAVES } from "../../../lib/domain.ts";
+import { LATEST_YEAR_START, WAVES } from "../../../lib/domain.ts";
 import type { FunnelItem } from "../api.ts";
 import { changeBetween, overlapNote, partialNote, splitPartial, spread } from "./Timeline.tsx";
 
@@ -41,16 +41,19 @@ describe("the survey's first months on the Timeline", () => {
   it("dashes everything when no point has a full window yet", () => {
     expect(splitPartial(pts([0, 1, 2]), 12)).toEqual({ partial: pts([0, 1, 2]), full: [] });
   });
+  // The survey's first 12 months (Dec 2024 – Nov 2025), and the dashboard's year after them.
+  const first = WAVES.map((_, i) => i).slice(0, 12);
+  const year = WAVES.map((_, i) => i).slice(LATEST_YEAR_START);
   it("says briefly which points have fewer months, and why", () => {
-    const all = WAVES.map((_, i) => i);
-    expect(partialNote(all, 3)).toBe("Dashed: Dec '25 and Jan '26 have only 1 and 2 months of data, as the survey starts in Dec 2025.");
-    expect(partialNote(all, 6)).toBe("Dashed: Dec '25 to Apr '26 have under 6 months of data, as the survey starts in Dec 2025.");
-    expect(partialNote([1, 2, 3], 3)).toBe("Dashed: Jan '26 has only 2 months of data, as the survey starts in Dec 2025.");
-    expect(partialNote(all, 1)).toBeNull();
+    expect(partialNote(first, 3)).toBe("Dashed: Dec '24 and Jan '25 have only 1 and 2 months of data, as the survey starts in Dec 2024.");
+    expect(partialNote(first, 6)).toBe("Dashed: Dec '24 to Apr '25 have under 6 months of data, as the survey starts in Dec 2024.");
+    expect(partialNote([1, 2, 3], 3)).toBe("Dashed: Jan '25 has only 2 months of data, as the survey starts in Dec 2024.");
+    expect(partialNote(first, 1)).toBeNull();
     expect(partialNote([6, 7, 8], 6)).toBeNull();
+    for (const rolling of [3, 6, 12]) expect(partialNote(year, rolling)).toBeNull(); // the dashboard's year: every point a full average
   });
   it("says so when every two points share months, so no change can show as real", () => {
-    const all = WAVES.map((_, i) => i);
+    const all = year;
     expect(overlapNote(all, 12)).toMatch(/^Every two points here share months/);
     expect(overlapNote([6, 7, 8, 9, 10, 11], 6)).toMatch(/^Every two points here share months/);
     expect(overlapNote(all, 6)).toBeNull();

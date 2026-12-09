@@ -52,8 +52,24 @@ describe("tool registry", () => {
     expect((await call("get_trend", { metric: "CONSIDERATION", brand_ids: ["tesla"] })).brands[0].latest_change.significant).toBe(true);
     expect((await call("get_statements", {})).rows.some((r: any) => r.statement === "Is good value for money")).toBe(true);
     expect((await call("check_reliability", { filters: ["Region:Otago", "Age:18 to 24 years"] })).status.indicator).toBe("INSUFFICIENT");
-    expect((await call("get_ai_perception", { brand_ids: ["byd"] }))[0].months).toHaveLength(12);
+    const ai = (input: object) => call("get_ai_perception", { brand_ids: ["byd"], ...input }).then((r: any) => r[0].months);
+    expect((await ai({})).map((m: any) => m.month).slice(0, 1)).toEqual(["Dec 25"]); // the latest 12 months
+    expect(await ai({})).toHaveLength(12);
+    expect(await ai({ start_period: "2024-12-01" })).toHaveLength(24); // Dec 2024 – Nov 2026
     expect((await call("get_events")).length).toBeGreaterThan(0);
+  });
+
+  it("get_trend shows the dashboard's 12 months by default, every point a full average, and reaches back on request", async () => {
+    const months = async (input: object) => (await call("get_trend", { metric: "CONSIDERATION", brand_ids: ["tesla"], ...input })).brands[0].series.split(", ") as string[];
+    const year = await months({});
+    expect(year).toHaveLength(12);
+    expect(year[0]).toMatch(/^Dec 25: /);
+    expect((await months({ start_period: "2024-12-01" }))[0]).toMatch(/^Feb 25: /); // the survey's first full 3-month average
+    expect((await months({ start_period: "2025-06-01", smoothing: "12mo" }))[0]).toMatch(/^Nov 25: /);
+    expect(await call("get_trend", { metric: "CONSIDERATION", start_period: "2024-11-01" })).toMatchObject({ error: "validation_failed" });
+    const { INSTRUCTIONS } = await import("./tools.ts");
+    expect(INSTRUCTIONS).toMatch(/The survey runs monthly from December 2024 to November 2026/);
+    expect(INSTRUCTIONS).toMatch(/add the year to any month outside the latest 12/); // two of every month: "August" alone is ambiguous
   });
 
   it("in chat, a boost is only proposed: nothing is filed until the user confirms", async () => {

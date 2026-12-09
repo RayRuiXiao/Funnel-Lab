@@ -6,10 +6,14 @@ type DatabaseSync = DatabaseSyncT;
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ACCOUNT_BRAND } from "../lib/domain.ts";
+import { ACCOUNT_BRAND, LATEST_WAVE } from "../lib/domain.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-export const DB_PATH = process.env.FUNNEL_LAB_DB ?? path.join(here, "..", "data", "funnel-lab.db");
+// The two-year survey (24 waves) has its own file: code from before it read data/funnel-lab.db as 12
+// waves, and would misread 24 without an error. Each version keeps to its own file.
+export const DB_PATH = process.env.FUNNEL_LAB_DB ?? path.join(here, "..", "data", "funnel-lab-2y.db");
+/** Where versions before the two-year survey kept their database. */
+export const OLD_DB_PATH = path.join(here, "..", "data", "funnel-lab.db");
 
 export const SCHEMA = `
 -- One row per qualified category respondent per monthly wave.
@@ -36,6 +40,8 @@ CREATE TABLE IF NOT EXISTS brand_responses (
   PRIMARY KEY (respondent_id, brand_id)
 );
 CREATE INDEX IF NOT EXISTS idx_br_brand ON brand_responses(brand_id);
+-- Every answer in key order, so window aggregates read the index alone and never the table.
+CREATE INDEX IF NOT EXISTS idx_br_answers ON brand_responses(respondent_id, brand_id, aware, consider, investigate, usage, prefer);
 
 -- Brand statements (asked of people aware of the brand). Row exists = agreed.
 CREATE TABLE IF NOT EXISTS statement_responses (
@@ -112,6 +118,26 @@ CREATE TABLE IF NOT EXISTS boost_leads (
 
 let db: DatabaseSync | undefined;
 
+/** Why an existing database can't be used as it is (seeded by an older version or for another example), or null. */
+function staleReason(d: DatabaseSync): string | null {
+  const has = (table: string) => !!d.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
+  if (has("brand_responses")) {
+    const cols = d.prepare("PRAGMA table_info(brand_responses)").all() as { name: string }[];
+    if (!cols.some((c) => c.name === "investigate")) return "was seeded by an older version (no Investigation stage)";
+    // Seeded for a different example (e.g. the earlier skincare one): its brands aren't this category's.
+    const anyRow = d.prepare("SELECT 1 FROM brand_responses LIMIT 1").get();
+    if (anyRow && !d.prepare("SELECT 1 FROM brand_responses WHERE brand_id = ? LIMIT 1").get(ACCOUNT_BRAND)) {
+      return `was seeded for a different example (no ${ACCOUNT_BRAND} data)`;
+    }
+  }
+  if (has("respondents")) {
+    // Seeded before the survey had its earlier year (12 waves, not 24): its wave numbers mean other months.
+    const span = d.prepare("SELECT MIN(wave) lo, MAX(wave) hi FROM respondents").get() as { lo: number | null; hi: number | null };
+    if (span.hi !== null && (span.lo !== 0 || span.hi !== LATEST_WAVE)) return `was seeded for different months (waves ${span.lo}–${span.hi}, not 0–${LATEST_WAVE})`;
+  }
+  return null;
+}
+
 export function getDb(): DatabaseSync {
   if (!db) {
     mkdirSync(path.dirname(DB_PATH), { recursive: true });
@@ -120,20 +146,14 @@ export function getDb(): DatabaseSync {
     // Wait up to 5 s for a write lock instead of failing at once with "database is locked"
     // (parallel test files, or two visitors filing a boost at the same moment).
     db.exec("PRAGMA busy_timeout = 5000;");
+    // Refuse a database seeded for something else before the schema below changes anything in it.
+    const stale = staleReason(db);
+    if (stale) {
+      db.close();
+      db = undefined;
+      throw new Error(`${DB_PATH} ${stale}. Run: npm run seed`);
+    }
     db.exec(SCHEMA);
-    const cols = db.prepare("PRAGMA table_info(brand_responses)").all() as { name: string }[];
-    if (!cols.some((c) => c.name === "investigate")) {
-      db.close();
-      db = undefined;
-      throw new Error(`${DB_PATH} was seeded by an older version (no Investigation stage). Run: npm run seed`);
-    }
-    // Seeded for a different example (e.g. the earlier skincare one): its brands aren't this category's.
-    const anyRow = db.prepare("SELECT 1 FROM brand_responses LIMIT 1").get();
-    if (anyRow && !db.prepare("SELECT 1 FROM brand_responses WHERE brand_id = ? LIMIT 1").get(ACCOUNT_BRAND)) {
-      db.close();
-      db = undefined;
-      throw new Error(`${DB_PATH} was seeded for a different example (no ${ACCOUNT_BRAND} data). Run: npm run seed`);
-    }
     // Databases made before web events existed: add the columns in place (no reseed needed).
     const evCols = db.prepare("PRAGMA table_info(events)").all() as { name: string }[];
     if (!evCols.some((c) => c.name === "source")) db.exec("ALTER TABLE events ADD COLUMN source TEXT NOT NULL DEFAULT 'logged'");

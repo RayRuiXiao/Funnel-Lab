@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BRANDS } from "../../lib/domain.ts";
+import { BRANDS, LATEST_YEAR_START as Y } from "../../lib/domain.ts";
 import { fileName, shareQuery, shareUrl, toCsv, viewFromLink } from "./share.ts";
 import { initialState, type ViewState } from "./state.ts";
 
@@ -7,8 +7,8 @@ const base = initialState("cv_new_cars_nz");
 const ALL = BRANDS.map((b) => b.id);
 const custom: ViewState = {
   ...base,
-  range: { from: 5, to: 9 },
-  trend: { months: 6, to: 10, rolling: 1 },
+  range: { from: Y + 5, to: Y + 9 }, // May – Sep 2026
+  trend: { months: 6, to: Y + 10, rolling: 1 },
   filters: { Gender: ["Female"], "Household income": ["$50,000 - $99,999", "$100,000 - $149,999"] },
   brands: ["tesla", "kia", "byd"], // the order of BRANDS, as a link writes them
 };
@@ -49,10 +49,10 @@ describe("share links", () => {
   it("ignore anything unknown, and always keep your brand", () => {
     const q = new URLSearchParams("to=2026-08&months=7&rolling=5&filter=Planet:Mars&filter=Region:Otago&brands=ford,byd");
     expect(viewFromLink(q, "trend", base)).toEqual({
-      ...base, trend: { months: base.trend.months, to: 8, rolling: base.trend.rolling }, filters: { Region: ["Otago"] }, brands: ["tesla", "byd"],
+      ...base, trend: { months: base.trend.months, to: Y + 8, rolling: base.trend.rolling }, filters: { Region: ["Otago"] }, brands: ["tesla", "byd"],
     });
     expect(viewFromLink(new URLSearchParams("to=2027-01"), "trend", base)).toBeNull();
-    expect(viewFromLink(new URLSearchParams("from=2026-10&to=2026-08"), "range", base)!.range).toEqual({ from: 8, to: 8 });
+    expect(viewFromLink(new URLSearchParams("from=2026-10&to=2026-08"), "range", base)!.range).toEqual({ from: Y + 8, to: Y + 8 });
   });
 });
 

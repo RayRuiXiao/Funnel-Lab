@@ -3,6 +3,7 @@
 // plus decoys. These tests check the engine finds the story, rules out decoys, and refuses to
 // explain noise. The LLM is disabled in tests (FUNNEL_LAB_DISABLE_LLM=1), so narratives are templated.
 import { describe, expect, it } from "vitest";
+import { WAVES } from "../lib/domain.ts";
 import { app } from "./app.ts";
 import { pickEvent } from "./diagnose.ts";
 
@@ -88,7 +89,7 @@ describe("diagnosis", () => {
 describe("signals", () => {
   it("returns AI perception by month, paginated", async () => {
     const { body } = await get(`${LABS}/ai-perception?brand_ids=${encodeURIComponent('["tesla","byd"]')}`);
-    expect(body.items.length).toBe(24);
+    expect(body.items.length).toBe(48); // 2 brands × 24 months
     expect(body.items[0]).toHaveProperty("period");
     expect(body.items[0]).toHaveProperty("sentiment");
     expect(body.next_token).toBeNull();
@@ -140,15 +141,18 @@ describe("diagnosis behind every Why? button", () => {
   });
 
   it("names a one-month period as one month (the Timeline's first point, or a 1-month date range)", async () => {
-    const { body } = await diagnosis({ brand_id: "byd", from_period: "2025-12-01", end_period: "2026-11-01" });
-    expect(body.plain.period).toBe("Sep–Nov 2026 vs Dec 2025");
+    const { body } = await diagnosis({ brand_id: "byd", from_period: "2024-12-01", end_period: "2026-11-01" }); // the survey's first month
+    expect(body.plain.period).toBe("Sep–Nov 2026 vs Dec 2024");
     const { body: single } = await diagnosis({ end_period: "2026-11-01", smoothing: "1mo" });
     expect(single.plain.period).toBe("Nov 2026 vs Oct 2026");
   });
 
   it("uses the rolling window on screen, and refuses periods that overlap", async () => {
     const { body } = await diagnosis({ end_period: "2026-11-01", smoothing: "6mo" });
-    expect(body.periods).toMatchObject({ current: { start: 6, end: 11 }, previous: { start: 0, end: 5 } });
+    const w = (period: string) => WAVES.indexOf(period);
+    expect(body.periods).toMatchObject({
+      current: { start: w("2026-06-01"), end: w("2026-11-01") }, previous: { start: w("2025-12-01"), end: w("2026-05-01") },
+    });
     const bad = await diagnosis({ from_period: "2026-10-01" });
     expect(bad.status).toBe(400);
     expect(bad.body.error_code).toBe("overlapping_periods");
@@ -188,10 +192,28 @@ describe("diagnosis behind every Why? button", () => {
   });
 
   it("says when nothing explains a real change, and where to look", async () => {
-    const { body } = await diagnosis({ brand_id: "kia", metric: "USAGE", end_period: "2026-08-01" });
+    // Honda's awareness, Dec 2025 to Jan 2026 (single months). Kia's usage from Mar–May to Jun–Aug used to be
+    // the example; the March year-end in the earlier months now explains that one.
+    const { body } = await diagnosis({ brand_id: "honda", metric: "PROMPTED_AWARENESS", end_period: "2026-01-01", smoothing: "1mo" });
     expect(body.headline.significant).toBe(true);
     expect(body.hypotheses.map((h: any) => h.id)).toEqual(["unexplained"]);
-    expect(body.hypotheses[0].plain.next_step).toMatch(/^Use Find campaigns on the Timeline to look for Kia's campaigns/);
+    expect(body.hypotheses[0].plain.next_step).toMatch(/^Use Find campaigns on the Timeline to look for Honda's campaigns/);
+  });
+
+  it("credits the buying season before a launch when the periods differ in peak months, and checks a year earlier", async () => {
+    // Kia's usage, Dec 2025 – Feb 2026 against Sep–Nov 2025: end-of-year deals, not (only) its launches.
+    const { body } = await diagnosis({ brand_id: "kia", metric: "USAGE", end_period: "2026-02-01" });
+    expect(body.headline.significant).toBe(true);
+    const [first, ...rest] = body.hypotheses;
+    expect(first).toMatchObject({ id: "seasonality", confidence: "high", plain: { title: "The buying season lifts it" } });
+    expect(first.evidence.join(" ")).toMatch(
+      /include 2 of the peak buying months .*; the earlier ones none\. Against the same months a year earlier \(Dec 2024–Feb 2025\), usage moved \+0\.7 pts \(within normal variation\)/,
+    );
+    expect(first.plain.points.at(-1)).toBe("Against the same months a year earlier, it's about the same: the season explains it.");
+    expect(rest.map((h: any) => h.id)).toContain("campaign"); // still listed, after the season
+    expect(body.ruled_out.join(" ")).not.toMatch(/^Seasonality/m);
+    // Not for consideration: the season moves buying, not who considers a brand.
+    expect((await diagnosis({ brand_id: "kia", metric: "CONSIDERATION", end_period: "2026-02-01" })).body.hypotheses.map((h: any) => h.id)).not.toContain("seasonality");
   });
 
   it("ranks the team's milestones, then kept web finds, then the logged calendar", () => {

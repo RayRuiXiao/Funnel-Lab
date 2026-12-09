@@ -8,7 +8,7 @@
 
 import { z } from "zod";
 import {
-  ACCOUNT_BRAND, BRANDS, CATEGORY_VIEW, DIMENSIONS, LATEST_WAVE, METRICS, STATEMENTS, WAVES, waveLabel,
+  ACCOUNT_BRAND, BRANDS, CATEGORY_VIEW, DIMENSIONS, LATEST_WAVE, LATEST_YEAR_START, METRICS, STATEMENTS, WAVES, monthYear, waveLabel,
   type BrandId, type Metric,
 } from "../lib/domain.ts";
 import { ApiError } from "./errors.ts";
@@ -127,12 +127,22 @@ export const TOOLS: ToolDef[] = [
   tool({
     name: "get_trend",
     title: "Metric trend",
-    description: "Month-by-month trend of one metric for each brand (rolling average), with the latest change vs the previous non-overlapping period.",
-    input: { metric: metric(), filters: filters(), brand_ids: z.array(brandId()).optional(), smoothing: smoothing() },
+    description:
+      "Month-by-month trend of one metric for each brand (rolling average), with the latest change vs the previous non-overlapping period. " +
+      `By default the latest 12 months, as on the dashboard (${WAVES[LATEST_YEAR_START]} … ${WAVES[LATEST_WAVE]}); start_period reaches back to ${WAVES[0]}.`,
+    input: {
+      metric: metric(), filters: filters(), brand_ids: z.array(brandId()).optional(), smoothing: smoothing(),
+      start_period: z.string().optional().describe(
+        `First month of the trend, first day of month (${WAVES[0]} … ${WAVES[LATEST_WAVE]}). Defaults to ${WAVES[LATEST_YEAR_START]}. ` +
+          "Months before a full rolling window exists are left out.",
+      ),
+    },
     readOnly: true,
-    run: ({ metric: m, filters: f, brand_ids, smoothing: s }) => {
+    run: ({ metric: m, filters: f, brand_ids, smoothing: s, start_period }) => {
       const months = parseSmoothing(s);
-      const items = funnelSeries({ start: months - 1, end: LATEST_WAVE, smoothing: months, filters: parseFilters(f), brand_ids, metrics: [m as Metric], minimum_indicator: "INSUFFICIENT" });
+      // Every point a full rolling average: never earlier than the survey's first full window.
+      const start = Math.max(waveIndex(start_period, LATEST_YEAR_START, "start_period"), months - 1);
+      const items = funnelSeries({ start, end: LATEST_WAVE, smoothing: months, filters: parseFilters(f), brand_ids, metrics: [m as Metric], minimum_indicator: "INSUFFICIENT" });
       const byBrand = new Map<string, typeof items>();
       for (const i of items) byBrand.set(i.brand_name, [...(byBrand.get(i.brand_name) ?? []), i]);
       return {
@@ -163,7 +173,10 @@ export const TOOLS: ToolDef[] = [
       brand_id: brandId().default(ACCOUNT_BRAND).describe("Whose Full funnel. Ignored for a metric."),
       brand_ids: z.array(brandId()).optional().describe("The brands on a metric's chart (default all). A Full funnel is ranked among every brand."),
       filters: filters(),
-      start_period: z.string().optional().describe("First month on the chart, first day of month. Defaults to 11 months before end_period (a 12-month chart)."),
+      start_period: z.string().optional().describe(
+        `First month on the chart, first day of month (${WAVES[0]} … ${WAVES[LATEST_WAVE]}). Defaults to 11 months before end_period ` +
+          `(a 12-month chart: ${WAVES[LATEST_YEAR_START]} … ${WAVES[LATEST_WAVE]} by default, as on the dashboard).`,
+      ),
       end_period: endPeriod(),
       smoothing: smoothing(),
     },
@@ -250,22 +263,31 @@ export const TOOLS: ToolDef[] = [
   tool({
     name: "get_ai_perception",
     title: "What AI assistants say",
-    description: "Alternative data: monthly mention rate, sentiment (−1 to 1) and top associations when AI assistants answer questions about the category, per brand. Synthetic in this demo.",
-    input: { brand_ids: z.array(brandId()).default([ACCOUNT_BRAND]) },
+    description:
+      "Alternative data: monthly mention rate, sentiment (−1 to 1) and top associations when AI assistants answer questions about the category, per brand. Synthetic in this demo. " +
+      `By default the latest 12 months (${WAVES[LATEST_YEAR_START]} … ${WAVES[LATEST_WAVE]}); start_period reaches back to ${WAVES[0]}.`,
+    input: {
+      brand_ids: z.array(brandId()).default([ACCOUNT_BRAND]),
+      start_period: z.string().optional().describe(`First month, first day of month (${WAVES[0]} … ${WAVES[LATEST_WAVE]}). Defaults to ${WAVES[LATEST_YEAR_START]}.`),
+    },
     readOnly: true,
-    run: ({ brand_ids }) =>
-      (brand_ids as BrandId[]).map((b) => ({
+    run: ({ brand_ids, start_period }) => {
+      const from = waveIndex(start_period, LATEST_YEAR_START, "start_period");
+      return (brand_ids as BrandId[]).map((b) => ({
         brand: BRANDS.find((x) => x.id === b)!.name,
-        months: aiPerception(b).map((r) => ({ month: waveLabel(r.wave), mention_rate: r1(r.mention_rate), sentiment: Math.round(r.sentiment * 100) / 100, associations: r.associations })),
-      })),
+        months: aiPerception(b)
+          .filter((r) => r.wave >= from)
+          .map((r) => ({ month: waveLabel(r.wave), mention_rate: r1(r.mention_rate), sentiment: Math.round(r.sentiment * 100) / 100, associations: r.associations })),
+      }));
+    },
   }),
 
   tool({
     name: "get_events",
     title: "Market events",
     description:
-      "Every campaign, pricing change and competitor activity on the timeline over all 12 months: the market calendar (real campaigns researched " +
-      "for this demo, not added by the team), plus promotions found by web search that a person kept (these carry a source link), plus milestones " +
+      "Every campaign, pricing change and competitor activity on the timeline: the market calendar (real campaigns researched " +
+      `for this demo, not added by the team, ${WAVES[LATEST_YEAR_START].slice(0, 7)} to ${WAVES[LATEST_WAVE].slice(0, 7)}), plus promotions found by web search that a person kept (these carry a source link), plus milestones ` +
       "the team added on the timeline. Each event's source says which. " +
       "Don't call it after diagnose_change: that already includes the events in its period. Use it for questions about the market calendar itself.",
     input: {},
@@ -328,6 +350,7 @@ Who you're talking to: busy marketers, not statisticians. They want the answer a
 
 Accuracy (never break these):
 - Take every number, event and cause from a tool. Never estimate or invent.
+- The survey runs monthly from ${monthYear(0)} to ${monthYear(LATEST_WAVE)}. The dashboard shows the latest 12 months (from ${monthYear(LATEST_YEAR_START)}); the year before is there for longer averages and comparisons such as the same months a year earlier (set end_period or from_period a year back). The market calendar starts in ${monthYear(LATEST_YEAR_START)}, so earlier months have no events to line up.
 - Call only the tools the question needs, usually one. Why something moved: diagnose_change (it already covers events, competitors, perceptions, AI assistants and reliability, so don't add get_events, get_trend, get_statements, get_ai_perception or check_reliability). A number now: get_funnel. A trend: get_trend. A summary of a trend: summarize_trend. Perceptions: get_statements. Whether a group is big enough: check_reliability. What AI assistants say: get_ai_perception. The market calendar itself: get_events. Brand ids, metrics and filter values are in the tool descriptions, so call get_category_view only when asked what is tracked.
 - If a tool result is already in the conversation, answer from it rather than calling the tool again.
 - Only call a change real when a tool marks it significant. Otherwise say it's within normal ups and downs.
@@ -352,7 +375,7 @@ Plain language:
 - Never show p-values, sample sizes, bases, ranges, confidence intervals, z-scores, tool or field names, or codes like RELIABLE / DIRECTIONAL.
 - Reliability in words: a reliable number needs no label. Directional → "an early signal". Insufficient → "too few people to tell".
 - Funnel in words: never say "conversion" or "reach". Say "fewer people who know you are considering you" or "fewer people have heard of you" (for a competitor: "fewer people who know BYD are considering it").
-- Months by name ("since August"), not "Aug 26".
+- Months by name ("since August"), not "Aug 26". The survey has two of every month, so add the year to any month outside the latest 12 ("December 2024"), and to both ends of a comparison a year apart.
 - "You", "we" and "us" always mean ${OURS}, never a competitor. Name competitors plainly, in the third person.
 - When asked about a competitor's move, explain it as a competitor's move, say what it means for ${OURS} (for example, whether it's winning people ${OURS} is losing), and make the next step something ${OURS} should do.`;
 

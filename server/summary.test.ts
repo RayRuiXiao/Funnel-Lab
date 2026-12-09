@@ -2,14 +2,17 @@
 // chart's own rolling averages, a ready-made summary that only calls real changes real, and a thin
 // group that comes back with no values at all.
 import { describe, expect, it } from "vitest";
-import { BRANDS, LATEST_WAVE, WAVES, type BrandId } from "../lib/domain.ts";
+import { BRANDS, LATEST_WAVE, LATEST_YEAR_START as Y, WAVES, type BrandId } from "../lib/domain.ts";
 import { twoProportionTest } from "../lib/stats.ts";
 import { app } from "./app.ts";
 import { ordinal, summaryFacts, templateSummary, type FunnelFacts, type MetricFacts, type SummaryQuery } from "./summary.ts";
 import { TOOLS, runTool } from "./tools.ts";
 
 const ALL = BRANDS.map((b) => b.id) as BrandId[];
-const YEAR = { start: 0, end: LATEST_WAVE, smoothing: 3 };
+// The Timeline's default: the latest 12 months, Dec 2025 – Nov 2026 (the survey starts a year earlier, at wave 0).
+const YEAR = { start: Y, end: LATEST_WAVE, smoothing: 3 };
+/** The survey's first year, Dec 2024 – Nov 2025: its first points average fewer months. */
+const FIRST_YEAR = { start: 0, end: Y - 1 };
 const metricQ = (o: Partial<SummaryQuery> = {}): SummaryQuery => ({ view: { kind: "metric", metric: "CONSIDERATION" }, brand_ids: ALL, filters: {}, ...YEAR, ...o });
 const funnelQ = (brand_id: BrandId, o: Partial<SummaryQuery> = {}): SummaryQuery => ({ view: { kind: "full_funnel", brand_id }, brand_ids: ALL, filters: {}, ...YEAR, ...o });
 const AUCKLAND = { Region: ["Auckland"] };
@@ -19,7 +22,7 @@ const OTAGO_YOUNG_WOMEN = { Gender: ["Female"], Age: ["18 to 24 years"], Region:
 /** The chart's points: the funnel endpoint with the same span and rolling average. */
 async function chartPoints(metric: string, filters: string[] = []) {
   const qs = new URLSearchParams({
-    start_period: WAVES[0], end_period: WAVES[LATEST_WAVE], smoothing: "3mo", metrics: JSON.stringify([metric]),
+    start_period: WAVES[Y], end_period: WAVES[LATEST_WAVE], smoothing: "3mo", metrics: JSON.stringify([metric]),
     filters: JSON.stringify(filters), minimum_indicator: "INSUFFICIENT",
   });
   return (await (await app.request(`/v2/category-views/cv_new_cars_nz/funnel?${qs}`)).json()).items as any[];
@@ -32,7 +35,7 @@ describe("summary facts", () => {
     const f = summaryFacts(metricQ({ filters: AUCKLAND })) as MetricFacts;
     const pts = await chartPoints("CONSIDERATION", ["Region:Auckland"]);
     const at = (brand: string, wave: number) => pts.find((p) => p.brand_id === brand && p.period === WAVES[wave]);
-    const [a, b] = [at("tesla", 0), at("tesla", LATEST_WAVE)];
+    const [a, b] = [at("tesla", Y), at("tesla", LATEST_WAVE)];
     // The change is the exact difference, rounded, as the chart's badges show it.
     expect(f.yours).toMatchObject({ from: whole(a.value.percent), to: whole(b.value.percent), change: Math.round((b.value.percent - a.value.percent) * 100) });
     expect(f.yours.real).toBe(twoProportionTest(a.value.percent, a.precision.n_eff, b.value.percent, b.precision.n_eff).significant);
@@ -41,12 +44,12 @@ describe("summary facts", () => {
     expect(f.period).toEqual({ from: "December 2025", to: "November 2026", rolling_average_months: 3 });
   });
 
-  it("round a competitor's change as the chart's badge does (BYD's consideration: ▲8, not 9)", async () => {
+  it("round a competitor's change as the chart's badge does (BYD's consideration: ▲9)", async () => {
     const f = summaryFacts(metricQ()) as MetricFacts;
     const pts = (await chartPoints("CONSIDERATION")).filter((p) => p.brand_id === "byd");
     const badge = Math.round((pts.at(-1).value.percent - pts[0].value.percent) * 100);
     expect(f.competitor_moves.find((m) => m.brand === "BYD")!.change).toBe(badge);
-    expect(badge).toBe(8);
+    expect(badge).toBe(9);
   });
 
   it("rank among the brands shown, sharing a rank on a tie, and average the competitors", async () => {
@@ -107,21 +110,23 @@ describe("thin groups and no data", () => {
   });
 
   it("take reliability from the weaker month: the first point near the survey's start rests on fewer people", () => {
-    // Wellington: December 2025 averages that month alone and is too thin; from May, every point averages three.
+    // Wellington over the survey's first year: December 2024 averages that month alone and is too thin; from
+    // May 2025, every point averages three. (The dashboard's year, from December 2025, averages three throughout.)
     const wellington = { Region: ["Wellington"] };
-    const year = summaryFacts(metricQ({ filters: wellington }));
-    expect(year).toMatchObject({ reliability: "too few people", thin_months: ["December 2025"] });
+    expect(summaryFacts(metricQ({ filters: wellington })).reliability).toBe("reliable");
+    const year = summaryFacts(metricQ({ filters: wellington, ...FIRST_YEAR }));
+    expect(year).toMatchObject({ reliability: "too few people", thin_months: ["December 2024"] });
     // Only the first month is thin, so a shorter period is the fix.
     // The reliability chip reads the last month (Reliable here), so the advice doesn't point to it.
     const advice = words(templateSummary(year));
-    expect(advice).toMatch(/too few people were surveyed in December 2025 to tell how your consideration moved\. To compare, show a shorter period that starts later, or widen the group\.$/);
+    expect(advice).toMatch(/too few people were surveyed in December 2024 to tell how your consideration moved\. To compare, show a shorter period that starts later, or widen the group\.$/);
     expect(advice).not.toMatch(/reliability chip/);
-    expect(summaryFacts(metricQ({ filters: wellington, start: 5 })).reliability).toBe("reliable");
+    expect(summaryFacts(metricQ({ filters: wellington, ...FIRST_YEAR, start: 5 })).reliability).toBe("reliable");
   });
 
   it("names the period and the group for a thin Full funnel too", () => {
-    const kia = templateSummary(summaryFacts(funnelQ("kia", { filters: { Region: ["Wellington"] } })));
-    expect(words(kia)).toMatch(/^From December 2025 to November 2026, among people in Wellington, too few people were surveyed in December 2025 to tell how Kia's funnel moved\./);
+    const kia = templateSummary(summaryFacts(funnelQ("kia", { filters: { Region: ["Wellington"] }, ...FIRST_YEAR })));
+    expect(words(kia)).toMatch(/^From December 2024 to November 2025, among people in Wellington, too few people were surveyed in December 2024 to tell how Kia's funnel moved\./);
   });
 
   it("say so when nobody was surveyed in a month, instead of reading empty months as 0%", () => {
@@ -140,7 +145,7 @@ describe("summary template", () => {
     ["consideration in Auckland", metricQ({ filters: AUCKLAND })],
     ["your full funnel", funnelQ("tesla")],
     ["BYD's full funnel", funnelQ("byd")],
-    ["three months, three brands", metricQ({ start: 9, brand_ids: ["tesla", "byd", "kia"] })],
+    ["three months, three brands", metricQ({ start: LATEST_WAVE - 2, brand_ids: ["tesla", "byd", "kia"] })],
   ];
   it.each(cases)("%s: whole numbers, plain words, and a real change only where the facts say so", (_name, q) => {
     const f = summaryFacts(q);
@@ -157,11 +162,11 @@ describe("summary template", () => {
   it("writes for your team: your brand is 'you', a competitor is named", () => {
     const auckland = words(templateSummary(summaryFacts(metricQ({ filters: AUCKLAND }))));
     expect(auckland).toMatch(/^From December 2025 to November 2026, among people in Auckland, your consideration fell \d+ points, from \d+% to \d+%: a real change\./);
-    expect(auckland).toMatch(/The competitor average went from \d+% to \d+%, so you're \d+ points below it\./);
+    expect(auckland).toMatch(/The competitor average (went from \d+% to \d+%|held at \d+%), so you're \d+ points below it\./);
     expect(auckland).toMatch(/Use Why\? in the legend/);
     expect(auckland).not.toMatch(/Tesla/);
     const byd = words(templateSummary(summaryFacts(funnelQ("byd"))));
-    expect(byd).toMatch(/BYD's awareness rose 6 points/);
+    expect(byd).toMatch(/BYD's awareness rose 8 points/);
     expect(byd).toMatch(/Against you, BYD is ahead on consideration/);
   });
 
@@ -185,8 +190,8 @@ describe("summarize_trend (the Summarize button's tool, for Ask AI and MCP)", ()
 
   it("only says a change is yours alone when there's something to compare it with", async () => {
     const period = { show: "CONSIDERATION", start_period: "2025-12-01", end_period: "2026-11-01", smoothing: "3mo" };
-    // One competitor that fell too: no competitor average, but its real fall counts as the market moving.
-    const pair = await run({ ...period, brand_ids: ["tesla", "toyota"] });
+    // One competitor that fell too (Honda, in Auckland): no competitor average, but its real fall counts as the market moving.
+    const pair = await run({ ...period, filters: ["Region:Auckland"], brand_ids: ["tesla", "honda"] });
     expect(pair.summary).toMatch(/Competitors fell too/);
     expect(pair.summary).not.toMatch(/specific to you/);
     // No competitor shown: no claim either way, just where to look.
@@ -214,12 +219,12 @@ describe("summarize_trend (the Summarize button's tool, for Ask AI and MCP)", ()
     expect(three.brands).toEqual({ count: 3, all: false });
     const byd = await run({ show: "FULL_FUNNEL", brand_id: "byd", brand_ids: ["tesla"], start_period: "2025-12-01", end_period: "2026-11-01" });
     expect(byd).toMatchObject({ view: "full_funnel", brand: "BYD", brands: { count: 11, all: true } });
-    expect(byd.summary).toMatch(/BYD's awareness rose 6 points/);
+    expect(byd.summary).toMatch(/BYD's awareness rose 8 points/);
   });
 
   it("defaults to a 12-month chart ending with the latest month", async () => {
     expect((await run({ show: "USAGE" })).period).toEqual({ from: "December 2025", to: "November 2026", rolling_average_months: 3 });
-    expect((await run({ show: "USAGE", end_period: "2026-06-01" })).period.from).toBe("December 2025");
+    expect((await run({ show: "USAGE", end_period: "2026-06-01" })).period.from).toBe("July 2025"); // 12 months, reaching into the earlier year
   });
 
   it("gives a thin group no values at all: too few people to tell, with the period, the group and the fix", async () => {
@@ -229,9 +234,9 @@ describe("summarize_trend (the Summarize button's tool, for Ask AI and MCP)", ()
     expect(r.summary).toMatch(/^From December 2025 to November 2026, among 25–34-year-old women in Auckland, too few people were surveyed/);
     expect(JSON.stringify(r)).not.toMatch(/real change"|\d+%|"(from|to|change|rank)":\s*\d/);
     // A thin Full funnel names its period and group too.
-    const kia = await run({ show: "FULL_FUNNEL", brand_id: "kia", filters: ["Region:Wellington"] });
+    const kia = await run({ show: "FULL_FUNNEL", brand_id: "kia", filters: ["Region:Wellington"], start_period: "2024-12-01", end_period: "2025-11-01" });
     expect(kia).toMatchObject({ view: "full_funnel", brand: "Kia", reliability: "too few people" });
-    expect(kia.summary).toMatch(/^From December 2025 to November 2026, among people in Wellington, too few people were surveyed in December 2025 to tell how Kia's funnel moved\./);
+    expect(kia.summary).toMatch(/^From December 2024 to November 2025, among people in Wellington, too few people were surveyed in December 2024 to tell how Kia's funnel moved\./);
     expect(kia.stages).toBeUndefined();
   });
 

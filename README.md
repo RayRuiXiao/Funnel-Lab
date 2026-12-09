@@ -16,7 +16,7 @@
 
 <img src="docs/screenshots/funnel-timeline.jpg" alt="Timeline of awareness for all eleven brands with campaign milestones" width="100%" />
 
-**Comparison.** Each brand's last 3 or 6 months against the period just before, as a pair of bars, with the competitor average first. A filled arrow marks a real change, and clicking it asks the assistant why. Comparing a full year, or the same months a year earlier, needs data from before the survey started (December 2025), so those options are shown but can't be picked yet.
+**Comparison.** Each brand's last 3, 6 or 12 months against the period just before, or against the same months a year earlier, as a pair of bars, with the competitor average first. A filled arrow marks a real change, and clicking it asks the assistant why.
 
 **Ask AI.** A chat docked beside the dashboard. It answers from the same tools as the MCP server and keeps survey facts apart from outside web context. The button underneath opens the matching view.
 
@@ -40,7 +40,7 @@ All screenshots use the synthetic data from `npm run seed`, so your local copy s
 
 | Layer                                                   | What it does                                                                                                                                                                                                                                                                                                                                                          |
 | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `server/seed.ts`                                        | Generates ~7,800 respondent-level survey answers over 12 monthly waves, raked to the category's demographic profile. A hidden story is planted for the diagnosis work to find.                                                                                                                                                                                        |
+| `server/seed.ts`                                        | Generates ~15,400 respondent-level survey answers over 24 monthly waves (Dec 2024 – Nov 2026), raked to the category's demographic profile. A hidden story is planted in the latest 12 months for the diagnosis work to find; the calm year before gives every rolling average and year-on-year comparison its full history.                                       |
 | `lib/stats.ts`                                          | Survey statistics: Kish effective sample size, Wilson intervals, two-proportion tests, minimum detectable change, Tracksuit's sample indicator thresholds. Unit-tested.                                                                                                                                                                                               |
 | `server/app.ts`                                         | An HTTP API shaped like **Tracksuit's public API v2**: category views, `start_period`/`end_period`, `filters=["Age:18 to 24 years"]`, `smoothing`, `minimum_indicator`, signed cursor pagination and the `{code, message, error_code}` error envelope. Contract-tested.                                                                                               |
 | `client/`                                               | React + Tailwind dashboard (Quicksand, lucide icons): Funnel, Timeline, Comparison, Conversion, Statements, Category profile.                                                                                                                                                                                                                                         |
@@ -59,7 +59,7 @@ Requires Node ≥ 22.5 (uses the built-in `node:sqlite`).
 
 ```bash
 npm install
-npm run seed      # writes data/funnel-lab.db
+npm run seed      # writes data/funnel-lab-2y.db
 npm run dev       # API on :8787, dashboard on http://localhost:5173
 npm run check     # typecheck + tests
 ```

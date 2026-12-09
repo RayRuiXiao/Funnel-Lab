@@ -20,7 +20,7 @@
 // search (the right pages never came back) or the model (it saw them and judged nothing qualified).
 
 import { z } from "zod";
-import { BRANDS, WAVES, isOfficialSource, type BrandId } from "../lib/domain.ts";
+import { BRANDS, LATEST_YEAR_START, WAVES, isOfficialSource, type BrandId } from "../lib/domain.ts";
 import { eventsChanged } from "./cache.ts";
 import { getDb } from "./db.ts";
 import { ApiError } from "./errors.ts";
@@ -162,12 +162,15 @@ export interface SearchResult {
   query: string;
 }
 
-/** What to look for: optional words (a model, an offer, a theme) and months (YYYY-MM, inside the survey). */
+/**
+ * What to look for: optional words (a model, an offer, a theme) and months (YYYY-MM, inside the survey).
+ * Without months it searches the dashboard's year, the latest 12 months; earlier survey months can be asked for.
+ */
 export interface FindOptions { keywords?: string; from?: string; to?: string }
 
 export async function findCampaigns(brandId: BrandId, opts: FindOptions = {}): Promise<SearchResult> {
   const name = brandName(brandId);
-  const from = opts.from ?? WAVES[0].slice(0, 7);
+  const from = opts.from ?? WAVES[LATEST_YEAR_START].slice(0, 7);
   const to = opts.to ?? WAVES.at(-1)!.slice(0, 7);
   const years = [...new Set([from, to].map((m) => m.slice(0, 4)))].join("–");
   const keywords = opts.keywords?.trim() || null;

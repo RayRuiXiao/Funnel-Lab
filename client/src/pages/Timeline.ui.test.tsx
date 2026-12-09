@@ -4,13 +4,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useCallback, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BRANDS, METRICS, WAVES, brandName, type Metric } from "../../../lib/domain.ts";
+import { BRANDS, LATEST_WAVE, LATEST_YEAR_START, METRICS, WAVES, brandName, type Metric } from "../../../lib/domain.ts";
 import type { FunnelItem, FunnelParams } from "../api.ts";
 import { ViewContext, initialState, type ViewState } from "../state.ts";
 import { ASK, type AskDetail } from "../useAsync.ts";
 import { Timeline } from "./Timeline.tsx";
 
-// Every brand's funnel, flat over the year except consideration, which falls 11 points (a real change).
+// Every brand's funnel, flat over the dashboard's year (Dec 2025 – Nov 2026) except consideration, which falls 11 points (a real change).
 const BASE: Record<Metric, number> = { PROMPTED_AWARENESS: 0.8, CONSIDERATION: 0.4, INVESTIGATION: 0.2, USAGE: 0.15, PREFERENCE: 0.1 };
 const fake = vi.hoisted(() => ({ funnel: vi.fn() }));
 function series(p: FunnelParams): FunnelItem[] {
@@ -18,7 +18,7 @@ function series(p: FunnelParams): FunnelItem[] {
   return (p.brand_ids ?? []).flatMap((brand_id, b) =>
     (p.metrics ?? []).flatMap((metric) =>
       Array.from({ length: to - from + 1 }, (_, k) => {
-        const percent = BASE[metric] - b * 0.01 - (metric === "CONSIDERATION" ? 0.01 * (from + k) : 0);
+        const percent = BASE[metric] - b * 0.01 - (metric === "CONSIDERATION" ? 0.01 * (from + k - LATEST_YEAR_START) : 0);
         return {
           period: WAVES[from + k], brand_id, brand_name: brandName(brand_id), is_account_brand: brand_id === "tesla", metric, change: null,
           value: { percent }, precision: { n_eff: 2000, ci: [percent - 0.02, percent + 0.02], moe: 0.02 }, sample: { size: 2000, indicator: "RELIABLE" },
@@ -128,7 +128,7 @@ describe("the Timeline's Show trends for", () => {
     // Only consideration moved, so only it has a Why?.
     expect(screen.getAllByRole("button", { name: /^Why did/ }).map((b) => b.getAttribute("aria-label"))).toEqual(["Why did Consideration fall? Ask AI"]);
     fireEvent.click(screen.getByRole("button", { name: "Why did Consideration fall? Ask AI" }));
-    expect(asked.at(-1)!.call).toMatchObject({ name: "diagnose_change", input: { brand_id: "byd", metric: "CONSIDERATION", from_period: WAVES[0], end_period: WAVES[11] } });
+    expect(asked.at(-1)!.call).toMatchObject({ name: "diagnose_change", input: { brand_id: "byd", metric: "CONSIDERATION", from_period: WAVES[LATEST_YEAR_START], end_period: WAVES[LATEST_WAVE] } });
     expect(asked.at(-1)!.question).toMatch(/^Why did BYD's consideration fall 11 points/);
 
     await showTrendsFor("Full funnel", "Consideration", "Consideration over time");
@@ -144,7 +144,7 @@ describe("the Timeline's Show trends for", () => {
       question: `Summarize this view: Awareness, Dec 2025 — Nov 2026, 3-month average, all demographics, ${BRANDS.length} brands.`,
       call: {
         name: "summarize_trend",
-        input: { show: "PROMPTED_AWARENESS", brand_ids: BRANDS.map((b) => b.id), filters: [], start_period: WAVES[0], end_period: WAVES[11], smoothing: "3mo" },
+        input: { show: "PROMPTED_AWARENESS", brand_ids: BRANDS.map((b) => b.id), filters: [], start_period: WAVES[LATEST_YEAR_START], end_period: WAVES[LATEST_WAVE], smoothing: "3mo" },
       },
     });
     await showTrendsFor("Awareness", "Full funnel", "Full funnel over time for Tesla");

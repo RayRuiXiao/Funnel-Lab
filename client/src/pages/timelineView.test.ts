@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BRANDS, METRICS, WAVES, type BrandId, type Metric } from "../../../lib/domain.ts";
+import { BRANDS, LATEST_YEAR_START as Y, METRICS, WAVES, type BrandId, type Metric } from "../../../lib/domain.ts";
 import type { FunnelItem } from "../api.ts";
 import {
   ACCENT_COLORS, CHANGE_COLOR, FULL_FUNNEL, STAGE_COLOR, chartTitle, legendRows, parseTrendLink, seriesQuery, summaryAsk, trendCsvRows, trendLines, trendLinkParams, type TrendView,
@@ -124,30 +124,30 @@ describe("Timeline share links and data", () => {
   it("give a CSV row per line and month, with the range, people and months averaged", () => {
     const point = (brand_id: BrandId, metric: Metric, wave: number) =>
       ({ brand_id, metric, period: WAVES[wave], value: { percent: 0.4567 }, precision: { ci: [0.41, 0.502] }, sample: { size: 150, indicator: "DIRECTIONAL" } }) as unknown as FunnelItem;
-    const rows = trendCsvRows(consideration, trendLines(consideration, [point("byd", "CONSIDERATION", 0), point("byd", "CONSIDERATION", 5)]), 3, "Female");
+    const rows = trendCsvRows(consideration, trendLines(consideration, [point("byd", "CONSIDERATION", 0) /* the survey's first month */, point("byd", "CONSIDERATION", 5)]), 3, "Female");
     expect(rows).toEqual([
       ["Month", "Brand", "Metric", "Value (%)", "Likely low (%)", "Likely high (%)", "People", "Reliability", "Months averaged", "Demographics"],
-      ["2025-12", "BYD", "Consideration", "45.7", "41.0", "50.2", 150, "Directional", 1, "Female"],
-      ["2026-05", "BYD", "Consideration", "45.7", "41.0", "50.2", 150, "Directional", 3, "Female"],
+      ["2024-12", "BYD", "Consideration", "45.7", "41.0", "50.2", 150, "Directional", 1, "Female"],
+      ["2025-05", "BYD", "Consideration", "45.7", "41.0", "50.2", 150, "Directional", 3, "Female"],
     ]);
     const funnelRows = trendCsvRows(bydFunnel, trendLines(bydFunnel, [point("byd", "USAGE", 4)]), 1, "All demographics");
-    expect(funnelRows[1].slice(0, 3)).toEqual(["2026-04", "BYD", "Usage"]);
+    expect(funnelRows[1].slice(0, 3)).toEqual(["2025-04", "BYD", "Usage"]);
   });
 });
 
 describe("Summarize", () => {
   const ALL = BRANDS.map((b) => b.id);
   it("asks Ask AI about the view on screen, naming it, with the summarize_trend call for exactly that view", () => {
-    const awareness = summaryAsk({ view: { kind: "metric", metric: "PROMPTED_AWARENESS" }, from: 0, to: 11, rolling: 3, filters: [], brands: ALL });
+    const awareness = summaryAsk({ view: { kind: "metric", metric: "PROMPTED_AWARENESS" }, from: Y, to: Y + 11, rolling: 3, filters: [], brands: ALL });
     expect(awareness.question).toBe(`Summarize this view: Awareness, Dec 2025 — Nov 2026, 3-month average, all demographics, ${ALL.length} brands.`);
     expect(awareness.call).toEqual({
       name: "summarize_trend",
-      input: { show: "PROMPTED_AWARENESS", brand_ids: ALL, filters: [], start_period: WAVES[0], end_period: WAVES[11], smoothing: "3mo" },
+      input: { show: "PROMPTED_AWARENESS", brand_ids: ALL, filters: [], start_period: WAVES[Y], end_period: WAVES[Y + 11], smoothing: "3mo" },
     });
-    const funnel = summaryAsk({ view: { kind: "funnel", brand: "byd" }, from: 5, to: 10, rolling: 1, filters: ["Gender:Female", "Region:Auckland"], brands: ["tesla"] });
+    const funnel = summaryAsk({ view: { kind: "funnel", brand: "byd" }, from: Y + 5, to: Y + 10, rolling: 1, filters: ["Gender:Female", "Region:Auckland"], brands: ["tesla"] });
     expect(funnel.question).toBe("Summarize this view: Full funnel for BYD, May 2026 — Oct 2026, no rolling average, Female, Auckland.");
     expect(funnel.call.input).toEqual({
-      show: FULL_FUNNEL, brand_id: "byd", filters: ["Gender:Female", "Region:Auckland"], start_period: WAVES[5], end_period: WAVES[10], smoothing: "1mo",
+      show: FULL_FUNNEL, brand_id: "byd", filters: ["Gender:Female", "Region:Auckland"], start_period: WAVES[Y + 5], end_period: WAVES[Y + 10], smoothing: "1mo",
     });
   });
 });

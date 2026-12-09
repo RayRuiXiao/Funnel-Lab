@@ -1,7 +1,7 @@
 // Performance guard for the profile endpoint: one aggregate per dimension, shared by every
 // brand, and cached, with results identical to profiling each brand on its own.
 import { describe, expect, it } from "vitest";
-import { BRANDS, LATEST_WAVE, type BrandId } from "../lib/domain.ts";
+import { BRANDS, LATEST_WAVE, LATEST_YEAR_START, type BrandId } from "../lib/domain.ts";
 import { getDb } from "./db.ts";
 import { averagePoint, clearAggregateCache, conversion, funnelSeries, profile } from "./metrics.ts";
 import { warmCache } from "./warm.ts";
@@ -48,10 +48,11 @@ describe("profile performance", () => {
     const n = countQueries(() => {
       profile(brands, "PROMPTED_AWARENESS", latest);
       conversion(latest, {});
-      funnelSeries({ start: 0, end: LATEST_WAVE, smoothing: 3, filters: {}, minimum_indicator: "INSUFFICIENT" });
+      // The Timeline's year, at each rolling average it offers beyond a month.
+      for (const smoothing of [3, 6, 12]) funnelSeries({ start: LATEST_YEAR_START, end: LATEST_WAVE, smoothing, filters: {}, minimum_indicator: "INSUFFICIENT" });
     });
     expect(n).toBe(0);
-  });
+  }, 20_000); // the whole start-up warm-up, ~2.5 s locally and slower on CI's runners
 });
 
 /** Async variant: counts queries (any table matching `table`) while an async call runs. */
