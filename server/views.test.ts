@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { monthsOf, viewsFor } from "./views.ts";
+import { comparisonMonths, monthsOf, viewsFor } from "./views.ts";
 
 describe("dashboard buttons for a chat answer", () => {
   it("maps the tools an answer used to the matching page, metric and filters", () => {
@@ -10,6 +10,8 @@ describe("dashboard buttons for a chat answer", () => {
     ]);
     expect(views).toEqual([
       { page: "funnel/timeline", metric: "CONSIDERATION", filters: ["Age:18 to 24 years", "Region:Auckland"], brand: undefined, label: "Open Timeline · Consideration · 18 to 24 years, Auckland" },
+      // A diagnosis of the latest 3 months against the 3 before (the default) is also a Comparison view.
+      { page: "funnel/comparison", metric: "CONSIDERATION", filters: ["Age:18 to 24 years", "Region:Auckland"], brand: undefined, months: 3, label: "Open Comparison · Consideration · 18 to 24 years, Auckland · Last 3 months" },
       { page: "statements", metric: "PROMPTED_AWARENESS", filters: [], label: "Open Statements · Awareness" },
     ]);
   });
@@ -56,5 +58,25 @@ describe("dashboard buttons for a chat answer", () => {
     expect(v).toMatchObject({ page: "funnel/timeline", smoothing: "12mo", label: "Open Timeline · Usage · 12-month averages" });
     expect(monthsOf("1y")).toBe(12);
     expect([monthsOf("0mo"), monthsOf("13mo"), monthsOf("3"), monthsOf(undefined)]).toEqual([undefined, undefined, undefined, undefined]);
+  });
+
+  it("opens a Why? from the Comparison page there, with its months in the link rather than the dashboard's Date range", () => {
+    const why = { brand_id: "byd", metric: "PROMPTED_AWARENESS", filters: ["Gender:Female"], from_period: "2026-05-01", end_period: "2026-11-01", smoothing: "6mo" };
+    expect(viewsFor([{ name: "diagnose_change", input: why, ok: true }])).toEqual([
+      { page: "funnel/timeline", metric: "PROMPTED_AWARENESS", filters: ["Gender:Female"], brand: "byd", smoothing: "6mo", label: "Open Timeline · Awareness · Female · 6-month averages" },
+      { page: "funnel/comparison", metric: "PROMPTED_AWARENESS", filters: ["Gender:Female"], brand: "byd", months: 6, label: "Open Comparison · Awareness · Female · Last 6 months" },
+    ]);
+  });
+
+  it("offers no Comparison view for a comparison that page can't show", () => {
+    const pages = (input: object) => viewsFor([{ name: "diagnose_change", input, ok: true }]).map((v) => v.page);
+    expect(pages({ from_period: "2026-02-01", end_period: "2026-11-01", smoothing: "3mo" })).toEqual(["funnel/timeline"]); // not the months just before
+    expect(pages({ end_period: "2026-08-01", smoothing: "3mo" })).toEqual(["funnel/timeline"]); // doesn't end with the latest month
+    expect(pages({ smoothing: "12mo" })).toEqual(["funnel/timeline"]); // needs the year before the survey started
+    expect(pages({ smoothing: "1mo" })).toEqual(["funnel/timeline"]); // not a period the page offers
+    expect(pages({ smoothing: "5mo" })).toEqual(["funnel/overview"]); // a 5-month date range opens on the Funnel overview
+    expect(viewsFor([{ name: "get_trend", input: {}, ok: true }]).map((v) => v.page)).toEqual(["funnel/timeline"]);
+    expect(comparisonMonths({ smoothing: "1y" })).toBeNull();
+    expect(comparisonMonths({ smoothing: "6mo" })).toBe(6);
   });
 });

@@ -109,7 +109,7 @@ curl -G "localhost:8787/v2/category-views/cv_new_cars_nz/funnel" \
   "change": { "vs_period": "2026-08-01", "diff": -0.065, "p_value": 0.0007, "is_significant": true } }
 ```
 
-`change` compares against the previous window that doesn't overlap this one (for `3mo`, three months earlier). Overlapping rolling windows share respondents, so testing one against the other would be invalid.
+`change` compares against the previous window that doesn't overlap this one (for `3mo`, three months earlier). Overlapping rolling windows share respondents, so testing one against the other would be invalid. With `6mo` ending November 2026 that's December 2025 – May 2026 (the dashboard's Comparison page reads it this way: the last 6 months against the preceding 6). `change` is `null` when that window would start before the first wave, as it does for `12mo`.
 
 ### `GET /v2/category-views/{id}/conversion`
 
@@ -152,7 +152,7 @@ Who a brand's funnel is made of, across every demographic slice at once. `metric
 
 ### `GET /v2/labs/category-views/{id}/reliability`
 
-Whether a cut can be trusted and, if it can't, what would fix it. Parameters: `filters`, `metric` (default `CONSIDERATION`), `brand_id` (default the account brand), `end_period`, `smoothing`.
+Whether a cut can be trusted and, if it can't, what would fix it. Parameters: `filters`, `metric` (default `CONSIDERATION`), `brand_id` (default the account brand), `end_period`, `smoothing`, and `max_smoothing`: the longest period the page can show (the dashboard's Comparison page sends `6mo`, since it can't compare 12 months yet), so no "use more months" fix goes past it. It's applied before the best three free fixes are picked, so a fix the page can't use never pushes out one it can.
 
 ```json
 { "group": "Female · 18 to 24 years · Auckland",
@@ -164,6 +164,20 @@ Whether a cut can be trusted and, if it can't, what would fix it. Parameters: `f
 ```
 
 Each fix's `apply` holds the parameters to send next. The last fix offered may be a sample boost.
+
+### `GET /v2/labs/category-views/{id}/competitor-average`
+
+The competitors' average for each period and metric, worked out from respondent rows. Same parameters as [`funnel`](#get-v2category-viewsidfunnel); `brand_ids` sets which brands are shown, and the average covers those except the account brand (default: every competitor). It needs two or more competitors (`422 validation_failed` otherwise). The dashboard's Comparison page uses it for its Competitor Average card.
+
+```json
+{ "period": "2026-11-01", "metric": "PROMPTED_AWARENESS", "competitors": ["toyota", "honda", "…"],
+  "value": { "percent": 0.817, "weight": 3125.7, "base_weight": 3826.0 },
+  "sample": { "indicator": "RELIABLE", "size": 3826 },
+  "precision": { "n_eff": 35064, "ci": [0.813, 0.821], "moe": 0.004 },
+  "change": { "vs_period": "2026-05-01", "diff": 0.013, "p_value": 0.000004, "is_significant": true } }
+```
+
+Each item is shaped like a funnel item without a brand. For every respondent it takes the share of the competitors they're at that stage for (aware of 7 of 10 is 0.7), then averages those shares with the survey weights. That equals the mean of the competitors' percentages. Its spread comes from the same rows, as the variance of a weighted mean, Σw²(x − x̄)² / (Σw)². This accounts for each person answering for every competitor, so the average is tested correctly rather than as if the brands were separate samples. `precision.n_eff` is the sample size a simple random sample would need for the same precision. It can exceed `sample.size`, because each person contributes an answer for every competitor. `ci`, `moe` and `change` are worked out from it exactly as for a brand, and `change` is against the previous window that doesn't overlap, as on `funnel`.
 
 ### `POST /v2/labs/category-views/{id}/boost-leads` · `GET` the same path
 
@@ -318,7 +332,7 @@ The response is `{ reply, tool_calls, pending_boost, model }`:
 |---|---|
 | `tool_calls` | Each tool the model ran: `name`, `title`, `input` and `ok`. |
 | `pending_boost` | A boost the model proposed. It isn't sent until the user confirms (see `boost-leads`). |
-| `views` | Up to three dashboard views behind the answer, worked out from the tools it used: `{ page, label, metric?, filters, brand?, end_period?, smoothing? }` (the period only when it isn't the default; `1y` reads as `12mo`). A trend or a "why" opens the Timeline when its `smoothing` is one of the Timeline's rolling averages (`1mo`, `3mo`, `6mo`, `12mo`); any other length opens the Funnel overview with that date range. The chat shows them as "Open …" buttons, which open exactly that view. |
+| `views` | Up to three dashboard views behind the answer, worked out from the tools it used: `{ page, label, metric?, filters, brand?, end_period?, smoothing?, months? }` (the period only when it isn't the default; `1y` reads as `12mo`). A trend or a "why" opens the Timeline when its `smoothing` is one of the Timeline's rolling averages (`1mo`, `3mo`, `6mo`, `12mo`); any other length opens the Funnel overview with that date range. A "why" about the latest 3 or 6 months against the same number of months just before (a Why? from the Comparison page, or the default diagnosis) also gets a `funnel/comparison` view. Its period is `months`, which the dashboard opens as `?months=N`, leaving the Date range alone. The chat shows them as "Open …" buttons, which open exactly that view. |
 
 The tools are the same ones the MCP server exposes ([`server/tools.ts`](../server/tools.ts)), plus one chat-only tool:
 

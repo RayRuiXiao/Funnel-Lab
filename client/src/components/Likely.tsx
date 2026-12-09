@@ -4,6 +4,7 @@
 //   Bars       → |--•--| on the bar's own scale: caps at the low and high ends, a ring on the bar's end
 //   Dots       → a shaded capsule for highlighted brands, hollow dots for the rest
 //   Rates      → a dashed chip
+//   Columns    → the same |--•--| standing up a Comparison bar (VRange in pages/Comparison.tsx)
 import type { CSSProperties, ReactNode } from "react";
 import type { Indicator } from "../../../lib/domain.ts";
 import { pct } from "../api.ts";

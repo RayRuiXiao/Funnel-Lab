@@ -40,7 +40,7 @@ flowchart LR
 | API | `server/app.ts` | v2-shaped routes, zod validation, the `{code, message, error_code}` error envelope, and HMAC-signed `next_token` cursors bound to the query. |
 | Features | `reliability.ts`, `diagnose.ts` | The reliability fixer and root-cause diagnosis. Both are deterministic; the LLM never decides anything. |
 | AI surfaces | `tools.ts`, `mcp.ts`, `chat.ts` | One tool registry, exposed over MCP and through the in-app chat. |
-| Client | `client/src` | React 18, Tailwind v4 and hash routing. One shared view state across pages: filters, brands, the snapshot pages' date range, and the Timeline's span and rolling average (kept apart, so one never turns into the other). |
+| Client | `client/src` | React 18, Tailwind v4 and hash routing. One shared view state across pages: filters, brands, the snapshot pages' date range, and the Timeline's span and rolling average (kept apart, so one never turns into the other). Comparison keeps its own period ("Last 3/6 months" against the months before): it doesn't use or change the Date range, an Ask AI link carries it as `?months=N`, and the page tells Ask AI what it compares. |
 
 ### Request flow: "why did consideration drop?"
 

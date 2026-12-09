@@ -40,7 +40,8 @@ export interface BoostEstimate {
   notes: string[];
 }
 
-export interface ReliabilityQuery { filters: Filters; metric: Metric; brand_id: BrandId; end?: number; smoothing?: number }
+/** `max_smoothing`: the longest period the page can show; longer-period fixes past it aren't offered. */
+export interface ReliabilityQuery { filters: Filters; metric: Metric; brand_id: BrandId; end?: number; smoothing?: number; max_smoothing?: number }
 
 const pctTxt = (x: number) => `${Math.round(x * 100)}%`;
 
@@ -93,7 +94,7 @@ export function reliabilityReport(q: ReliabilityQuery) {
   };
 
   if (ind !== "RELIABLE") {
-    for (const sm of [6, 12].filter((m) => m > smoothing && m <= end + 1)) {
+    for (const sm of [6, 12].filter((m) => m > smoothing && m <= end + 1 && m <= (q.max_smoothing ?? 12))) {
       const r = tryCut(q.filters, sm);
       candidates.push({
         // Neutral words: the dashboard shows this as a longer date range or a longer rolling average.

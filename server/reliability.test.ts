@@ -41,6 +41,16 @@ describe("reliability report", () => {
     for (const f of body.fixes.filter((x: any) => x.cost === "free")) expect(f.apply.smoothing ?? f.apply.filters).toBeDefined();
   });
 
+  it("never offers more months than the page can show (max_smoothing), and ranks its best fixes among the rest", async () => {
+    const thin = ["Gender:Female", "Age:65+ years"];
+    const titles = async (extra: Record<string, string>) =>
+      (await reliability(thin, { smoothing: "3mo", ...extra })).body.fixes.filter((f: any) => f.cost === "free").map((f: any) => f.title);
+    expect(await titles({})).toEqual(["Use 6 months of data", "Add 55 to 64 years", "Use 12 months of data"]);
+    // The 12-month fix is left out before the best three are picked, so the next-best fix takes its place.
+    expect(await titles({ max_smoothing: "6mo" })).toEqual(["Use 6 months of data", "Add 55 to 64 years", "Remove the age filter"]);
+    expect((await reliability(thin, { max_smoothing: "13mo" })).status).toBe(400);
+  });
+
   it("always ends with a paid boost estimate (a range, with the rolling-window lag)", async () => {
     const { body } = await reliability(["Gender:Male", "Age:18 to 24 years", "Region:Wellington"]);
     const boost = body.fixes.at(-1);

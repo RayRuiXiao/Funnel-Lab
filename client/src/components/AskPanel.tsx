@@ -6,7 +6,10 @@ import { ArrowUpRight, Check, Globe, Loader2, PanelRight, PictureInPicture2, Sen
 import { useEffect, useReducer, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { ApiRequestError, chatApi, labs, type ChatReply, type ChatTurn, type DashboardView, type PendingBoost } from "../api.ts";
 import { ACCOUNT_BRAND, WAVES, plainGroup, type AskCall } from "../../../lib/domain.ts";
-import { OPEN_PARAM, activePeriod, comparisonOf, dashboardContext, smoothingOf, toFilterStrings, useView, viewStateFor, type PeriodKind, type ViewState } from "../state.ts";
+import {
+  OPEN_PARAM, activePeriod, comparisonOf, dashboardContext, smoothingOf, toFilterStrings, usePagePeriod, useView, viewStateFor,
+  type PagePeriod, type PeriodKind, type ViewState,
+} from "../state.ts";
 import { ASK, type AskDetail } from "../useAsync.ts";
 import { Markdown } from "./Markdown.tsx";
 
@@ -18,13 +21,14 @@ interface Shown { role: "user" | "assistant"; content: string; reply?: ChatReply
  * The period is the page's: its date range, or on the Timeline the rolling window behind the last point.
  * The "why" compares exactly what the page compares (a date range with the months just before, or the
  * Timeline's first point with its last), and isn't offered when the page has nothing it can compare.
+ * `page`: a page with its own period (Comparison) asks about what it shows, not the dashboard's Date range.
  */
-export function suggestions(s: ViewState, kind: PeriodKind): { question: string; call: AskCall }[] {
+export function suggestions(s: ViewState, kind: PeriodKind, page?: PagePeriod | null): { question: string; call: AskCall }[] {
   const filters = toFilterStrings(s.filters);
   const among = filters.length ? ` among ${plainGroup(filters)}` : "";
-  const p = activePeriod(s, kind);
+  const p = page ? { end: page.end, months: page.months } : activePeriod(s, kind);
   const period = { end_period: WAVES[p.end], smoothing: smoothingOf(p) };
-  const cmp = comparisonOf(s, kind);
+  const cmp = page ?? comparisonOf(s, kind);
   return [
     ...(cmp
       ? [{
@@ -94,11 +98,15 @@ function ViewButtons({ views }: { views: DashboardView[] }) {
   // as that page shows it (a date range, or the Timeline's rolling average), every brand, only this
   // view's filters, and (via OPEN_PARAM) a freshly mounted page, so its own choices (metric,
   // highlighted brands, hidden rows) start from the link.
+  // Comparison has its own period, which goes in the link (`months`): the Date range and the Timeline's
+  // period stay as they are, so opening it changes no other page.
   const open = (v: DashboardView) => {
-    set(viewStateFor(state.viewId, v));
+    const next = viewStateFor(state.viewId, v);
+    set(v.page === "funnel/comparison" ? { ...next, range: state.range, trend: state.trend } : next);
     const q = new URLSearchParams();
     if (v.metric) q.set("metric", v.metric);
     if (v.brand) q.set("brand", v.brand);
+    if (v.months) q.set("months", String(v.months));
     q.set(OPEN_PARAM, String(Date.now()));
     window.location.hash = `#/${v.page}?${q}`;
   };
@@ -233,6 +241,7 @@ export type AskMode = "closed" | "float" | "docked";
 
 export function AskPanel({ mode, onMode }: { mode: AskMode; onMode: (m: AskMode) => void }) {
   const { state, kind } = useView();
+  const page = usePagePeriod();
   const [shown, setShown] = useState<Shown[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -254,7 +263,8 @@ export function AskPanel({ mode, onMode }: { mode: AskMode; onMode: (m: AskMode)
     setBusy(true);
     setError(null);
     // Tell the model what the dashboard is showing, so "this group" or "this period" means something.
-    const context = dashboardContext(state, kind);
+    // A page with its own period (Comparison) describes itself.
+    const context = page?.note ?? dashboardContext(state, kind);
     const history: ChatTurn[] = next.map((m, i) => ({ role: m.role, content: i === next.length - 1 && !call ? `${m.content}\n\n${context}` : m.content }));
     try {
       const reply = await chatApi.send(state.viewId, history, call);
@@ -325,7 +335,7 @@ export function AskPanel({ mode, onMode }: { mode: AskMode; onMode: (m: AskMode)
       <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-4">
         {shown.length === 0 && (
           <div className="space-y-2">
-            {suggestions(state, kind).map((s) => (
+            {suggestions(state, kind, page).map((s) => (
               <button key={s.question} onClick={() => ask(s.question, s.call)} className="block w-full rounded-xl bg-white px-3 py-2 text-left text-sm hover:bg-lavender-50">{s.question}</button>
             ))}
           </div>

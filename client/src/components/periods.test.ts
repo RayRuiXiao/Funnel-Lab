@@ -17,6 +17,12 @@ describe("the page's period in Ask AI's suggested questions", () => {
     expect(why(s, "range")?.call.input).toMatchObject({ from_period: "2026-05-01", end_period: "2026-11-01", smoothing: "6mo" });
     expect(why(initialState("cv"), "trend")?.call.input).toMatchObject({ from_period: "2025-12-01", end_period: "2026-11-01", smoothing: "3mo" });
   });
+  it("on a page with its own period (Comparison), asks about what that page compares, not the Date range", () => {
+    const page = { from: 5, end: 11, months: 6, note: "(Dashboard context: …)" };
+    const qs = suggestions(initialState("cv"), "range", page);
+    expect(qs.find((q) => q.call.name === "diagnose_change")?.call.input).toMatchObject({ from_period: "2026-05-01", end_period: "2026-11-01", smoothing: "6mo" });
+    expect(qs.find((q) => q.call.name === "check_reliability")?.call.input).toMatchObject({ end_period: "2026-11-01", smoothing: "6mo" });
+  });
   it("doesn't offer the why when the page has nothing to compare (it would only fail)", () => {
     const year = { ...s, range: { from: 0, to: 11 }, trend: { months: 12, to: 11, rolling: 12 } };
     for (const kind of ["range", "trend"] as const) {
