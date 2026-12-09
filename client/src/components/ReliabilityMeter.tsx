@@ -10,10 +10,12 @@ import { periodOf, periodPatch, smoothingOf, toFilterStrings, usePeriod, useView
 import { useAsync } from "../useAsync.ts";
 import { RangeEnd, barPos } from "./Likely.tsx";
 
+// Reliable is the Why? badges' green (mint-600) on light tints of it, so the two read as one family.
+// `soft`: how the chip's "· 1,939 people" is set back; the green keeps full strength (it's lighter text).
 const TONE = {
-  green: { dot: "bg-emerald-500", chip: "border-emerald-200 bg-emerald-50 text-emerald-800", bar: "bg-emerald-400" },
-  amber: { dot: "bg-amber-500", chip: "border-amber-200 bg-amber-50 text-amber-800", bar: "bg-amber-400" },
-  red: { dot: "bg-red-500", chip: "border-red-200 bg-red-50 text-red-700", bar: "bg-red-400" },
+  green: { dot: "bg-mint-600", chip: "border-mint-600-edge bg-mint-600-tint text-mint-600", soft: "" },
+  amber: { dot: "bg-amber-500", chip: "border-amber-200 bg-amber-50 text-amber-800", soft: "opacity-80" },
+  red: { dot: "bg-red-500", chip: "border-red-200 bg-red-50 text-red-700", soft: "opacity-80" },
 };
 const toneOf = (i: Indicator) => (i === "RELIABLE" ? "green" : i === "DIRECTIONAL" ? "amber" : "red");
 const ICON = { extend_period: CalendarRange, widen_filter: Users, remove_filter: Filter, boost: Rocket };
@@ -199,7 +201,7 @@ export function ReliabilityMeter({ metric = "CONSIDERATION", brand, periods }: {
         <span className={`size-2 rounded-full ${TONE[tone].dot}`} aria-hidden />
         <span className="font-semibold">{r.status.label}</span>
         {/* Left out on a medium-width card, where the chip shares a line with the "Filtered by" text (see FilteredBy). */}
-        <span className="hidden opacity-80 @max-md:inline @xl:inline">· {r.sample.size.toLocaleString()} people</span>
+        <span className={`hidden @max-md:inline @xl:inline ${TONE[tone].soft}`}>· {r.sample.size.toLocaleString()} people</span>
         <ChevronRight className={`size-3.5 transition-transform ${open ? "rotate-90" : ""}`} aria-hidden />
       </button>
 

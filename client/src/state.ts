@@ -225,13 +225,22 @@ export const fromFilterStrings = (fs: string[]): ViewState["filters"] => {
 export const OPEN_PARAM = "open";
 
 export function useHashParam(name: string): string | null {
-  const read = () => new URLSearchParams(window.location.hash.split("?")[1] ?? "").get(name);
+  return useHashQuery().get(name);
+}
+
+/**
+ * The hash route's whole query (#/page?metric=CONSIDERATION&brand=byd), as one value. A page that reads
+ * several params parses this once, so it never sees a mix of the old link's params and the new one's.
+ * Each hashchange gives a new object, even for a query seen before: the Timeline rewrites its address as
+ * the view changes (without a hashchange), so pasting the first link again must still count.
+ */
+export function useHashQuery(): URLSearchParams {
+  const read = () => new URLSearchParams(window.location.hash.split("?")[1] ?? "");
   const [value, setValue] = useState(read);
   useEffect(() => {
     const on = () => setValue(read());
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return value;
 }

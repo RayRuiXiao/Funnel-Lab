@@ -27,7 +27,7 @@ import { ShareMenu } from "../components/ShareMenu.tsx";
 import { SummarizeButton, SummaryPanel, useSummary } from "../components/Summary.tsx";
 import { twoProportionTest } from "../../../lib/stats.ts";
 import { fileName, shareQuery, shareUrl } from "../share.ts";
-import { monthsBehind, toFilterStrings, trendWaves, useHashParam, useView, whyAsk } from "../state.ts";
+import { OPEN_PARAM, monthsBehind, toFilterStrings, trendWaves, useHashQuery, useView, whyAsk } from "../state.ts";
 import { askAi, useAsync } from "../useAsync.ts";
 import { DISPLAY_OPTIONS, RECOMMENDED, encodeDisplay, isRecommended, parseDisplay, rememberDisplay, rememberedDisplay, type DisplayOption } from "./timelineDisplay.ts";
 import {
@@ -403,12 +403,14 @@ export function Timeline() {
   // Links (Ask AI's "Open …" buttons): ?metric=CONSIDERATION&brand=byd opens that metric for all brands
   // with BYD highlighted; ?show=full-funnel&brand=byd opens BYD's full funnel. A share link adds the
   // exact highlighted lines (lines=…) and Display options (display=…); App reads its period and filters.
-  const showParam = useHashParam("show");
-  const metricParam = useHashParam("metric");
-  const brandParam = useHashParam("brand");
-  const linesParam = useHashParam("lines");
-  const displayParam = useHashParam("display");
-  const [link] = useState(() => parseTrendLink({ show: showParam, metric: metricParam, brand: brandParam, lines: linesParam }));
+  // The whole query is read as one value and parsed once, so a new link is never mixed with the old one's
+  // params (a Full funnel brand turning into a highlight on a metric, say).
+  const q = useHashQuery();
+  const linked = useMemo(
+    () => ({ ...parseTrendLink({ show: q.get("show"), metric: q.get("metric"), brand: q.get("brand"), lines: q.get("lines") }), display: parseDisplay(q.get("display")) }),
+    [q],
+  );
+  const [link] = useState(linked);
   const [show, setShow] = useState<ShowValue>(link.show ?? "PROMPTED_AWARENESS");
   const [funnelBrand, setFunnelBrand] = useState<BrandId>(link.show === FULL_FUNNEL && link.brand ? link.brand : ACCOUNT_BRAND);
   // Highlighted lines, kept apart so switching back restores each: brands for a metric, stages in Full funnel (all five to start).
@@ -417,19 +419,19 @@ export function Timeline() {
   );
   const [stages, setStages] = useState<string[]>(() => (link.show === FULL_FUNNEL && link.lines ? link.lines : [...METRICS]));
   // Display: what the chart draws besides its lines. Kept while moving around the app, like Conversion's.
-  const [display, setDisplayState] = useState<DisplayOption[]>(() => parseDisplay(displayParam) ?? rememberedDisplay());
+  const [display, setDisplayState] = useState<DisplayOption[]>(() => link.display ?? rememberedDisplay());
   const setDisplay = (on: DisplayOption[]) => setDisplayState(rememberDisplay(on));
+  // A new link without a remount (same `open`, or pasted into this tab).
   useEffect(() => {
-    const l = parseTrendLink({ show: showParam, metric: metricParam, brand: brandParam, lines: linesParam });
+    const l = linked;
     if (l.show) setShow(l.show);
     if (l.show === FULL_FUNNEL) {
       setFunnelBrand(l.brand!);
       if (l.lines) setStages(l.lines);
     } else if (l.lines) setPicked(l.lines);
     else if (l.brand) setPicked((p) => (p.includes(l.brand!) ? p : [...p, l.brand!]));
-    const d = parseDisplay(displayParam);
-    if (d) setDisplayState(rememberDisplay(d));
-  }, [showParam, metricParam, brandParam, linesParam, displayParam]);
+    if (l.display) setDisplayState(rememberDisplay(l.display));
+  }, [linked]);
   const displayed = (o: DisplayOption) => display.includes(o);
   // What the controls ask for now.
   const view: TrendView = show === FULL_FUNNEL ? { kind: "funnel", brand: funnelBrand } : { kind: "metric", metric: show };
@@ -553,7 +555,16 @@ export function Timeline() {
 
   // Share: a link to the view the controls ask for, and the data and picture of the chart drawn.
   const svgRef = useRef<SVGSVGElement>(null);
-  const shareLink = () => shareUrl("funnel/timeline", shareQuery(state, "trend", { ...trendLinkParams(view, funnel ? stages : picked), display: encodeDisplay(display) }));
+  const linkQuery = shareQuery(state, "trend", { ...trendLinkParams(view, funnel ? stages : picked), display: encodeDisplay(display) }).toString();
+  const shareLink = () => shareUrl("funnel/timeline", new URLSearchParams(linkQuery));
+  // The address keeps up with the view (it's the share link), so a reload reopens what's on screen. It's
+  // replaced, not pushed: no hashchange, so nothing re-reads it, and Back isn't filled with every click.
+  // Ask AI's `open` stays, so a later link still remounts the page.
+  useEffect(() => {
+    const opened = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get(OPEN_PARAM);
+    const hash = `#/funnel/timeline?${linkQuery}${opened ? `&${OPEN_PARAM}=${encodeURIComponent(opened)}` : ""}`;
+    if (window.location.hash !== hash) window.history.replaceState(window.history.state, "", hash);
+  }, [linkQuery]);
   const shareImage = () => {
     const svg = svgRef.current;
     if (!svg) return Promise.reject(new Error("no chart"));
