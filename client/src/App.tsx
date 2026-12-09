@@ -9,7 +9,7 @@ import { FunnelOverview } from "./pages/FunnelOverview.tsx";
 import { Profile } from "./pages/Profile.tsx";
 import { Statements } from "./pages/Statements.tsx";
 import { Timeline } from "./pages/Timeline.tsx";
-import { OPEN_PARAM, ViewContext, initialState, useHashParam, type ViewState } from "./state.ts";
+import { OPEN_PARAM, ViewContext, initialState, periodKind, useHashParam, type ViewState } from "./state.ts";
 import { API_ERROR, API_OK, RETRY, useAsync } from "./useAsync.ts";
 
 // ownFilters: the page puts its own title above the filter row (Tracksuit's layout), so App doesn't render one.
@@ -85,7 +85,9 @@ export function App() {
     if (view && !state) setState(initialState(view.id));
   }, [view, state]);
   const set = useCallback((patch: Partial<ViewState>) => setState((s) => (s ? { ...s, ...patch } : s)), []);
-  const ctx = useMemo(() => (state ? { state, set } : null), [state, set]);
+  // The page's kind of period: a date range on snapshot pages, a span and rolling average on the Timeline.
+  const kind = periodKind(route.path);
+  const ctx = useMemo(() => (state ? { state, set, kind } : null), [state, set, kind]);
 
   const navbar = <Navbar view={view} routes={ROUTES} current={route} />;
   const dashboard = (

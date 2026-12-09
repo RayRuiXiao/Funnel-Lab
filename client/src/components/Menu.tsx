@@ -1,4 +1,4 @@
-// Dropdowns styled like Tracksuit's dashboard: a labelled trigger ("Rolling period / Sept 26 — Nov 26")
+// Dropdowns styled like Tracksuit's dashboard: a labelled trigger ("Date range / Sep 2026 — Nov 2026")
 // that opens a cream panel directly beneath it, with plain rows, a soft lavender highlight on the
 // selected row, small section labels, and an optional note. One kit, used by every page.
 import { Check, ChevronDown } from "lucide-react";
@@ -23,10 +23,11 @@ export function usePopover() {
   return { open, setOpen, ref };
 }
 
-export const Panel = ({ children, width, align = "left" }: { children: ReactNode; width: string; align?: "left" | "right" }) => (
+/** `up`: opens above its trigger (for one at the bottom of a card). */
+export const Panel = ({ children, width, align = "left", up }: { children: ReactNode; width: string; align?: "left" | "right"; up?: boolean }) => (
   <div
     role="menu"
-    className={`absolute top-full z-30 mt-1 ${align === "right" ? "right-0" : "left-0"} ${width} max-w-[calc(100vw-2rem)] rounded-xl border border-[#e4dfec] bg-[#fbf9f5] py-1.5 shadow-[0_8px_24px_rgba(59,47,92,0.12)]`}
+    className={`absolute z-30 ${up ? "bottom-full mb-1" : "top-full mt-1"} ${align === "right" ? "right-0" : "left-0"} ${width} max-w-[calc(100vw-2rem)] rounded-xl border border-[#e4dfec] bg-[#fbf9f5] py-1.5 shadow-[0_8px_24px_rgba(59,47,92,0.12)]`}
   >
     {children}
   </div>
@@ -70,6 +71,27 @@ export function TitleDropdown({ value, children, width = "w-60" }: { value: stri
           <Panel width={width}>{typeof children === "function" ? children(() => setOpen(false)) : children}</Panel>
         </div>
       )}
+    </span>
+  );
+}
+
+/** A choice inside small text, underlined like a link, e.g. "3-month rolling average ⌄" under a chart (its menu opens above it). */
+export function TextDropdown({ value, children, width = "w-56", label }: { value: string; children: Children; width?: string; label?: string }) {
+  const { open, setOpen, ref } = usePopover();
+  return (
+    <span className="relative inline-flex" ref={ref}>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        aria-label={label ? `${label}: ${value}` : undefined}
+        className="inline-flex items-center gap-0.5 text-ink underline decoration-ink-soft/60 underline-offset-2 hover:text-lavender-700 hover:decoration-lavender-700"
+      >
+        {value}
+        <ChevronDown className={`size-3.5 transition ${open ? "rotate-180" : ""}`} aria-hidden />
+      </button>
+      {open && <Panel width={width} up>{typeof children === "function" ? children(() => setOpen(false)) : children}</Panel>}
     </span>
   );
 }

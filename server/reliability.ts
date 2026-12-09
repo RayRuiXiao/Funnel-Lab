@@ -2,7 +2,7 @@
 //
 // Tracksuit's indicator (RELIABLE / DIRECTIONAL / INSUFFICIENT) says THAT a cut
 // is weak. This module says WHY, in plain language, and tries the fixes for you:
-//   1. extend the rolling period (free, instant)
+//   1. use more months of data: a longer date range or rolling average (free, instant)
 //   2. widen or drop a filter (free, instant)
 //   3. boost the sample for this niche (paid, ~3 months) → a lead for the
 //      account team, never a self-serve checkout
@@ -96,8 +96,9 @@ export function reliabilityReport(q: ReliabilityQuery) {
     for (const sm of [6, 12].filter((m) => m > smoothing && m <= end + 1)) {
       const r = tryCut(q.filters, sm);
       candidates.push({
-        kind: "extend_period", title: `Use a ${sm}-month rolling period`,
-        detail: "More people, but slower to show change.",
+        // Neutral words: the dashboard shows this as a longer date range or a longer rolling average.
+        kind: "extend_period", title: `Use ${sm} months of data`,
+        detail: "A longer date range or rolling average: more people, but slower to show change.",
         cost: "free", result: r, apply: { smoothing: sm }, disruption: sm === 6 ? 1 : 2,
       });
     }

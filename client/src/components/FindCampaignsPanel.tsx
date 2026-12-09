@@ -9,7 +9,7 @@
 // Every card has Edit, to correct its name, details and links (e.g. add the brand's Instagram post).
 import { Check, ExternalLink, Globe, Loader2, Pencil, X } from "lucide-react";
 import { useEffect, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { BRANDS, CATEGORY_VIEW, WAVES, isOfficialSource, waveLabel, type BrandId } from "../../../lib/domain.ts";
+import { BRANDS, CATEGORY_VIEW, WAVES, isOfficialSource, monthLabel, type BrandId } from "../../../lib/domain.ts";
 import { labs, type CampaignEdit, type CampaignSearch, type CampaignSuggestion, type MarketEvent } from "../api.ts";
 import { KIND } from "./CampaignFinder.tsx";
 import { Dropdown, MenuItem, Panel } from "./Menu.tsx";
@@ -105,7 +105,7 @@ function SearchTab({ viewId, onBusy, onChanged }: { viewId: string; onBusy: (bus
   const months = (selected: number, pick: (i: number) => void) => (close: () => void) => (
     <div className="max-h-56 overflow-y-auto">
       {MONTHS.map((i) => (
-        <MenuItem key={i} selected={i === selected} onClick={() => { pick(i); close(); }}>{waveLabel(i)}</MenuItem>
+        <MenuItem key={i} selected={i === selected} onClick={() => { pick(i); close(); }}>{monthLabel(i)}</MenuItem>
       ))}
     </div>
   );
@@ -128,10 +128,10 @@ function SearchTab({ viewId, onBusy, onChanged }: { viewId: string; onBusy: (bus
               )}
             </Dropdown>
           </div>
-          <Dropdown label="From" value={waveLabel(from)} width="w-full" shrink>
+          <Dropdown label="From" value={monthLabel(from)} width="w-full" shrink>
             {months(from, (i) => { setFrom(i); if (i > to) setTo(i); })}
           </Dropdown>
-          <Dropdown label="To" value={waveLabel(to)} width="w-full" align="right" shrink>
+          <Dropdown label="To" value={monthLabel(to)} width="w-full" align="right" shrink>
             {months(to, (i) => { setTo(i); if (i < from) setFrom(i); })}
           </Dropdown>
         </div>
@@ -338,7 +338,7 @@ function FindCard({ viewId, find, onChanged }: { viewId: string; find: CampaignS
 
   return (
     <Card
-      brandId={f.brand_id} brandName={f.brand_name} kind={f.kind} when={f.dates ?? waveLabel(WAVES.indexOf(f.period))} faded={state === "deleted"}
+      brandId={f.brand_id} brandName={f.brand_name} kind={f.kind} when={f.dates ?? monthLabel(WAVES.indexOf(f.period))} faded={state === "deleted"}
       origin={<><Globe className="size-3" aria-hidden /> Web find</>}
     >
       {editing ? (
@@ -488,7 +488,7 @@ function EventCard({ viewId, event, onChanged }: { viewId: string; event: Market
   };
   return (
     <Card
-      brandId={e.brand_id} brandName={e.brand_name} kind={e.kind} when={e.dates ?? waveLabel(WAVES.indexOf(e.period))} faded={deleted}
+      brandId={e.brand_id} brandName={e.brand_name} kind={e.kind} when={e.dates ?? monthLabel(WAVES.indexOf(e.period))} faded={deleted}
       origin={e.source === "manual" ? "By your team" : undefined}
     >
       {editing ? (

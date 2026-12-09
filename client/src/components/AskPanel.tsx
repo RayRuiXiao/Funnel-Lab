@@ -6,7 +6,7 @@ import { ArrowUpRight, Check, Globe, Loader2, PanelRight, PictureInPicture2, Sen
 import { useEffect, useReducer, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { ApiRequestError, chatApi, labs, type ChatReply, type ChatTurn, type DashboardView, type PendingBoost } from "../api.ts";
 import { ACCOUNT_BRAND, WAVES, plainGroup, type AskCall } from "../../../lib/domain.ts";
-import { OPEN_PARAM, fromFilterStrings, initialState, periodOf, toFilterStrings, useView, type ViewState } from "../state.ts";
+import { OPEN_PARAM, activePeriod, comparisonOf, dashboardContext, smoothingOf, toFilterStrings, useView, viewStateFor, type PeriodKind, type ViewState } from "../state.ts";
 import { ASK, type AskDetail } from "../useAsync.ts";
 import { Markdown } from "./Markdown.tsx";
 
@@ -15,16 +15,29 @@ interface Shown { role: "user" | "assistant"; content: string; reply?: ChatReply
 /**
  * Suggested questions, each with the exact tool call it needs, made with the settings on screen (the
  * server runs it, so the answer can't drift to other data). A group is named when filters are on.
+ * The period is the page's: its date range, or on the Timeline the rolling window behind the last point.
+ * The "why" compares exactly what the page compares (a date range with the months just before, or the
+ * Timeline's first point with its last), and isn't offered when the page has nothing it can compare.
  */
-function suggestions(s: ViewState): { question: string; call: AskCall }[] {
+export function suggestions(s: ViewState, kind: PeriodKind): { question: string; call: AskCall }[] {
   const filters = toFilterStrings(s.filters);
   const among = filters.length ? ` among ${plainGroup(filters)}` : "";
-  const period = { end_period: WAVES[s.endWave], smoothing: `${s.smoothing}mo` };
+  const p = activePeriod(s, kind);
+  const period = { end_period: WAVES[p.end], smoothing: smoothingOf(p) };
+  const cmp = comparisonOf(s, kind);
   return [
-    {
-      question: `Why did our consideration drop${among}?`,
-      call: { name: "diagnose_change", input: { brand_id: ACCOUNT_BRAND, metric: "CONSIDERATION", filters, ...period } },
-    },
+    ...(cmp
+      ? [{
+          question: `Why did our consideration drop${among}?`,
+          call: {
+            name: "diagnose_change" as const,
+            input: {
+              brand_id: ACCOUNT_BRAND, metric: "CONSIDERATION", filters,
+              from_period: WAVES[cmp.from], end_period: WAVES[cmp.end], smoothing: `${cmp.months}mo`,
+            },
+          },
+        }]
+      : []),
     {
       question: "Can I trust the numbers for women aged 25–34 in Auckland?",
       call: { name: "check_reliability", input: { brand_id: ACCOUNT_BRAND, metric: "CONSIDERATION", filters: ["Gender:Female", "Age:25 to 34 years", "Region:Auckland"], ...period } },
@@ -77,15 +90,12 @@ function BoostConfirm({ boost }: { boost: PendingBoost }) {
 /** Applies an answer's view: filters into the dashboard state, then the page (with metric/brand in the hash). */
 function ViewButtons({ views }: { views: DashboardView[] }) {
   const { state, set } = useView();
-  // Always the view the button names, whatever is toggled now: the answer's month and rolling window
-  // (else the defaults), every brand, only this view's filters, and (via OPEN_PARAM) a freshly mounted
-  // page, so its own choices (metric, highlighted brands, hidden rows) start from the link.
+  // Always the view the button names, whatever is toggled now: the answer's period (else the defaults)
+  // as that page shows it (a date range, or the Timeline's rolling average), every brand, only this
+  // view's filters, and (via OPEN_PARAM) a freshly mounted page, so its own choices (metric,
+  // highlighted brands, hidden rows) start from the link.
   const open = (v: DashboardView) => {
-    const end = v.end_period ? WAVES.indexOf(v.end_period) : -1;
-    set({
-      ...initialState(state.viewId), filters: fromFilterStrings(v.filters),
-      ...(end >= 0 ? { endWave: end } : {}), ...(v.smoothing ? { smoothing: Number.parseInt(v.smoothing, 10) } : {}),
-    });
+    set(viewStateFor(state.viewId, v));
     const q = new URLSearchParams();
     if (v.metric) q.set("metric", v.metric);
     if (v.brand) q.set("brand", v.brand);
@@ -222,7 +232,7 @@ function ResizeHandle({ width, onWidth }: { width: number; onWidth: (w: number) 
 export type AskMode = "closed" | "float" | "docked";
 
 export function AskPanel({ mode, onMode }: { mode: AskMode; onMode: (m: AskMode) => void }) {
-  const { state } = useView();
+  const { state, kind } = useView();
   const [shown, setShown] = useState<Shown[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -243,9 +253,8 @@ export function AskPanel({ mode, onMode }: { mode: AskMode; onMode: (m: AskMode)
     setDraft("");
     setBusy(true);
     setError(null);
-    // Tell the model what the dashboard is showing, so "this group" means something.
-    const f = toFilterStrings(state.filters);
-    const context = `(Dashboard context: period ending ${periodOf(state).end_period}, ${state.smoothing}mo rolling, filters ${f.length ? JSON.stringify(f) : "none"}.)`;
+    // Tell the model what the dashboard is showing, so "this group" or "this period" means something.
+    const context = dashboardContext(state, kind);
     const history: ChatTurn[] = next.map((m, i) => ({ role: m.role, content: i === next.length - 1 && !call ? `${m.content}\n\n${context}` : m.content }));
     try {
       const reply = await chatApi.send(state.viewId, history, call);
@@ -316,7 +325,7 @@ export function AskPanel({ mode, onMode }: { mode: AskMode; onMode: (m: AskMode)
       <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-4">
         {shown.length === 0 && (
           <div className="space-y-2">
-            {suggestions(state).map((s) => (
+            {suggestions(state, kind).map((s) => (
               <button key={s.question} onClick={() => ask(s.question, s.call)} className="block w-full rounded-xl bg-white px-3 py-2 text-left text-sm hover:bg-lavender-50">{s.question}</button>
             ))}
           </div>

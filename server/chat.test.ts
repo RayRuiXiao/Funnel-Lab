@@ -127,7 +127,7 @@ describe("automatic prompts via Anthropic", () => {
     expect(requests[0].system).toMatch(/came from a button on the dashboard/);
     const [, toolUse, toolResult] = requests[0].messages;
     expect(toolUse.content[0]).toMatchObject({ type: "tool_use", name: "diagnose_change", input: WHY.input });
-    expect(JSON.parse(toolResult.content[0].content).comparison).toBe("Dec 25 – Feb 26 vs Sept 26 – Nov 26");
+    expect(JSON.parse(toolResult.content[0].content).comparison).toBe("Dec 25 – Feb 26 vs Sep 26 – Nov 26");
     expect(JSON.stringify(requests[1].messages.at(-1).content)).toMatch(/already_run/);
     expect(body.views[0]).toMatchObject({ page: "funnel/timeline", metric: "CONSIDERATION", brand: "byd" });
   });

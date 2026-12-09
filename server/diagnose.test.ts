@@ -58,7 +58,7 @@ describe("diagnosis", () => {
     const { body } = await diagnosis();
     expect(body.narrative.source).toBe("template");
     // Written for marketers: whole numbers, no statistics jargon, short.
-    expect(body.narrative.text).toMatch(/consideration fell 7 points, from 27% to 20% \(Sept–Nov 2026 vs Jun–Aug 2026\), a real change, biggest among people in Auckland earning \$50,000–\$149,999/);
+    expect(body.narrative.text).toMatch(/consideration fell 7 points, from 27% to 20% \(Sep–Nov 2026 vs Jun–Aug 2026\), a real change, biggest among people in Auckland earning \$50,000–\$149,999/);
     expect(body.narrative.text).toMatch(/and BYD is winning/);
     expect(body.narrative.text).not.toMatch(/p [<=]|pts|base|RELIABLE|DIRECTIONAL|\d\.\d/);
     expect(body.narrative.text.split(/\s+/).length).toBeLessThan(60);
@@ -136,7 +136,14 @@ describe("diagnosis behind every Why? button", () => {
     const at = (p: string) => funnel.items.find((i: any) => i.period === p).value.percent as number;
     const { body } = await diagnosis({ brand_id: "byd", from_period: "2026-02-01", end_period: "2026-11-01" });
     expect(body.headline.diff).toBeCloseTo(at("2026-11-01") - at("2026-02-01"), 6);
-    expect(body.plain.period).toBe("Sept–Nov 2026 vs Dec 2025–Feb 2026");
+    expect(body.plain.period).toBe("Sep–Nov 2026 vs Dec 2025–Feb 2026");
+  });
+
+  it("names a one-month period as one month (the Timeline's first point, or a 1-month date range)", async () => {
+    const { body } = await diagnosis({ brand_id: "byd", from_period: "2025-12-01", end_period: "2026-11-01" });
+    expect(body.plain.period).toBe("Sep–Nov 2026 vs Dec 2025");
+    const { body: single } = await diagnosis({ end_period: "2026-11-01", smoothing: "1mo" });
+    expect(single.plain.period).toBe("Nov 2026 vs Oct 2026");
   });
 
   it("uses the rolling window on screen, and refuses periods that overlap", async () => {

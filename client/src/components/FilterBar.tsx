@@ -1,11 +1,10 @@
 import { type ReactNode } from "react";
-import { BRANDS, DIMENSIONS, DIMENSION_NAMES, WAVES, waveLabel, type BrandId, type Dimension } from "../../../lib/domain.ts";
+import { BRANDS, DIMENSIONS, DIMENSION_NAMES, type BrandId, type Dimension } from "../../../lib/domain.ts";
 import { useView } from "../state.ts";
-import { Dropdown, MenuCheck, MenuDivider, MenuGroup, MenuItem, MenuLabel, MenuNote } from "./Menu.tsx";
+import { Dropdown, MenuCheck, MenuGroup, MenuNote } from "./Menu.tsx";
+import { PeriodDropdown } from "./PeriodMenus.tsx";
 
 export { Dropdown } from "./Menu.tsx";
-
-const SMOOTHING = [1, 3, 6, 12];
 
 export function FilterBar({ showBrands = true, showDemographics = true, right, extra }: { showBrands?: boolean; showDemographics?: boolean; right?: ReactNode; extra?: ReactNode }) {
   const { state, set } = useView();
@@ -24,27 +23,11 @@ export function FilterBar({ showBrands = true, showDemographics = true, right, e
 
   const brandLabel =
     state.brands.length === 1 ? BRANDS.find((b) => b.id === state.brands[0])!.name : `${state.brands.length === BRANDS.length ? "All brands" : "Multiple brands"} (${state.brands.length})`;
-  const months = (m: number) => (m === 12 ? "12 months" : m === 1 ? "1 month" : `${m} months`);
 
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <Dropdown label="Rolling period" value={`${waveLabel(Math.max(0, state.endWave - state.smoothing + 1))} — ${waveLabel(state.endWave)}`} width="w-60">
-        <MenuLabel>Rolling average</MenuLabel>
-        {SMOOTHING.map((m) => (
-          <MenuItem key={m} selected={state.smoothing === m} onClick={() => set({ smoothing: m })}>
-            {months(m)}
-          </MenuItem>
-        ))}
-        <MenuDivider />
-        <MenuLabel>Ending</MenuLabel>
-        <div className="max-h-48 overflow-auto">
-          {WAVES.map((_, i) => i).filter((i) => i >= 2).reverse().map((i) => (
-            <MenuItem key={i} selected={state.endWave === i} onClick={() => set({ endWave: i })}>
-              {waveLabel(i)}
-            </MenuItem>
-          ))}
-        </div>
-      </Dropdown>
+      {/* Date range on snapshot pages, Rolling period on the Timeline (see PeriodMenus). */}
+      <PeriodDropdown />
 
       {showDemographics && (
         <Dropdown label="Demographics" value={demoLabel} width="w-72" shrink>

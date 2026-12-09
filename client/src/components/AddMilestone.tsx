@@ -3,7 +3,7 @@
 // has Delete.
 import { Loader2, Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { ACCOUNT_BRAND, BRANDS, WAVES, waveLabel } from "../../../lib/domain.ts";
+import { ACCOUNT_BRAND, BRANDS, WAVES, monthLabel } from "../../../lib/domain.ts";
 import { labs } from "../api.ts";
 import { KIND } from "./CampaignFinder.tsx";
 import { Dropdown, MenuItem, Panel, usePopover } from "./Menu.tsx";
@@ -60,11 +60,11 @@ export function AddMilestone({ viewId, months, onAdded }: { viewId: string; mont
               ))}
             </Dropdown>
             <div className="flex gap-2">
-              <Dropdown label="Month" value={waveLabel(month)} width="w-36" shrink>
+              <Dropdown label="Month" value={monthLabel(month)} width="w-36" shrink>
                 {(close) => (
                   <div className="max-h-56 overflow-y-auto">
                     {[...months].reverse().map((w) => (
-                      <MenuItem key={w} selected={w === month} onClick={() => { setPicked(w); close(); }}>{waveLabel(w)}</MenuItem>
+                      <MenuItem key={w} selected={w === month} onClick={() => { setPicked(w); close(); }}>{monthLabel(w)}</MenuItem>
                     ))}
                   </div>
                 )}

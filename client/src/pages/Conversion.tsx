@@ -5,14 +5,14 @@
 import { ChevronDown, Rows2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  BRANDS, CATEGORY_VIEW, CONVERSION_METRICS, INDICATOR_RANK, METRICS, METRIC_LABEL, waveLabel,
+  BRANDS, CATEGORY_VIEW, CONVERSION_METRICS, INDICATOR_RANK, METRICS, METRIC_LABEL, rangeLabel,
   type ConversionMetric, type Indicator, type Metric,
 } from "../../../lib/domain.ts";
 import { api, api2, pct } from "../api.ts";
 import { IndicatorBadge } from "../components/IndicatorBadge.tsx";
 import { HoverCard, LikelyCard, RangeEnd, isWeak } from "../components/Likely.tsx";
 import { MenuCheck, MenuDivider, MenuLabel, Panel, usePopover } from "../components/Menu.tsx";
-import { periodOf, toFilterStrings, useView } from "../state.ts";
+import { periodOf, rangeMonths, toFilterStrings, useView } from "../state.ts";
 import { useAsync } from "../useAsync.ts";
 
 const SHADE = ["#c9bdf3", "#a596e2", "#7f6dcc", "#574496", "#3d3656"]; // light → dark down the funnel
@@ -81,9 +81,12 @@ function useColumns() {
 
 export function Conversion() {
   const { state } = useView();
-  const p = { ...periodOf(state), smoothing: `${state.smoothing}mo`, filters: toFilterStrings(state.filters) };
-  const deps = [state.viewId, state.endWave, state.smoothing, JSON.stringify(state.filters), state.brands.join()];
-  const funnel = useAsync(() => api.funnel(state.viewId, { ...p, brand_ids: state.brands, minimum_indicator: "INSUFFICIENT" }), deps);
+  // One figure per brand over the date range: end_period + smoothing = the months in the range.
+  const { from, to } = state.range;
+  const months = rangeMonths(state.range);
+  const p = { ...periodOf({ end: to, months }), smoothing: `${months}mo`, filters: toFilterStrings(state.filters) };
+  const deps = [state.viewId, from, to, JSON.stringify(state.filters), state.brands.join()];
+  const funnel = useAsync(() => api.funnel(state.viewId, { ...p, start_period: p.end_period, brand_ids: state.brands, minimum_indicator: "INSUFFICIENT" }), deps);
   const conv = useAsync(() => api2.conversion(state.viewId, p), deps);
   const { ref, cols, labelW } = useColumns();
   const [picked, setPickedState] = useState(remembered);
@@ -127,7 +130,7 @@ export function Conversion() {
   const chunks = Array.from({ length: Math.ceil(ordered.length / cols) }, (_, i) => ordered.slice(i * cols, (i + 1) * cols));
 
   const demographics = toFilterStrings(state.filters).map((f) => f.split(":")[1]).join(", ") || "All demographics";
-  const period = `${waveLabel(Math.max(0, state.endWave - state.smoothing + 1))} — ${waveLabel(state.endWave)}`;
+  const period = rangeLabel(from, to);
 
   return (
     <section className="rounded-2xl bg-lavender-100 px-4 py-6 sm:px-6">

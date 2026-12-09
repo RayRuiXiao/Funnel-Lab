@@ -4,9 +4,9 @@
 
 import { CalendarRange, CheckCircle2, ChevronRight, Filter, Rocket, Users, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { METRIC_LABEL, brandName, CATEGORY_VIEW, type Dimension, type Indicator, type Metric } from "../../../lib/domain.ts";
+import { METRIC_LABEL, brandName, CATEGORY_VIEW, rangeLabel, type Dimension, type Indicator, type Metric } from "../../../lib/domain.ts";
 import { labs, pct, type BoostLead, type Fix, type ReliabilityReport } from "../api.ts";
-import { periodOf, toFilterStrings, useView } from "../state.ts";
+import { periodOf, periodPatch, smoothingOf, toFilterStrings, usePeriod, useView, type PeriodKind } from "../state.ts";
 import { useAsync } from "../useAsync.ts";
 import { RangeEnd, barPos } from "./Likely.tsx";
 
@@ -17,6 +17,13 @@ const TONE = {
 };
 const toneOf = (i: Indicator) => (i === "RELIABLE" ? "green" : i === "DIRECTIONAL" ? "amber" : "red");
 const ICON = { extend_period: CalendarRange, widen_filter: Users, remove_filter: Filter, boost: Rocket };
+
+/** A longer period means a longer date range on snapshot pages, a longer rolling average on the Timeline. */
+export function fixTitle(f: Fix, kind: PeriodKind): string {
+  const m = f.apply?.smoothing;
+  if (f.kind !== "extend_period" || !m) return f.title;
+  return kind === "trend" ? `Use a ${m}-month rolling average` : `Widen the date range to ${m} months`;
+}
 
 /** The value as a bar with its likely range, drawn like the charts' ranges. */
 function RangeBar({ value, range }: { value: number; range: [number, number] }) {
@@ -44,6 +51,7 @@ function GroupChips({ filters, className = "" }: { filters: string[]; className?
 
 function BoostDialog({ report, onClose }: { report: ReliabilityReport; onClose: () => void }) {
   const { state } = useView();
+  const period = usePeriod();
   const fix = report.fixes.find((f) => f.kind === "boost")!;
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -55,7 +63,7 @@ function BoostDialog({ report, onClose }: { report: ReliabilityReport; onClose: 
     setBusy(true);
     setError(null);
     try {
-      setLead(await labs.createBoostLead(state.viewId, { filters: report.filters, end_period: periodOf(state).end_period, smoothing: `${state.smoothing}mo`, note: note || undefined }));
+      setLead(await labs.createBoostLead(state.viewId, { filters: report.filters, end_period: periodOf(period).end_period, smoothing: smoothingOf(period), note: note || undefined }));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -101,14 +109,15 @@ function BoostDialog({ report, onClose }: { report: ReliabilityReport; onClose: 
 
 /** `metric`: the metric the page is showing (Timeline's "Show trends for", Statements' Metric); pages that show every stage use Consideration. */
 export function ReliabilityMeter({ metric = "CONSIDERATION" }: { metric?: Metric }) {
-  const { state, set } = useView();
+  const { state, set, kind } = useView();
+  const period = usePeriod();
   const [open, setOpen] = useState(false);
   const [boosting, setBoosting] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const filters = toFilterStrings(state.filters);
   const report = useAsync(
-    () => labs.reliability(state.viewId, { filters, metric, end_period: periodOf(state).end_period, smoothing: `${state.smoothing}mo` }),
-    [state.viewId, state.endWave, state.smoothing, filters.join("|"), metric],
+    () => labs.reliability(state.viewId, { filters, metric, end_period: periodOf(period).end_period, smoothing: smoothingOf(period) }),
+    [state.viewId, period.end, period.months, filters.join("|"), metric],
   );
   useEffect(() => {
     const close = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && !boosting && setOpen(false);
@@ -122,8 +131,8 @@ export function ReliabilityMeter({ metric = "CONSIDERATION" }: { metric?: Metric
 
   const apply = (fix: Fix) => {
     if (fix.kind === "boost") return setBoosting(true);
-    const patch: Parameters<typeof set>[0] = {};
-    if (fix.apply?.smoothing) patch.smoothing = fix.apply.smoothing;
+    // A longer period: more months in the date range, or a longer rolling average on the Timeline.
+    const patch: Parameters<typeof set>[0] = fix.apply?.smoothing ? periodPatch(state, kind, undefined, fix.apply.smoothing) : {};
     if (fix.apply?.filters) {
       const f: Record<string, string[]> = {};
       for (const s of fix.apply.filters) {
@@ -155,7 +164,7 @@ export function ReliabilityMeter({ metric = "CONSIDERATION" }: { metric?: Metric
       {open && (
         <div className="absolute right-0 z-30 mt-1 w-[22rem] max-w-[calc(100vw-2rem)] rounded-2xl border border-[#e4dfec] bg-[#fbf9f5] p-4 shadow-[0_8px_24px_rgba(59,47,92,0.12)]">
           <GroupChips filters={r.filters} />
-          <p className="mt-1.5 text-xs text-ink-soft">{r.sample.size.toLocaleString()} people · {r.period}</p>
+          <p className="mt-1.5 text-xs text-ink-soft">{r.sample.size.toLocaleString()} people · {rangeLabel(Math.max(0, period.end - period.months + 1), period.end)}</p>
 
           <div className="mt-3 rounded-xl bg-lavender-50/60 p-3">
             <p className="text-sm">
@@ -176,7 +185,7 @@ export function ReliabilityMeter({ metric = "CONSIDERATION" }: { metric?: Metric
                       <button type="button" onClick={() => apply(f)} className="flex w-full items-start gap-2.5 rounded-xl border border-lavender-100 p-2.5 text-left hover:border-lavender-300 hover:bg-lavender-50/50">
                         <Icon className="mt-0.5 size-4 shrink-0 text-lavender-700" aria-hidden />
                         <span className="flex-1">
-                          <span className="block text-sm font-medium">{f.title}</span>
+                          <span className="block text-sm font-medium">{fixTitle(f, kind)}</span>
                           <span className="block text-[11px] text-ink-soft">{f.detail}</span>
                         </span>
                         <span className="flex shrink-0 flex-col items-end gap-1">

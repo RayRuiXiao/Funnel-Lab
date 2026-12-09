@@ -3,23 +3,28 @@
 // change badge (filled = statistically significant), and a legend you click to highlight brands.
 // Like Tracksuit's, the badge is the change across the chart: the first month to the last. Hovering a
 // month or a milestone makes that month the start, for every highlighted brand.
+// The filter row's "Rolling period" is the span the chart shows (12 months by default); the rolling
+// average behind each point is chosen in the underlined note under the axis. The survey starts in
+// Dec 2025, so the first points of a span that starts there average only the months there are: they
+// are drawn dashed, with their (wider) likely ranges as usual, and the note says so.
 // Campaigns show like Tracksuit's milestones: a dashed line through the chart with a marker on top,
 // solid for logged, kept or hand-added ones, hollow for web finds waiting for review.
 import { useEffect, useMemo, useState } from "react";
-import { BRANDS, CATEGORY_VIEW, METRICS, METRIC_LABEL, WAVES, waveLabel, type BrandId, type Metric } from "../../../lib/domain.ts";
+import { BRANDS, CATEGORY_VIEW, METRICS, METRIC_LABEL, WAVES, axisLabel, monthLabel, rangeLabel, type BrandId, type Metric } from "../../../lib/domain.ts";
 import { api, labs, pct, type FunnelItem } from "../api.ts";
 import { AddMilestone } from "../components/AddMilestone.tsx";
 import { FindCampaigns, MarkCard, type ActiveMark, type Mark } from "../components/CampaignFinder.tsx";
 import { FilterBar } from "../components/FilterBar.tsx";
 import { MenuItem, MenuLabel, TitleDropdown } from "../components/Menu.tsx";
+import { RollingAverageDropdown } from "../components/PeriodMenus.tsx";
 import { ReliabilityMeter } from "../components/ReliabilityMeter.tsx";
 import { twoProportionTest } from "../../../lib/stats.ts";
-import { toFilterStrings, useHashParam, useView, whyAsk } from "../state.ts";
+import { monthsBehind, toFilterStrings, trendWaves, useHashParam, useView, whyAsk } from "../state.ts";
 import { askAi, useAsync } from "../useAsync.ts";
 
 const W = 820;
 const H = 380;
-const PAD = { l: 92, r: 128, t: 34, b: 40 };
+const PAD = { l: 92, r: 128, t: 34, b: 24 };
 const PILL_H = 20;
 const colorOf = (id: string) => BRANDS.find((b) => b.id === id)?.color ?? "#999";
 
@@ -63,8 +68,9 @@ function ChangeBadge({ x, y, change, onExplain }: { x: number; y: number; change
   );
 }
 
-function LineChart({ items, waves, selected, smoothing, onExplain, marks = [], onMark, focus, changes, onCompareFrom, pinned, onPin }: {
-  items: FunnelItem[]; waves: number[]; selected: string[]; smoothing: number; onExplain: (i: FunnelItem, c: Change) => void;
+function LineChart({ items, waves, selected, rolling, onExplain, marks = [], onMark, focus, changes, onCompareFrom, pinned, onPin }: {
+  /** `rolling`: months in each point's rolling average. Points near the survey's start have fewer, and are drawn dashed. */
+  items: FunnelItem[]; waves: number[]; selected: string[]; rolling: number; onExplain: (i: FunnelItem, c: Change) => void;
   marks?: Mark[]; onMark?: (m: ActiveMark | null) => void;
   /** Each brand's change from the compare-from month to the last month (drawn as the end badges). */
   changes: Map<string, Change>;
@@ -107,7 +113,7 @@ function LineChart({ items, waves, selected, smoothing, onExplain, marks = [], o
   return (
     <div className="relative" onMouseLeave={() => { setHover(null); onCompareFrom(null); }}>
     {/* The clicked (pinned) month's card closes, so the Why? buttons are easy to reach. */}
-    {hover !== null && hover !== pinned && hovered.length > 0 && <RangeTooltip points={hovered} wave={hover} left={(x(hover) / W) * 100} />}
+    {hover !== null && hover !== pinned && hovered.length > 0 && <RangeTooltip points={hovered} wave={hover} rolling={rolling} left={(x(hover) / W) * 100} />}
     <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Metric over time by brand">
       {ticks.map((t) => (
         <g key={t}>
@@ -127,7 +133,7 @@ function LineChart({ items, waves, selected, smoothing, onExplain, marks = [], o
         >
           <rect x={x(w) - 22} y={PAD.t} width={44} height={H - PAD.t - PAD.b} fill="transparent" />
           <line x1={x(w)} x2={x(w)} y1={y(0)} y2={y(0) + 4} stroke="#3b2f5c" />
-          <text x={x(w)} y={y(0) + 16} textAnchor="middle" className={w === pinned ? "fill-lavender-700 text-[10px] font-semibold" : "fill-ink-soft text-[10px]"}>{waveLabel(w)}</text>
+          <text x={x(w)} y={y(0) + 16} textAnchor="middle" className={w === pinned ? "fill-lavender-700 text-[10px] font-semibold" : "fill-ink-soft text-[10px]"}>{axisLabel(w)}</text>
         </g>
       ))}
       {pinned !== null && waves.includes(pinned) && <line x1={x(pinned)} x2={x(pinned)} y1={PAD.t} y2={y(0)} stroke="#8f7fd0" strokeWidth={1.5} />}
@@ -135,7 +141,7 @@ function LineChart({ items, waves, selected, smoothing, onExplain, marks = [], o
 
       {/* Background brands (thin, faded more while a band is shown), then the band, then highlighted brands on top. */}
       {[...byBrand].filter(([b]) => !sel.includes(b)).map(([brand, pts]) => (
-        <path key={brand} d={linePath(pts, x, y)} fill="none" stroke={colorOf(brand)} strokeWidth={1.6} opacity={band ? 0.35 : 0.55} />
+        <BrandLine key={brand} pts={pts} x={x} y={y} rolling={rolling} stroke={colorOf(brand)} strokeWidth={1.6} opacity={band ? 0.35 : 0.55} />
       ))}
       {band && focus && (
         <path d={band} fill={colorOf(focus)} fillOpacity={0.16} stroke={colorOf(focus)} strokeOpacity={0.35} strokeWidth={1} aria-label="Likely range" />
@@ -145,7 +151,7 @@ function LineChart({ items, waves, selected, smoothing, onExplain, marks = [], o
         const color = colorOf(brand);
         return (
           <g key={brand}>
-            <path d={linePath(pts, x, y)} fill="none" stroke={color} strokeWidth={2.6} />
+            <BrandLine pts={pts} x={x} y={y} rolling={rolling} stroke={color} strokeWidth={2.6} />
             {pts.map((p) => {
               const cx = x(WAVES.indexOf(p.period));
               const cy = y(p.value.percent);
@@ -222,9 +228,6 @@ function LineChart({ items, waves, selected, smoothing, onExplain, marks = [], o
           </g>
         );
       })}
-      <text x={(W - PAD.r + PAD.l) / 2} y={H - 2} textAnchor="middle" className="fill-ink-soft text-[11px] underline decoration-dotted">
-        {smoothing === 1 ? "Monthly" : `${smoothing}-month rolling average`}
-      </text>
     </svg>
     </div>
   );
@@ -233,11 +236,54 @@ function LineChart({ items, waves, selected, smoothing, onExplain, marks = [], o
 const linePath = (pts: FunnelItem[], x: (w: number) => number, y: (v: number) => number) =>
   pts.map((p, i) => `${i ? "L" : "M"}${x(WAVES.indexOf(p.period))},${y(p.value.percent)}`).join(" ");
 
+/**
+ * A brand's points split where they start to average the full rolling window: the ones before (the
+ * survey's first months, with fewer months of data) are drawn dashed, joined to the first full point.
+ */
+export function splitPartial<T extends { period: string }>(pts: T[], rolling: number): { partial: T[]; full: T[] } {
+  const i = pts.findIndex((p) => monthsBehind(WAVES.indexOf(p.period), rolling) >= rolling);
+  if (i < 0) return { partial: pts, full: [] };
+  return { partial: i === 0 ? [] : pts.slice(0, i + 1), full: pts.slice(i) };
+}
+
+function BrandLine({ pts, x, y, rolling, stroke, strokeWidth, opacity }: {
+  pts: FunnelItem[]; x: (w: number) => number; y: (v: number) => number; rolling: number; stroke: string; strokeWidth: number; opacity?: number;
+}) {
+  const { partial, full } = splitPartial(pts, rolling);
+  return (
+    <g opacity={opacity}>
+      {full.length > 0 && <path d={linePath(full, x, y)} fill="none" stroke={stroke} strokeWidth={strokeWidth} />}
+      {partial.length > 0 && <path d={linePath(partial, x, y)} fill="none" stroke={stroke} strokeWidth={strokeWidth} strokeDasharray="5 4" />}
+    </g>
+  );
+}
+
+/** The note under the axis for points with fewer months of data than the rolling average, or null. */
+export function partialNote(waves: number[], rolling: number): string | null {
+  const short = waves.filter((w) => monthsBehind(w, rolling) < rolling);
+  if (!short.length) return null;
+  const names =
+    short.length === 1 ? axisLabel(short[0]) : short.length === 2 ? `${axisLabel(short[0])} and ${axisLabel(short[1])}` : `${axisLabel(short[0])} to ${axisLabel(short.at(-1)!)}`;
+  const months = short.map((w) => monthsBehind(w, rolling));
+  const how = short.length <= 2 ? `only ${months.join(" and ")} month${months.at(-1) === 1 ? "" : "s"} of data` : `under ${rolling} months of data`;
+  return `Dashed: ${names} ${short.length === 1 ? "has" : "have"} ${how}, as the survey starts in ${monthLabel(0)}.`;
+}
+
+/**
+ * The note when every two points on the chart share months (e.g. 12-month averages over one year of data),
+ * so no change can be marked real, or null. (A badge needs its two windows not to overlap.)
+ */
+export function overlapNote(waves: number[], rolling: number): string | null {
+  if (waves.length < 2 || waves.at(-1)! - waves[0] >= rolling) return null;
+  return "Every two points here share months, so no change can show as real. Pick a shorter average to compare.";
+}
+
 /** Fewer than 200 people behind the point (Directional or Insufficient), so its range is wide. */
 const isWeak = (p: FunnelItem) => p.sample.indicator !== "RELIABLE";
 
 /** Hover card for one month: value and 95% range per highlighted brand. Hollow dot = under 200 people. */
-function RangeTooltip({ points, wave, left }: { points: FunnelItem[]; wave: number; left: number }) {
+function RangeTooltip({ points, wave, rolling, left }: { points: FunnelItem[]; wave: number; rolling: number; left: number }) {
+  const behind = monthsBehind(wave, rolling);
   const flip = left > 55; // keep the card inside the chart on the right-hand side
   return (
     <div
@@ -248,7 +294,10 @@ function RangeTooltip({ points, wave, left }: { points: FunnelItem[]; wave: numb
       <table className="tabular-nums">
         <thead>
           <tr className="text-[10px] text-ink-soft">
-            <th className="pb-1.5 pr-4 text-left text-xs font-semibold text-ink">{waveLabel(wave)}</th>
+            <th className="pb-1.5 pr-4 text-left text-xs font-semibold text-ink">
+              {monthLabel(wave)}
+              {behind < rolling && <span className="block text-[10px] font-normal text-ink-soft">Only {behind} month{behind === 1 ? "" : "s"} of data</span>}
+            </th>
             <th />
             <th className="pb-1.5 pl-3 text-right font-normal">Likely range</th>
           </tr>
@@ -289,16 +338,19 @@ export function Timeline() {
   useEffect(() => {
     if (brandParam && BRANDS.some((b) => b.id === brandParam)) setPicked((p) => (p.includes(brandParam) ? p : [...p, brandParam]));
   }, [brandParam]);
-  const firstWave = Math.min(state.smoothing - 1, state.endWave);
+  // The span the chart shows (the "Rolling period") and the rolling average behind each point.
+  const waves = trendWaves(state.trend);
+  const firstWave = waves[0];
+  const endWave = state.trend.to;
+  const rolling = state.trend.rolling;
   const series = useAsync(
     () =>
       api.funnel(state.viewId, {
-        start_period: WAVES[firstWave], end_period: WAVES[state.endWave], smoothing: `${state.smoothing}mo`,
+        start_period: WAVES[firstWave], end_period: WAVES[endWave], smoothing: `${rolling}mo`,
         filters: toFilterStrings(state.filters), brand_ids: state.brands, metrics: [metric], minimum_indicator: "INSUFFICIENT",
       }),
-    [state.viewId, state.endWave, state.smoothing, JSON.stringify(state.filters), state.brands.join(), metric],
+    [state.viewId, firstWave, endWave, rolling, JSON.stringify(state.filters), state.brands.join(), metric],
   );
-  const waves = Array.from({ length: state.endWave - firstWave + 1 }, (_, i) => firstWave + i);
   // Market events, kept campaigns and milestones added by hand; `rev` reloads them after a keep, a
   // removal or a milestone change. Web finds nobody has kept stay off the chart (they're in Find campaigns).
   const [rev, setRev] = useState(0);
@@ -317,12 +369,12 @@ export function Timeline() {
     document.addEventListener("keydown", close);
     return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", close); };
   }, [active?.pinned]);
-  const latest = (series.data ?? []).filter((i) => i.period === WAVES[state.endWave]).sort((a, b) => b.value.percent - a.value.percent);
+  const latest = (series.data ?? []).filter((i) => i.period === WAVES[endWave]).sort((a, b) => b.value.percent - a.value.percent);
   // The end badges and the legend's "Why?" compare the chart's first month with its last; a hovered month
   // replaces the first while hovered, and a clicked (pinned) month keeps it until clicked again or Esc.
   const [compareFrom, setCompareFrom] = useState<number | null>(null);
   const [pinned, setPinned] = useState<number | null>(null);
-  const usable = (w: number | null): w is number => w !== null && w >= firstWave && w < state.endWave;
+  const usable = (w: number | null): w is number => w !== null && w >= firstWave && w < endWave;
   const fromWave = usable(pinned) ? pinned : usable(compareFrom) ? compareFrom : firstWave;
   useEffect(() => {
     if (pinned === null) return;
@@ -335,14 +387,14 @@ export function Timeline() {
     const at = (id: string, w: number) => series.data?.find((p) => p.brand_id === id && p.period === WAVES[w]);
     for (const b of BRANDS) {
       const a = at(b.id, fromWave);
-      const z = at(b.id, state.endWave);
-      if (a && z && fromWave < state.endWave) m.set(b.id, changeBetween(a, z, state.endWave - fromWave, state.smoothing));
+      const z = at(b.id, endWave);
+      if (a && z && fromWave < endWave) m.set(b.id, changeBetween(a, z, endWave - fromWave, rolling));
     }
     return m;
-  }, [series.data, fromWave, state.endWave, state.smoothing]);
+  }, [series.data, fromWave, endWave, rolling]);
   const explain = (i: FunnelItem, c: Change) => {
     const { question, call } = whyAsk({
-      brand_id: i.brand_id as BrandId, metric, diff: c.diff, fromWave, endWave: state.endWave, smoothing: state.smoothing, filters: toFilterStrings(state.filters),
+      brand_id: i.brand_id as BrandId, metric, diff: c.diff, fromWave, endWave, smoothing: rolling, filters: toFilterStrings(state.filters),
     });
     askAi(question, call);
   };
@@ -353,7 +405,9 @@ export function Timeline() {
   const showMarks = (id: string) => { setPicked((p) => (p.includes(id) ? p : [...p, id])); setRev((r) => r + 1); };
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const f = toFilterStrings(state.filters).map((s) => s.split(":")[1]);
-  const filteredBy = [`${waveLabel(Math.max(0, state.endWave - state.smoothing + 1))} — ${waveLabel(state.endWave)}`, f.length ? f.join(", ") : "All demographics", CATEGORY_VIEW.category.name, CATEGORY_VIEW.geography.name];
+  const partial = partialNote(waves, rolling);
+  const overlap = overlapNote(waves, rolling);
+  const filteredBy = [rangeLabel(firstWave, endWave), f.length ? f.join(", ") : "All demographics", CATEGORY_VIEW.category.name, CATEGORY_VIEW.geography.name];
 
   return (
     <div className="space-y-5">
@@ -383,9 +437,17 @@ export function Timeline() {
         <div className="rounded-2xl bg-[#fbf9f5] p-4 sm:p-5">
           <p className="mb-3 text-[11px] text-ink-soft">Filtered by: {filteredBy.join("  |  ")}</p>
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_230px]">
-            <div className="relative">
-              <LineChart items={series.data ?? []} waves={waves} selected={picked} smoothing={state.smoothing} onExplain={explain} marks={marks} onMark={onMark} focus={focus} changes={changes} onCompareFrom={setCompareFrom} pinned={usable(pinned) ? pinned : null} onPin={setPinned} />
-              {active && <MarkCard key={active.mark.key} viewId={state.viewId} active={active} onClose={() => setActive(null)} onReviewed={() => { setActive(null); setRev((r) => r + 1); }} />}
+            <div>
+              <div className="relative">
+                <LineChart items={series.data ?? []} waves={waves} selected={picked} rolling={rolling} onExplain={explain} marks={marks} onMark={onMark} focus={focus} changes={changes} onCompareFrom={setCompareFrom} pinned={usable(pinned) ? pinned : null} onPin={setPinned} />
+                {active && <MarkCard key={active.mark.key} viewId={state.viewId} active={active} onClose={() => setActive(null)} onReviewed={() => { setActive(null); setRev((r) => r + 1); }} />}
+              </div>
+              {/* Under the axis, as in Tracksuit: the rolling average (a choice), and why the first points are dashed. */}
+              <div className="flex flex-col items-center gap-1 text-center text-[11px] leading-snug text-ink-soft" style={{ paddingLeft: `${(PAD.l / W) * 100}%`, paddingRight: `${(PAD.r / W) * 100}%` }}>
+                <RollingAverageDropdown />
+                {partial && <p>{partial}</p>}
+                {overlap && <p>{overlap}</p>}
+              </div>
             </div>
             <div>
               <ul className="space-y-1.5">
@@ -425,15 +487,19 @@ export function Timeline() {
                 <svg viewBox="0 0 12 12" className="mt-0.5 size-3 shrink-0" aria-hidden><circle cx="6" cy="6" r="4.5" fill="#6b6185" /></svg>
                 Markers are milestones: click one for details.
               </p>
-              <p className="mt-3 px-1 text-[11px] leading-snug text-ink-soft">
-                Changes compare <b className="font-semibold text-ink">{waveLabel(fromWave)}</b> with <b className="font-semibold text-ink">{waveLabel(state.endWave)}</b>
-                {usable(pinned) ? (
-                  <> · <button type="button" onClick={() => setPinned(null)} className="font-semibold text-lavender-700 underline decoration-dotted hover:text-ink">Unpin</button>. </>
-                ) : (
-                  <>. Hover a month to compare from there; click it to keep it. </>
-                )}
-                Filled arrows are real changes: click one to ask why.
-              </p>
+              {firstWave === endWave ? (
+                <p className="mt-3 px-1 text-[11px] leading-snug text-ink-soft">One month shown: pick a longer rolling period to see changes.</p>
+              ) : (
+                <p className="mt-3 px-1 text-[11px] leading-snug text-ink-soft">
+                  Changes compare <b className="font-semibold text-ink">{monthLabel(fromWave)}</b> with <b className="font-semibold text-ink">{monthLabel(endWave)}</b>
+                  {usable(pinned) ? (
+                    <> · <button type="button" onClick={() => setPinned(null)} className="font-semibold text-lavender-700 underline decoration-dotted hover:text-ink">Unpin</button>. </>
+                  ) : (
+                    <>. Hover a month to compare from there; click it to keep it. </>
+                  )}
+                  Filled arrows are real changes: click one to ask why.
+                </p>
+              )}
               {bandShown && focus && (
                 <p className="mt-2 flex items-start gap-2 px-1 text-[11px] leading-snug text-ink-soft">
                   <span className="mt-0.5 h-3 w-4 shrink-0 rounded-sm" style={{ background: colorOf(focus), opacity: 0.25 }} aria-hidden />
