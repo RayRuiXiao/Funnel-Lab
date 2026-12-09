@@ -1,0 +1,24 @@
+# Keeps the hosted demo awake. Render's free plan sleeps after ~15 idle minutes; a visit to
+# /healthz every 5 minutes counts as traffic, so it never does. Actions are free on a public repo.
+# If the site is down the run fails, and GitHub emails whoever last changed the schedule.
+# GitHub may run a scheduled job a few minutes late, and turns schedules off after 60 days with
+# no commits (it emails first; Actions › Keep awake › Enable workflow turns it back on).
+name: Keep awake
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Visit /healthz
+        run: >-
+          curl --fail --silent --show-error --max-time 90 --retry 2 --retry-all-errors
+          --output /dev/null --write-out "%{http_code} in %{time_total}s\n"
+          https://funnel-lab.onrender.com/healthz

@@ -5,7 +5,7 @@ services:
   - type: web
     name: funnel-lab
     runtime: node
-    plan: free            # sleeps after ~15 min idle; the first request then takes up to a minute
+    plan: free            # sleeps after ~15 idle min; .github/workflows/keep-awake.yml pings it every 5
     region: singapore     # Render's closest region to New Zealand
     buildCommand: npm ci && npm run build && npm run seed
     startCommand: npm start
