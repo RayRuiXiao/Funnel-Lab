@@ -52,7 +52,7 @@ describe("profile performance", () => {
       for (const smoothing of [3, 6, 12]) funnelSeries({ start: LATEST_YEAR_START, end: LATEST_WAVE, smoothing, filters: {}, minimum_indicator: "INSUFFICIENT" });
     });
     expect(n).toBe(0);
-  });
+  }, 20_000); // the whole start-up warm-up, ~2.5 s locally and slower on CI's runners
 });
 
 /** Async variant: counts queries (any table matching `table`) while an async call runs. */
