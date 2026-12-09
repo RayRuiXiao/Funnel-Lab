@@ -222,7 +222,7 @@ async function computeDiagnosis(input: DiagnoseInput): Promise<Diagnosis> {
   const up = dir > 0;
   const boostStep =
     concentration && concentration.indicator !== "RELIABLE"
-      ? `Make the segment read solid: ${concentration.label} is ${concentration.indicator} (${concentration.size} respondents) — see the reliability fixer.`
+      ? `Make the segment reliable: ${concentration.label} is ${concentration.indicator} (${concentration.size} respondents) — see the reliability fixer.`
       : null;
   const cite = (e: Event) => {
     cited.add(e.id);

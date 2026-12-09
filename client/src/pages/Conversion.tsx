@@ -2,16 +2,18 @@
 // In each column the current value sits on the left of its bar, and conversion rates (the share of
 // one stage that reaches a later one) sit on a rail on the right. Which steps the rail shows is
 // chosen in the Display menu: each stage to the next, Recommended ticks all four.
-import { ChevronDown, Rows2 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Rows2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import {
   BRANDS, CATEGORY_VIEW, CONVERSION_METRICS, INDICATOR_RANK, METRICS, METRIC_LABEL, rangeLabel,
   type ConversionMetric, type Indicator, type Metric,
 } from "../../../lib/domain.ts";
 import { api, api2, pct } from "../api.ts";
+import { FilteredBy } from "../components/FilteredBy.tsx";
 import { IndicatorBadge } from "../components/IndicatorBadge.tsx";
 import { HoverCard, LikelyCard, RangeEnd, isWeak } from "../components/Likely.tsx";
-import { MenuCheck, MenuDivider, MenuLabel, Panel, usePopover } from "../components/Menu.tsx";
+import { MenuCheck, MenuDivider, MenuLabel, MenuRadio, PillMenu } from "../components/Menu.tsx";
+import { ReliabilityMeter } from "../components/ReliabilityMeter.tsx";
 import { periodOf, rangeMonths, toFilterStrings, useView } from "../state.ts";
 import { useAsync } from "../useAsync.ts";
 
@@ -135,14 +137,11 @@ export function Conversion() {
   return (
     <section className="rounded-2xl bg-lavender-100 px-4 py-6 sm:px-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-semibold">{columns.find((c) => c.isMe)?.name ?? "Selected brands"} vs Competitor Brands</h2>
-          <p className="mt-1 text-[11px] text-ink-soft">
-            Filtered by: {[period, demographics, CATEGORY_VIEW.category.name, CATEGORY_VIEW.geography.name].join("  |  ")}
-          </p>
-        </div>
+        <h2 className="text-xl font-semibold">{columns.find((c) => c.isMe)?.name ?? "Selected brands"} vs Competitor Brands</h2>
         <DisplayMenu value={picked} onChange={setPicked} />
       </div>
+      {/* Across the card, so the reliability chip sits at its right edge. */}
+      <FilteredBy className="mt-1" parts={[period, demographics, CATEGORY_VIEW.category.name, CATEGORY_VIEW.geography.name]} reliability={<ReliabilityMeter />} />
 
       <div ref={ref} className="mt-6 space-y-10">
         {chunks.map((chunk, ci) => (
@@ -290,51 +289,18 @@ function Rail({ index, steps, column }: { index: number; steps: Step[]; column: 
 
 /** "Display" pill: four steps, each stage to the next; Recommended ticks all four. */
 function DisplayMenu({ value, onChange }: { value: ConversionMetric[]; onChange: (ids: ConversionMetric[]) => void }) {
-  const { open, setOpen, ref } = usePopover();
   const toggle = (id: ConversionMetric) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
   // Named as drawn: with Consideration to Investigation off, the step into Usage starts at Consideration.
   const label = (id: ConversionMetric) =>
     id === "INVESTIGATION-USAGE" && !value.includes("CONSIDERATION-INVESTIGATION") ? "Consideration to Usage" : stepName(step(id));
   return (
-    <div className="relative" ref={ref}>
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-expanded={open}
-        aria-haspopup="menu"
-        className="flex h-9 items-center gap-1.5 rounded-full border border-[#e4dfec] bg-white px-3.5 text-sm transition hover:border-lavender-300"
-      >
-        <Rows2 className="size-4" aria-hidden />
-        Display
-        <ChevronDown className={`size-4 transition ${open ? "rotate-180" : ""}`} aria-hidden />
-      </button>
-      {open && (
-        <Panel width="w-72" align="right">
-          <MenuLabel>Conversion steps</MenuLabel>
-          <Choice checked={allOn(value)} onClick={() => onChange(OPTIONS)}>Recommended</Choice>
-          <MenuDivider />
-          {OPTIONS.map((id) => (
-            <MenuCheck key={id} checked={value.includes(id)} onChange={() => toggle(id)}>{label(id)}</MenuCheck>
-          ))}
-        </Panel>
-      )}
-    </div>
-  );
-}
-
-function Choice({ checked, onClick, children }: { checked: boolean; onClick: () => void; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      role="menuitemradio"
-      aria-checked={checked}
-      onClick={onClick}
-      className="mx-1.5 flex w-[calc(100%-0.75rem)] items-start gap-2.5 rounded-lg px-3 py-1.5 text-left text-sm hover:bg-lavender-50"
-    >
-      <span className={`mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border ${checked ? "border-lavender-700" : "border-[#cfc7de] bg-white"}`}>
-        {checked && <span className="size-2 rounded-full bg-lavender-700" />}
-      </span>
-      <span>{children}</span>
-    </button>
+    <PillMenu icon={Rows2} label="Display" tone="white" width="w-72">
+      <MenuLabel>Conversion steps</MenuLabel>
+      <MenuRadio checked={allOn(value)} onClick={() => onChange(OPTIONS)}>Recommended</MenuRadio>
+      <MenuDivider />
+      {OPTIONS.map((id) => (
+        <MenuCheck key={id} checked={value.includes(id)} onChange={() => toggle(id)}>{label(id)}</MenuCheck>
+      ))}
+    </PillMenu>
   );
 }

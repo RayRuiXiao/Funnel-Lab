@@ -219,11 +219,11 @@ export function incomeRange(bands: string[]): string {
 }
 
 /**
- * An automatic prompt (a "Why?" button, a suggested question) carries the exact tool call it needs, made
+ * An automatic prompt (a "Why?" button, a suggested question, the Timeline's Summarize) carries the exact tool call it needs, made
  * with the settings on screen. The server runs that call itself, so the answer is about exactly what the
  * user clicked, and the model only writes it up. Typed questions leave the model to choose its tools.
  */
-export const PREFILL_TOOLS = ["diagnose_change", "check_reliability", "get_statements", "get_ai_perception"] as const;
+export const PREFILL_TOOLS = ["diagnose_change", "check_reliability", "get_statements", "get_ai_perception", "summarize_trend"] as const;
 export interface AskCall { name: (typeof PREFILL_TOOLS)[number]; input: Record<string, unknown> }
 
 export const SMOOTHING_DEFAULT = "3mo";

@@ -3,38 +3,29 @@ import { API_BASE, api } from "./api.ts";
 import { AskPanel, type AskMode } from "./components/AskPanel.tsx";
 import { FilterBar } from "./components/FilterBar.tsx";
 import { Navbar } from "./components/Navbar.tsx";
-import { ReliabilityMeter } from "./components/ReliabilityMeter.tsx";
 import { Comparison } from "./pages/Comparison.tsx";
 import { Conversion } from "./pages/Conversion.tsx";
 import { FunnelOverview } from "./pages/FunnelOverview.tsx";
 import { Profile } from "./pages/Profile.tsx";
 import { Statements } from "./pages/Statements.tsx";
 import { Timeline } from "./pages/Timeline.tsx";
-import { OPEN_PARAM, ViewContext, initialState, periodKind, useHashParam, type ViewState } from "./state.ts";
+import { VIEW_PARAMS, hashQuery, shareQuery, viewFromLink } from "./share.ts";
+import { HashContext, OPEN_PARAM, ViewContext, initialState, periodKind, readNav, useAddress, type ViewState } from "./state.ts";
 import { API_ERROR, API_OK, RETRY, useAsync } from "./useAsync.ts";
 
 // ownFilters: the page puts its own title above the filter row (Tracksuit's layout), so App doesn't render one.
-interface Route { path: string; section: string; tab: string; render: () => ReactNode; brandsFilter?: boolean; demographicsFilter?: boolean; ownFilters?: boolean }
+// ownAddress: the page keeps its address in step with its own choices (its share link); App does it for the others.
+interface Route { path: string; section: string; tab: string; render: () => ReactNode; brandsFilter?: boolean; demographicsFilter?: boolean; ownFilters?: boolean; ownAddress?: boolean }
 const ROUTES: Route[] = [
-  { path: "funnel/overview", section: "Funnel", tab: "Overview", render: () => <FunnelOverview />, brandsFilter: false },
-  { path: "funnel/timeline", section: "Funnel", tab: "Timeline", render: () => <Timeline />, ownFilters: true },
-  { path: "funnel/comparison", section: "Funnel", tab: "Comparison", render: () => <Comparison />, ownFilters: true },
+  { path: "funnel/overview", section: "Funnel", tab: "Overview", render: () => <FunnelOverview />, ownFilters: true },
+  { path: "funnel/timeline", section: "Funnel", tab: "Timeline", render: () => <Timeline />, ownFilters: true, ownAddress: true },
+  { path: "funnel/comparison", section: "Funnel", tab: "Comparison", render: () => <Comparison />, ownFilters: true, ownAddress: true },
   { path: "conversion", section: "Conversion", tab: "Overview", render: () => <Conversion /> },
   { path: "statements", section: "Statements", tab: "Overview", render: () => <Statements />, ownFilters: true },
   { path: "category/profile", section: "Category", tab: "Profile", render: () => <Profile />, ownFilters: true },
 ];
 
-function useHashRoute() {
-  // Strip "?metric=…" so links from Ask AI land on the right page.
-  const read = () => window.location.hash.replace(/^#\/?/, "").split("?")[0] || ROUTES[0].path;
-  const [path, setPath] = useState(read);
-  useEffect(() => {
-    const on = () => setPath(read());
-    window.addEventListener("hashchange", on);
-    return () => window.removeEventListener("hashchange", on);
-  }, []);
-  return ROUTES.find((r) => r.path === path) ?? ROUTES[0];
-}
+const routeFor = (path: string) => ROUTES.find((r) => r.path === path) ?? ROUTES[0];
 
 function useApiStatus() {
   const [error, setError] = useState<string | null>(null);
@@ -74,22 +65,51 @@ function useAskMode() {
 export function App() {
   const views = useAsync(() => api.categoryViews(), []);
   const view = views.data?.[0];
-  const route = useHashRoute();
   const apiError = useApiStatus();
   const [askMode, setAskMode] = useAskMode();
 
+  // The hash route, read once per hashchange (see HashNav): the page, its query and `open`.
+  const [nav, setNav] = useState(readNav);
+  const route = routeFor(nav.path);
   // A view link from Ask AI sets a new OPEN_PARAM on each click: keying the page on it remounts the
   // page, so it opens exactly as linked even when you're already on it with other things toggled.
-  const opened = useHashParam(OPEN_PARAM);
+  // Only a new `open` counts: a tab or link without one (the Timeline tab after an Ask AI link) keeps
+  // the page as it is.
+  const [opened, setOpened] = useState(() => readNav().query.get(OPEN_PARAM) ?? "");
 
-  const [state, setState] = useState<ViewState | null>(null);
-  useEffect(() => {
-    if (view && !state) setState(initialState(view.id));
-  }, [view, state]);
-  const set = useCallback((patch: Partial<ViewState>) => setState((s) => (s ? { ...s, ...patch } : s)), []);
   // The page's kind of period: a date range on snapshot pages, a span and rolling average on the Timeline.
   const kind = periodKind(route.path);
+  const [state, setState] = useState<ViewState | null>(null);
+  useEffect(() => {
+    // A share link opens its own period, filters and brands (see share.ts); anything else starts at the defaults.
+    if (view && !state) setState(viewFromLink(hashQuery(), kind, initialState(view.id)) ?? initialState(view.id));
+  }, [view, state, kind]);
+  const set = useCallback((patch: Partial<ViewState>) => setState((s) => (s ? { ...s, ...patch } : s)), []);
+  // The one hashchange listener: the new route, its query and a link's view state (period, filters,
+  // brands) land in a single update, so the page renders the new link with its view, never half of it.
+  // Links without a period (a plain page, Back to one) leave the view state alone.
+  useEffect(() => {
+    const onHash = () => {
+      const next = readNav();
+      setNav(next);
+      const open = next.query.get(OPEN_PARAM);
+      if (open) setOpened(open);
+      setState((s) => (s ? viewFromLink(next.query, periodKind(routeFor(next.path).path), s) ?? s : s));
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
   const ctx = useMemo(() => (state ? { state, set, kind } : null), [state, set, kind]);
+  // The address keeps up with the view (period, filters, brands) on pages that don't keep their own, so
+  // a reload, Back or Forward there opens the view as it was left, not the link that opened the page.
+  // The page's own link params (Ask AI's metric, say) stay as they came.
+  const address = useMemo(() => {
+    if (!state || route.ownAddress) return "";
+    const page = new URLSearchParams(nav.query);
+    for (const k of [...VIEW_PARAMS[kind], OPEN_PARAM]) page.delete(k);
+    return shareQuery(state, kind, Object.fromEntries(page)).toString();
+  }, [state, route, nav, kind]);
+  useAddress(state && !route.ownAddress ? route.path : null, address, nav);
 
   const navbar = <Navbar view={view} routes={ROUTES} current={route} />;
   const dashboard = (
@@ -111,14 +131,9 @@ export function App() {
       )}
       {ctx && (
         <>
-          {!route.ownFilters && (
-            <FilterBar
-              showBrands={route.brandsFilter !== false}
-              showDemographics={route.demographicsFilter !== false}
-              right={route.demographicsFilter !== false ? <ReliabilityMeter /> : undefined}
-            />
-          )}
-          <Fragment key={`${route.path}|${opened ?? ""}`}>{route.render()}</Fragment>
+          {/* The reliability chip sits in each chart card's "Filtered by" line, not here. */}
+          {!route.ownFilters && <FilterBar showBrands={route.brandsFilter !== false} showDemographics={route.demographicsFilter !== false} />}
+          <Fragment key={`${route.path}|${opened}`}>{route.render()}</Fragment>
         </>
       )}
     </main>
@@ -131,14 +146,16 @@ export function App() {
   // One mounted component, so the conversation survives every switch.
   const docked = askMode === "docked";
   return (
-    <ViewContext.Provider value={ctx}>
-      <div className={docked ? "flex h-dvh flex-col" : "min-h-screen"}>
-        {navbar}
-        <div className={docked ? "flex min-h-0 flex-1" : undefined}>
-          <div className={docked ? "min-w-0 flex-1 overflow-y-auto" : undefined}>{dashboard}</div>
-          <AskPanel mode={askMode} onMode={setAskMode} />
+    <HashContext.Provider value={nav}>
+      <ViewContext.Provider value={ctx}>
+        <div className={docked ? "flex h-dvh flex-col" : "min-h-screen"}>
+          {navbar}
+          <div className={docked ? "flex min-h-0 flex-1" : undefined}>
+            <div className={docked ? "min-w-0 flex-1 overflow-y-auto" : undefined}>{dashboard}</div>
+            <AskPanel mode={askMode} onMode={setAskMode} />
+          </div>
         </div>
-      </div>
-    </ViewContext.Provider>
+      </ViewContext.Provider>
+    </HashContext.Provider>
   );
 }

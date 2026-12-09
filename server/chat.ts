@@ -26,6 +26,7 @@ const FOLLOW_UPS: Record<AskCall["name"], string[]> = {
   check_reliability: [],
   get_statements: [],
   get_ai_perception: [],
+  summarize_trend: [], // the Timeline's Summarize: the facts and a ready-made summary are all it needs
 };
 const PREFILL_ID = "app_prefill_0";
 const ALREADY_RUN = JSON.stringify({

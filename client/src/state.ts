@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ACCOUNT_BRAND, BRANDS, LATEST_WAVE, METRIC_LABEL, WAVES, brandName, monthSpan, monthYear, plainGroup, type AskCall, type BrandId, type Dimension, type Metric,
 } from "../../lib/domain.ts";
@@ -220,20 +220,60 @@ export const fromFilterStrings = (fs: string[]): ViewState["filters"] => {
   return out;
 };
 
-/** A query parameter on the hash route (e.g. #/funnel/timeline?metric=CONSIDERATION), kept current. */
 /** Hash param a view link sets to a new value on each click, so the page opens fresh (see App). */
 export const OPEN_PARAM = "open";
 
-export function useHashParam(name: string): string | null {
-  const read = () => new URLSearchParams(window.location.hash.split("?")[1] ?? "").get(name);
-  const [value, setValue] = useState(read);
+/**
+ * Where the app is: the hash route's page, its query (#/funnel/timeline?metric=CONSIDERATION&brand=byd)
+ * and the raw hash as it was read. App reads it once per hashchange, in the same update as the route,
+ * `open` and a link's view state (HashContext), so a page never renders a new link with an old view, or
+ * the reverse. Each hashchange gives a new object, even for a hash seen before: the Timeline rewrites its
+ * address as the view changes (without a hashchange), so following the first link again must still count.
+ */
+export interface HashNav { path: string; query: URLSearchParams; hash: string }
+export function readNav(): HashNav {
+  const hash = window.location.hash;
+  const [path, query] = hash.replace(/^#\/?/, "").split("?");
+  return { path: path ?? "", query: new URLSearchParams(query ?? ""), hash };
+}
+export const HashContext = createContext<HashNav | null>(null);
+
+/** The current hash route (App's, or one kept here for a page rendered on its own, as in tests). */
+export function useHashNav(): HashNav {
+  const app = useContext(HashContext);
+  const [own, setOwn] = useState(readNav);
   useEffect(() => {
-    const on = () => setValue(read());
+    if (app) return;
+    const on = () => setOwn(readNav());
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  return value;
+  }, [app]);
+  return app ?? own;
+}
+export const useHashQuery = (): URLSearchParams => useHashNav().query;
+/** A query parameter on the hash route (e.g. #/funnel/timeline?metric=CONSIDERATION), kept current. */
+export const useHashParam = (name: string): string | null => useHashQuery().get(name);
+
+/**
+ * Keeps the address in step with the view on screen: `#/path?query`, where the query is the view's
+ * share link (or null to leave the address alone). So a reload, or Back and Forward to this page, open
+ * what was on screen, not the link that first opened it. It's replaced, not pushed: no hashchange, so
+ * nothing re-reads it, and Back isn't filled with every click. Ask AI's `open` stays, so following the
+ * same link again still counts as new (see App). Never while a navigation not yet read is under way:
+ * Ask AI sets the address before the browser says so, and writing then would turn that link back into
+ * this view.
+ */
+export function useAddress(path: string | null, query: string, nav: HashNav) {
+  const written = useRef<string | null>(null);
+  useEffect(() => {
+    if (path === null) return;
+    const now = window.location.hash;
+    if (now !== nav.hash && now !== written.current) return;
+    const opened = nav.query.get(OPEN_PARAM);
+    const hash = `#/${path}?${query}${opened ? `&${OPEN_PARAM}=${encodeURIComponent(opened)}` : ""}`;
+    if (now !== hash) window.history.replaceState(window.history.state, "", hash);
+    written.current = hash;
+  }, [path, query, nav]);
 }
 
 const NUMBER = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];

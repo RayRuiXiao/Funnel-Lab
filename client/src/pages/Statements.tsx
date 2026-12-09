@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { BRANDS, CATEGORY_VIEW, METRICS, STATEMENTS, WAVES, rangeLabel, type Metric } from "../../../lib/domain.ts";
 import { api2, pct, type StatementItem } from "../api.ts";
 import { FilterBar } from "../components/FilterBar.tsx";
+import { FilteredBy } from "../components/FilteredBy.tsx";
 import { HoverCard, LikelyCard, isWeak } from "../components/Likely.tsx";
 import { Dropdown, MenuItem } from "../components/Menu.tsx";
 import { ReliabilityMeter } from "../components/ReliabilityMeter.tsx";
@@ -105,7 +106,6 @@ export function Statements() {
   return (
     <div className="space-y-5">
       <FilterBar
-        right={<ReliabilityMeter metric={(METRICS as readonly string[]).includes(gate) ? (gate as Metric) : "PROMPTED_AWARENESS"} />}
         extra={
           <Dropdown label="Metric" value={g.label} width="w-56">
             {(close) => GATES.map((x) => (
@@ -129,7 +129,11 @@ export function Statements() {
         )}
 
         <div className="rounded-2xl bg-[#fbf9f5] p-4 sm:p-5">
-          <p className="mb-4 text-[11px] text-ink-soft">Filtered by: {filteredBy.join("  |  ")}</p>
+          <FilteredBy
+            className="mb-4"
+            parts={filteredBy}
+            reliability={<ReliabilityMeter metric={(METRICS as readonly string[]).includes(gate) ? (gate as Metric) : "PROMPTED_AWARENESS"} />}
+          />
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_220px]">
             <div className="space-y-7" ref={stripRef}>
               <div className="flex justify-between text-[10px] text-ink-soft"><span>0%</span><span>{pct(max)}</span></div>

@@ -10,17 +10,23 @@
 // The page has its own period ("Last N months"), not the dashboard's Date range: the filter row has no
 // period, an Ask AI link carries it as ?months=N, and Ask AI is told what the page compares (see
 // comparisonContext). Its route keeps the "range" kind, since each bar is one figure over a run of months.
+// As on the other pages, the reliability chip sits in the card's "Filtered by" line (reading the later
+// period), and Share sits by the "?" button: its link (metric, months, vs, filters, brands) is also the
+// page's address, kept in step with the controls.
 import { ArrowDown, ArrowUp, CircleQuestionMark } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ACCOUNT_BRAND, BRANDS, CATEGORY_VIEW, LATEST_WAVE, METRICS, METRIC_LABEL, WAVES, monthLabel, type BrandId, type Metric } from "../../../lib/domain.ts";
 import { twoProportionTest } from "../../../lib/stats.ts";
 import { api, labs, pct, type AverageItem, type FunnelItem, type FunnelParams } from "../api.ts";
 import { FilterBar } from "../components/FilterBar.tsx";
+import { FilteredBy } from "../components/FilteredBy.tsx";
 import { HoverCard, LikelyCard, isWeak } from "../components/Likely.tsx";
 import { MenuItem, MenuLabel, TitleDropdown, usePopover } from "../components/Menu.tsx";
 import { ReliabilityMeter, type PagePeriods } from "../components/ReliabilityMeter.tsx";
+import { ShareMenu } from "../components/ShareMenu.tsx";
+import { csvPct, fileName, shareQuery, shareUrl, type CsvRow } from "../share.ts";
 import {
-  ViewContext, lastMonths, rangeMonths, toFilterStrings, useHashParam, usePublishPagePeriod, useView, whyAsk, type PagePeriod, type ViewState,
+  ViewContext, lastMonths, rangeMonths, toFilterStrings, useAddress, useHashNav, usePublishPagePeriod, useView, whyAsk, type PagePeriod, type ViewState,
 } from "../state.ts";
 import { askAi, useAsync } from "../useAsync.ts";
 
@@ -86,6 +92,11 @@ export const canPick = (months: number, end = LATEST_WAVE) => comparisonFor(mont
 export function monthsFromLink(param: string | null): Months | null {
   const m = PERIODS.find((p) => String(p) === param);
   return m && unavailable(m, "preceding") === null ? m : null;
+}
+/** What a share link compares those months with (?vs=last_year), when it can; the preceding months otherwise. */
+export function vsFromLink(param: string | null, months: Months): Vs {
+  const vs = COMPARISONS.find((c) => c === param);
+  return vs && unavailable(months, vs) === null ? vs : "preceding";
 }
 
 // ---------- what the page asks the API, and tells Ask AI ----------
@@ -193,6 +204,18 @@ export function whyArgs(p: Pair, c: Choice, end = LATEST_WAVE): Parameters<typeo
   };
 }
 
+/** The cards as CSV rows for Share: each brand's (and the competitor average's) value in each period and the change. */
+export function comparisonCsvRows(cards: Pair[], c: Choice, demographics: string, end = LATEST_WAVE): CsvRow[] {
+  const [earlier, later] = [spanLabel(earlierSpan(c.months, c.vs, end)), spanLabel(laterSpan(c.months, end))];
+  return [
+    ["Brand", "Metric", "Earlier period", "Earlier (%)", "Later period", "Later (%)", "Change (points)", "Real change", "Compared with", "Demographics"],
+    ...cards.map((p) => [
+      p.name, METRIC_LABEL[c.metric], earlier, p.before ? csvPct(p.before.percent) : "", later, p.after ? csvPct(p.after.percent) : "",
+      p.change ? csvPct(p.change.diff) : "", p.change ? (p.change.is_significant ? "Yes" : "No") : "", VS_LABEL[c.vs], demographics,
+    ]),
+  ];
+}
+
 // ---------- page ----------
 
 const BAR_H = 132; // px, the taller bar of a pair
@@ -209,23 +232,31 @@ const isMetric = (m: string | null): m is Metric => !!m && (METRICS as readonly 
 
 export function Comparison() {
   const { state } = useView();
-  // Links from Ask AI: #/funnel/comparison?metric=CONSIDERATION&brand=byd&months=6
-  const metricParam = useHashParam("metric");
-  const brandParam = useHashParam("brand");
-  const monthsParam = useHashParam("months");
+  // Links from Ask AI: #/funnel/comparison?metric=CONSIDERATION&brand=byd&months=6. A share link (or
+  // this page's own address, kept in step below) adds vs=last_year and the view's filters and brands.
+  const nav = useHashNav();
+  const metricParam = nav.query.get("metric");
+  const brandParam = nav.query.get("brand");
+  const monthsParam = nav.query.get("months");
+  const vsParam = nav.query.get("vs");
   const [metric, setMetric] = useState<Metric>(() => (isMetric(metricParam) ? metricParam : "PROMPTED_AWARENESS"));
   const [months, setMonths] = useState<Months>(() => monthsFromLink(monthsParam) ?? remembered.months);
-  const [vs, setVs] = useState<Vs>(() => (monthsFromLink(monthsParam) ? "preceding" : remembered.vs));
+  const [vs, setVs] = useState<Vs>(() => {
+    const m = monthsFromLink(monthsParam);
+    return m ? vsFromLink(vsParam, m) : remembered.vs;
+  });
   useEffect(() => {
     remembered = { months, vs };
   }, [months, vs]);
-  useEffect(() => {
+  // A new link without a remount (pasted into this tab, say) is applied in the render that brings it,
+  // even when it names the metric the address already had: each hashchange is a new `nav`.
+  const [appliedNav, setAppliedNav] = useState(nav);
+  if (appliedNav !== nav) {
+    setAppliedNav(nav);
     if (isMetric(metricParam)) setMetric(metricParam);
-  }, [metricParam]);
-  useEffect(() => {
     const m = monthsFromLink(monthsParam);
-    if (m) { setMonths(m); setVs("preceding"); }
-  }, [monthsParam]);
+    if (m) { setMonths(m); setVs(vsFromLink(vsParam, m)); }
+  }
 
   const pickMonths = useCallback((m: Months) => {
     const next = comparisonFor(m, vs);
@@ -277,7 +308,14 @@ export function Comparison() {
   };
 
   const f = shownChoice.filters.map((s) => s.split(":")[1]);
-  const filteredBy = [f.length ? f.join(", ") : "All demographics", CATEGORY_VIEW.category.name, CATEGORY_VIEW.geography.name];
+  const demographics = f.length ? f.join(", ") : "All demographics";
+  const filteredBy = [demographics, CATEGORY_VIEW.category.name, CATEGORY_VIEW.geography.name];
+
+  // Share: a link to the comparison the controls ask for, and the cards' figures. The address keeps up
+  // with it, so a reload, Back or Forward reopens what's on screen.
+  const linkQuery = shareQuery(state, "range", { metric, months: String(months), vs }).toString();
+  useAddress("funnel/comparison", linkQuery, nav);
+  const csvName = fileName("funnel-lab", METRIC_LABEL[shownChoice.metric], "last", String(shownChoice.months), "months", "vs", VS_LABEL[shownChoice.vs]);
 
   return (
     <div className="space-y-5">
@@ -299,7 +337,11 @@ export function Comparison() {
         right={
           <div className="flex items-center gap-2">
             <Help />
-            <PeriodMeter metric={metric} months={months} onMonths={pickMonths} />
+            <ShareMenu
+              link={() => shareUrl("funnel/comparison", new URLSearchParams(linkQuery))}
+              csv={shown && !emptyBefore && !emptyAfter ? () => comparisonCsvRows(cards, shownChoice, demographics) : undefined}
+              name={csvName}
+            />
           </div>
         }
       />
@@ -330,7 +372,11 @@ export function Comparison() {
           </TitleDropdown>
         </h2>
         <div className="rounded-2xl bg-[#fbf9f5] p-4 sm:p-5">
-          <p className="mb-6 border-b border-[#ece7f3] pb-3 text-[11px] text-ink-soft">Filtered by: {filteredBy.join("  |  ")}</p>
+          <FilteredBy
+            className="mb-6 border-b border-[#ece7f3] pb-3"
+            parts={filteredBy}
+            reliability={<PeriodMeter metric={metric} months={months} onMonths={pickMonths} />}
+          />
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_190px]">
             {emptyBefore || emptyAfter ? (
               <p className="self-start rounded-2xl bg-lavender-50 px-5 py-8 text-center text-sm leading-relaxed text-ink-soft">

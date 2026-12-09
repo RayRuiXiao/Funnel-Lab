@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The Timeline in a browser-like page, with the API faked: the "Show trends for" dropdown, the Why?
 // a click sends, and the highlighted lines each mode keeps.
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useCallback, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BRANDS, METRICS, WAVES, brandName, type Metric } from "../../../lib/domain.ts";
@@ -38,8 +38,8 @@ vi.mock("../api.ts", async (importOriginal) => {
   };
 });
 
-function Page() {
-  const [state, setState] = useState<ViewState>(() => initialState("cv_test"));
+function Page({ init }: { init?: Partial<ViewState> }) {
+  const [state, setState] = useState<ViewState>(() => ({ ...initialState("cv_test"), ...init }));
   const set = useCallback((patch: Partial<ViewState>) => setState((s) => ({ ...s, ...patch })), []);
   return (
     <ViewContext.Provider value={{ state, set, kind: "trend" }}>
@@ -51,6 +51,8 @@ function Page() {
 const asked: AskDetail[] = [];
 const onAsk = (e: Event) => asked.push((e as CustomEvent<AskDetail>).detail);
 beforeEach(() => {
+  // The Timeline keeps its address in step with the view, so each test starts from a plain one.
+  window.history.replaceState(null, "", "#/funnel/timeline");
   fake.funnel.mockImplementation(async (_id: string, p: FunnelParams) => series(p));
   asked.length = 0;
   window.addEventListener(ASK, onAsk);
@@ -134,6 +136,35 @@ describe("the Timeline's Show trends for", () => {
     expect(asked.at(-1)!.call).toMatchObject({ input: { brand_id: "kia", metric: "CONSIDERATION" } });
   });
 
+  it("Summarize asks Ask AI about the view on screen, with its summarize_trend call", async () => {
+    render(<Page />);
+    await screen.findByRole("heading", { level: 2, name: "Awareness over time" });
+    fireEvent.click(screen.getByRole("button", { name: "Summarize" }));
+    expect(asked.at(-1)).toEqual({
+      question: `Summarize this view: Awareness, Dec 2025 — Nov 2026, 3-month average, all demographics, ${BRANDS.length} brands.`,
+      call: {
+        name: "summarize_trend",
+        input: { show: "PROMPTED_AWARENESS", brand_ids: BRANDS.map((b) => b.id), filters: [], start_period: WAVES[0], end_period: WAVES[11], smoothing: "3mo" },
+      },
+    });
+    await showTrendsFor("Awareness", "Full funnel", "Full funnel over time for Tesla");
+    fireEvent.click(open(brandFilter()).getByRole("menuitem", { name: /BYD/ }));
+    await screen.findByRole("heading", { level: 2, name: "Full funnel over time for BYD" });
+    fireEvent.click(screen.getByRole("button", { name: "Summarize" }));
+    expect(asked.at(-1)!.question).toBe("Summarize this view: Full funnel for BYD, Dec 2025 — Nov 2026, 3-month average, all demographics.");
+    expect(asked.at(-1)!.call).toMatchObject({ name: "summarize_trend", input: { show: "FULL_FUNNEL", brand_id: "byd" } });
+  });
+
+  it("can't Summarize a chart of one month, and says why", async () => {
+    render(<Page init={{ trend: { months: 12, to: 0, rolling: 3 } }} />);
+    await screen.findByRole("heading", { level: 2, name: "Awareness over time" });
+    const button = screen.getByRole("button", { name: "Summarize" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(button.title).toBe("One month shown: pick a longer rolling period to summarise a change");
+    fireEvent.click(button);
+    expect(asked).toEqual([]);
+  });
+
   it("keeps each mode's highlighted lines when switching back", async () => {
     render(<Page />);
     await screen.findByRole("heading", { level: 2, name: "Awareness over time" });
@@ -154,5 +185,50 @@ describe("the Timeline's Show trends for", () => {
     await showTrendsFor("Awareness", "Full funnel", "Full funnel over time for Tesla");
     expect(row("Usage").getAttribute("aria-pressed")).toBe("false");
     expect(row("Preference").getAttribute("aria-pressed")).toBe("true");
+  });
+});
+
+describe("the Timeline's address", () => {
+  /** A new link in this tab without a remount (the same `open`, or pasted), as the browser sends it. */
+  const follow = (hash: string) => act(() => {
+    window.history.replaceState(null, "", hash);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  });
+  const query = () => new URLSearchParams(window.location.hash.split("?")[1]);
+
+  it("reads a new link whole: a Full funnel brand never turns into a highlight on a metric", async () => {
+    window.history.replaceState(null, "", "#/funnel/timeline?show=full-funnel&brand=audi&open=Y1");
+    render(<Page />);
+    await screen.findByRole("heading", { level: 2, name: "Full funnel over time for Audi" });
+    follow("#/funnel/timeline?metric=CONSIDERATION&open=Y1");
+    await screen.findByRole("heading", { level: 2, name: "Consideration over time" });
+    expect(row("Audi").getAttribute("aria-pressed")).toBe("false");
+    expect(row("Tesla").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("keeps up with the view, so a reload reopens it, and keeps Ask AI's open", async () => {
+    window.history.replaceState(null, "", "#/funnel/timeline?metric=CONSIDERATION&brand=byd&open=Z9");
+    render(<Page />);
+    await screen.findByRole("heading", { level: 2, name: "Consideration over time" });
+    await waitFor(() => expect(query().get("lines")).toBe("tesla,byd"));
+    expect([query().get("metric"), query().get("to"), query().get("rolling"), query().get("open")]).toEqual(["CONSIDERATION", "2026-11", "3", "Z9"]);
+
+    await showTrendsFor("Consideration", "Full funnel", "Full funnel over time for Tesla");
+    await waitFor(() => expect(query().get("show")).toBe("full-funnel"));
+    expect([query().get("brand"), query().get("metric"), query().get("lines")]).toEqual(["tesla", null, METRICS.join(",")]);
+
+    await showTrendsFor("Full funnel", "Usage", "Usage over time");
+    await waitFor(() => expect(query().get("metric")).toBe("USAGE"));
+    expect([query().get("show"), query().get("lines"), query().get("open")]).toEqual([null, "tesla,byd", "Z9"]);
+  });
+
+  it("still follows a link pasted again after the address has moved on", async () => {
+    const link = "#/funnel/timeline?metric=PREFERENCE&lines=tesla&months=12&to=2026-11&rolling=3";
+    window.history.replaceState(null, "", link);
+    render(<Page />);
+    await screen.findByRole("heading", { level: 2, name: "Preference over time" });
+    await showTrendsFor("Preference", "Usage", "Usage over time");
+    follow(link);
+    await screen.findByRole("heading", { level: 2, name: "Preference over time" });
   });
 });

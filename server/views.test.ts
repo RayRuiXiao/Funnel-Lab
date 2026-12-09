@@ -68,6 +68,19 @@ describe("dashboard buttons for a chat answer", () => {
     ]);
   });
 
+  it("opens a summary on the Timeline it summarised: the metric, or the brand's Full funnel", () => {
+    const summary = (input: object) => viewsFor([{ name: "summarize_trend", input, ok: true }]);
+    expect(summary({ show: "PROMPTED_AWARENESS", brand_ids: ["tesla", "byd"], filters: ["Gender:Female"], end_period: "2026-08-01", smoothing: "6mo" })).toEqual([
+      { page: "funnel/timeline", metric: "PROMPTED_AWARENESS", filters: ["Gender:Female"], end_period: "2026-08-01", smoothing: "6mo", label: "Open Timeline · Awareness · Female · to Aug 2026 · 6-month averages" },
+    ]);
+    expect(summary({ show: "FULL_FUNNEL", brand_id: "kia" })).toEqual([
+      { page: "funnel/timeline", show: "full-funnel", brand: "kia", filters: [], label: "Open Timeline · Full funnel · Kia" },
+    ]);
+    expect(summary({ show: "FULL_FUNNEL" })[0]).toMatchObject({ show: "full-funnel", brand: "tesla" });
+    // Not the same view as a metric's Timeline.
+    expect(viewsFor([{ name: "summarize_trend", input: { show: "FULL_FUNNEL", brand_id: "kia" }, ok: true }, { name: "get_trend", input: {}, ok: true }])).toHaveLength(2);
+  });
+
   it("offers no Comparison view for a comparison that page can't show", () => {
     const pages = (input: object) => viewsFor([{ name: "diagnose_change", input, ok: true }]).map((v) => v.page);
     expect(pages({ from_period: "2026-02-01", end_period: "2026-11-01", smoothing: "3mo" })).toEqual(["funnel/timeline"]); // not the months just before

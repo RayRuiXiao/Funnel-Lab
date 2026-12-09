@@ -153,8 +153,11 @@ export interface AverageItem extends MetricPoint {
 }
 
 export const labs = {
-  /** `max_smoothing`: the longest period the page can show, so no "use more months" fix goes past it. */
-  reliability: (id: string, p: { filters: string[]; metric: Metric; end_period: string; smoothing: string; max_smoothing?: string }) =>
+  /**
+   * `brand_id`: the brand the page shows (default the client brand). `max_smoothing`: the longest period
+   * the page can show, so no "use more months" fix goes past it.
+   */
+  reliability: (id: string, p: { filters: string[]; metric: Metric; brand_id?: BrandId; end_period: string; smoothing: string; max_smoothing?: string }) =>
     getJson<ReliabilityReport>(`/labs/category-views/${id}/reliability`, { ...p, filters: JSON.stringify(p.filters) }),
   /** The average of the competitors in `brand_ids` (the account brand is left out; two or more needed). */
   competitorAverage: (id: string, p: FunnelParams) =>
@@ -211,7 +214,7 @@ export interface PendingBoost { filters: string[]; group: string; end_period: st
  * A dashboard view behind a chat answer: page, metric and filters (from the tools it used). `months`: the
  * Comparison page's own period (the last N months), carried in the link so the Date range isn't touched.
  */
-export interface DashboardView { page: string; label: string; metric?: string; filters: string[]; brand?: string; end_period?: string; smoothing?: string; months?: number }
+export interface DashboardView { page: string; label: string; metric?: string; filters: string[]; brand?: string; end_period?: string; smoothing?: string; months?: number; show?: string }
 export interface ChatReply { reply: string; tool_calls: { name: string; title: string; input: unknown; ok: boolean }[]; pending_boost: PendingBoost | null; model: string; views: DashboardView[] }
 
 export const chatApi = {

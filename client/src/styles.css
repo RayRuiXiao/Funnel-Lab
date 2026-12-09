@@ -17,6 +17,9 @@
   --color-mint-100: #dff3e3;
   --color-mint-300: #bfe5c8;
   --color-mint-600: #3f8f5b;
+  /* Light tints of mint-600 (the Why? badges' green): the "Reliable" chip's fill and edge. */
+  --color-mint-600-tint: color-mix(in srgb, var(--color-mint-600) 7%, white);
+  --color-mint-600-edge: color-mix(in srgb, var(--color-mint-600) 30%, white);
   --color-amber-ok: #d98a1c;
   --color-red-ok: #c8473d;
 }

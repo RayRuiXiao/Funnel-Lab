@@ -1,19 +1,21 @@
 // Reliability meter + fixer (Funnel Lab extension).
 // A traffic light that answers "can I act on this cut?" in words, and — when the
-// answer is no — offers the fixes that would make it solid.
+// answer is no — offers the fixes that would make it reliable.
 
 import { CalendarRange, CheckCircle2, ChevronRight, Filter, Rocket, Users, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { METRIC_LABEL, brandName, CATEGORY_VIEW, rangeLabel, type Dimension, type Indicator, type Metric } from "../../../lib/domain.ts";
+import { METRIC_LABEL, rangeLabel, type BrandId, type Dimension, type Indicator, type Metric } from "../../../lib/domain.ts";
 import { labs, pct, type BoostLead, type Fix, type ReliabilityReport } from "../api.ts";
 import { periodOf, periodPatch, smoothingOf, toFilterStrings, usePeriod, useView, type PeriodKind } from "../state.ts";
 import { useAsync } from "../useAsync.ts";
 import { RangeEnd, barPos } from "./Likely.tsx";
 
+// Reliable is the Why? badges' green (mint-600) on light tints of it, so the two read as one family.
+// `soft`: how the chip's "· 1,939 people" is set back; the green keeps full strength (it's lighter text).
 const TONE = {
-  green: { dot: "bg-emerald-500", chip: "border-emerald-200 bg-emerald-50 text-emerald-800", bar: "bg-emerald-400" },
-  amber: { dot: "bg-amber-500", chip: "border-amber-200 bg-amber-50 text-amber-800", bar: "bg-amber-400" },
-  red: { dot: "bg-red-500", chip: "border-red-200 bg-red-50 text-red-700", bar: "bg-red-400" },
+  green: { dot: "bg-mint-600", chip: "border-mint-600-edge bg-mint-600-tint text-mint-600", soft: "" },
+  amber: { dot: "bg-amber-500", chip: "border-amber-200 bg-amber-50 text-amber-800", soft: "opacity-80" },
+  red: { dot: "bg-red-500", chip: "border-red-200 bg-red-50 text-red-700", soft: "opacity-80" },
 };
 const toneOf = (i: Indicator) => (i === "RELIABLE" ? "green" : i === "DIRECTIONAL" ? "amber" : "red");
 const ICON = { extend_period: CalendarRange, widen_filter: Users, remove_filter: Filter, boost: Rocket };
@@ -89,7 +91,7 @@ function BoostDialog({ report, onClose }: { report: ReliabilityReport; onClose: 
           <div className="space-y-3 text-sm">
             <div className="rounded-xl bg-lavender-50 px-4 py-3">
               <p className="text-2xl font-semibold">{b.extra_completes_per_month[0]}–{b.extra_completes_per_month[1]} <span className="text-sm font-normal">extra people a month</span></p>
-              <p className="text-ink-soft">to read <b>Solid</b> in {b.months_until_readable} months</p>
+              <p className="text-ink-soft">to read <b>Reliable</b> in {b.months_until_readable} months</p>
             </div>
             <ul className="list-disc space-y-1 pl-5 text-[13px] text-ink-soft">{b.notes.map((n) => <li key={n}>{n}</li>)}</ul>
             <label className="block text-xs text-ink-soft">
@@ -114,34 +116,62 @@ export interface PagePeriods { months: readonly number[]; title: (months: number
 export const usableFix = (f: Fix, periods?: PagePeriods) =>
   f.kind !== "extend_period" || !periods || (f.apply?.smoothing !== undefined && periods.months.includes(f.apply.smoothing));
 
+const PANEL_W = 352; // px: the panel's width (22rem)
+
 /**
- * `metric`: the metric the page is showing (Timeline's "Show trends for", Statements' Metric); pages that show every stage use Consideration.
- * `periods`: for a page with its own period control, so the meter never offers a period the page can't show.
+ * The reliability chip at the right of a chart card's "Filtered by" line ("● Reliable · 1,939 people ›"),
+ * opening the details and fixes. `metric`: the metric the page shows (Timeline's "Show trends for",
+ * Statements' Metric); pages that show every stage use Consideration. `brand`: the brand the page
+ * shows (the Timeline's Full funnel brand), else the client brand. `periods`: for a page with its own
+ * period control (Comparison), so the meter never offers a period the page can't show.
  */
-export function ReliabilityMeter({ metric = "CONSIDERATION", periods }: { metric?: Metric; periods?: PagePeriods }) {
+export function ReliabilityMeter({ metric = "CONSIDERATION", brand, periods }: { metric?: Metric; brand?: BrandId; periods?: PagePeriods }) {
   const { state, set, kind } = useView();
   const period = usePeriod();
   const [open, setOpen] = useState(false);
   const [boosting, setBoosting] = useState(false);
+  // The panel opens under the chip, its right edge under the chip's (the chip sits at the card's right
+  // edge), moved in as needed to stay fully on screen; narrower than 22rem on a phone.
+  const [place, setPlace] = useState({ left: 0, width: PANEL_W });
   const ref = useRef<HTMLDivElement>(null);
+  const measure = () => {
+    const box = ref.current?.getBoundingClientRect();
+    if (!box) return;
+    const vw = document.documentElement.clientWidth;
+    const width = Math.min(PANEL_W, vw - 32);
+    const left = Math.min(Math.max(16, box.right - width), vw - 16 - width);
+    setPlace({ left: left - box.left, width });
+  };
   const filters = toFilterStrings(state.filters);
   // The server ranks its best few fixes among the lengths the page can show, so an unusable one never pushes out a usable one.
   const max = periods?.months.length ? `${Math.max(...periods.months)}mo` : undefined;
   const report = useAsync(
-    () => labs.reliability(state.viewId, { filters, metric, end_period: periodOf(period).end_period, smoothing: smoothingOf(period), max_smoothing: max }),
-    [state.viewId, period.end, period.months, filters.join("|"), metric, max],
+    () => labs.reliability(state.viewId, { filters, metric, brand_id: brand, end_period: periodOf(period).end_period, smoothing: smoothingOf(period), max_smoothing: max }),
+    [state.viewId, period.end, period.months, filters.join("|"), metric, brand, max],
   );
   useEffect(() => {
+    if (!open) return;
     const close = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && !boosting && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !boosting && setOpen(false);
     document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, [boosting]);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("resize", measure);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", measure);
+    };
+  }, [open, boosting]);
 
   const r = report.data;
-  if (!r) return <div className="h-12 w-44 animate-pulse rounded-xl bg-lavender-50" />;
+  if (!r) return <span className="inline-block h-6 w-40 animate-pulse rounded-full bg-lavender-50" aria-hidden />;
   const tone = r.status.tone;
   const fixes = r.fixes.filter((f) => usableFix(f, periods));
   const title = (f: Fix) => (periods && f.kind === "extend_period" && f.apply?.smoothing ? periods.title(f.apply.smoothing) : fixTitle(f, kind));
+  const toggle = () => {
+    if (!open) measure();
+    setOpen((o) => !o);
+  };
 
   const apply = (fix: Fix) => {
     if (fix.kind === "boost") return setBoosting(true);
@@ -162,21 +192,29 @@ export function ReliabilityMeter({ metric = "CONSIDERATION", periods }: { metric
     <div className="relative" ref={ref}>
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
-        className={`flex h-12 items-center gap-2 whitespace-nowrap rounded-xl border px-3.5 text-left ${TONE[tone].chip}`}
+        onClick={toggle}
+        className={`flex h-6 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-[11px] transition hover:brightness-95 ${TONE[tone].chip}`}
         aria-expanded={open}
-        aria-label={`Reliability: ${r.status.label}. Show details`}
+        aria-label={`Reliability: ${r.status.label}, ${r.sample.size.toLocaleString()} people. Show details`}
+        title="How far you can trust these numbers"
       >
-        <span className={`size-2.5 rounded-full ${TONE[tone].dot}`} />
-        <span>
-          <span className="block text-[10px] opacity-80">Reliability · {r.sample.size.toLocaleString()} people</span>
-          <span className="block text-sm font-semibold">{r.status.label}</span>
-        </span>
-        <ChevronRight className={`size-4 transition-transform ${open ? "rotate-90" : ""}`} aria-hidden />
+        <span className={`size-2 rounded-full ${TONE[tone].dot}`} aria-hidden />
+        <span className="font-semibold">{r.status.label}</span>
+        {/* Left out on a medium-width card, where the chip shares a line with the "Filtered by" text (see FilteredBy). */}
+        <span className={`hidden @max-md:inline @xl:inline ${TONE[tone].soft}`}>· {r.sample.size.toLocaleString()} people</span>
+        <ChevronRight className={`size-3.5 transition-transform ${open ? "rotate-90" : ""}`} aria-hidden />
       </button>
 
       {open && (
-        <div className="absolute right-0 z-30 mt-1 w-[22rem] max-w-[calc(100vw-2rem)] rounded-2xl border border-[#e4dfec] bg-[#fbf9f5] p-4 shadow-[0_8px_24px_rgba(59,47,92,0.12)]">
+        <div
+          role="dialog"
+          aria-label="Reliability"
+          style={{ left: place.left, width: place.width }}
+          className="absolute top-full z-30 mt-1.5 rounded-2xl border border-[#e4dfec] bg-[#fbf9f5] p-4 text-left text-ink shadow-[0_8px_24px_rgba(59,47,92,0.12)]"
+        >
+          <p className="mb-2.5 text-xs text-ink-soft">
+            <b className="font-semibold text-ink">{r.status.label}</b> · {r.status.meaning}
+          </p>
           <GroupChips filters={r.filters} />
           <p className="mt-1.5 text-xs text-ink-soft">{r.sample.size.toLocaleString()} people · {rangeLabel(Math.max(0, period.end - period.months + 1), period.end)}</p>
 
@@ -189,7 +227,7 @@ export function ReliabilityMeter({ metric = "CONSIDERATION", periods }: { metric
 
           {fixes.length > 0 && (
             <>
-              <p className="mt-4 mb-1.5 text-xs font-semibold">Make it solid</p>
+              <p className="mt-4 mb-1.5 text-xs font-semibold">Make it reliable</p>
               <ul className="space-y-1.5">
                 {fixes.map((f) => {
                   const Icon = ICON[f.kind];
@@ -204,7 +242,7 @@ export function ReliabilityMeter({ metric = "CONSIDERATION", periods }: { metric
                         </span>
                         <span className="flex shrink-0 flex-col items-end gap-1">
                           <span className={`flex items-center gap-1 rounded-full border px-1.5 text-[10px] font-semibold ${TONE[t].chip}`}>
-                            <span className={`size-1.5 rounded-full ${TONE[t].dot}`} />{f.result?.indicator === "RELIABLE" ? "Solid" : "Directional"}
+                            <span className={`size-1.5 rounded-full ${TONE[t].dot}`} />{f.result?.indicator === "RELIABLE" ? "Reliable" : "Directional"}
                           </span>
                           <span className="text-[10px] text-ink-soft">{f.cost === "free" ? "Free" : `Paid · ${f.boost?.months_until_readable} mo`}</span>
                         </span>
@@ -215,7 +253,7 @@ export function ReliabilityMeter({ metric = "CONSIDERATION", periods }: { metric
               </ul>
             </>
           )}
-          <p className="mt-3 text-[10px] text-ink-soft">Solid: 200+ people · Directional: 100–199 · Too thin: under 100</p>
+          <p className="mt-3 text-[10px] text-ink-soft">Reliable: 200+ people · Directional: 100–199 · Too thin: under 100</p>
         </div>
       )}
       {boosting && <BoostDialog report={r} onClose={() => { setBoosting(false); setOpen(false); }} />}

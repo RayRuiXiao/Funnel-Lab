@@ -6,8 +6,9 @@ import { ArrowUpRight, Check, Globe, Loader2, PanelRight, PictureInPicture2, Sen
 import { useEffect, useReducer, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { ApiRequestError, chatApi, labs, type ChatReply, type ChatTurn, type DashboardView, type PendingBoost } from "../api.ts";
 import { ACCOUNT_BRAND, WAVES, plainGroup, type AskCall } from "../../../lib/domain.ts";
+import { shareQuery } from "../share.ts";
 import {
-  OPEN_PARAM, activePeriod, comparisonOf, dashboardContext, smoothingOf, toFilterStrings, usePagePeriod, useView, viewStateFor,
+  OPEN_PARAM, activePeriod, comparisonOf, dashboardContext, periodKind, smoothingOf, toFilterStrings, usePagePeriod, useView, viewStateFor,
   type PagePeriod, type PeriodKind, type ViewState,
 } from "../state.ts";
 import { ASK, type AskDetail } from "../useAsync.ts";
@@ -91,24 +92,24 @@ function BoostConfirm({ boost }: { boost: PendingBoost }) {
   );
 }
 
-/** Applies an answer's view: filters into the dashboard state, then the page (with metric/brand in the hash). */
+/** Opens an answer's view: a link to the page with that view (as a share link carries it), then its state. */
 function ViewButtons({ views }: { views: DashboardView[] }) {
   const { state, set } = useView();
   // Always the view the button names, whatever is toggled now: the answer's period (else the defaults)
   // as that page shows it (a date range, or the Timeline's rolling average), every brand, only this
   // view's filters, and (via OPEN_PARAM) a freshly mounted page, so its own choices (metric,
-  // highlighted brands, hidden rows) start from the link.
+  // highlighted brands, hidden rows) start from the link. The link carries the period, filters and brands
+  // too, so App applies them with the page in one update (and a reload reopens it). The address is set
+  // first, so a page re-rendering with the new state never mistakes it for its own view.
   // Comparison has its own period, which goes in the link (`months`): the Date range and the Timeline's
   // period stay as they are, so opening it changes no other page.
   const open = (v: DashboardView) => {
-    const next = viewStateFor(state.viewId, v);
-    set(v.page === "funnel/comparison" ? { ...next, range: state.range, trend: state.trend } : next);
-    const q = new URLSearchParams();
-    if (v.metric) q.set("metric", v.metric);
-    if (v.brand) q.set("brand", v.brand);
-    if (v.months) q.set("months", String(v.months));
+    const linked = viewStateFor(state.viewId, v);
+    const next = v.page === "funnel/comparison" ? { ...linked, range: state.range, trend: state.trend } : linked;
+    const q = shareQuery(next, periodKind(v.page), { show: v.show, metric: v.metric, brand: v.brand, months: v.months ? String(v.months) : undefined });
     q.set(OPEN_PARAM, String(Date.now()));
     window.location.hash = `#/${v.page}?${q}`;
+    set(next);
   };
   return (
     <div className="mt-1.5 flex flex-wrap gap-1.5">

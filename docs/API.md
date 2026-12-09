@@ -319,7 +319,20 @@ The Ask AI assistant. It's stateless, so the client sends the whole conversation
 { "messages": [{ "role": "user", "content": "Why did our consideration drop?" }] }
 ```
 
-Automatic prompts (a "Why?" button, a suggested question) also send `call`: the exact tool call the question needs, made with the settings on screen, e.g. `{ "name": "diagnose_change", "input": { "brand_id": "byd", "from_period": "2026-02-01", "end_period": "2026-11-01", … } }`. Allowed names: `diagnose_change`, `check_reliability`, `get_statements` and `get_ai_perception`. The server runs it once and hands the model the result, so the answer is about exactly what was clicked. The model is then offered only what can add to it: `search_web` after a diagnosis, nothing after the others. Typed questions leave the model to choose its tools.
+Automatic prompts (a "Why?" button, a suggested question, the Timeline's Summarize) also send `call`: the exact tool call the question needs, made with the settings on screen, e.g. `{ "name": "diagnose_change", "input": { "brand_id": "byd", "from_period": "2026-02-01", "end_period": "2026-11-01", … } }`. Allowed names: `diagnose_change`, `check_reliability`, `get_statements`, `get_ai_perception` and `summarize_trend`. The server runs it once and hands the model the result, so the answer is about exactly what was clicked. The model is then offered only what can add to it: `search_web` after a diagnosis, nothing after the others. Typed questions leave the model to choose its tools.
+
+**Summarize** on the Timeline is one of these prompts. It asks a question that names the view ("Summarize this view: Awareness, Dec 2025 — Nov 2026, 3-month average, all demographics, 11 brands.") and sends a `summarize_trend` call with the chart's settings: `show` (a metric, or `FULL_FUNNEL` with `brand_id`), `brand_ids` (the Brands filter, for a metric), `filters`, `start_period` and `end_period` (the chart's first and last month) and `smoothing` (its rolling average). The answer is an ordinary Ask AI answer, with its tool chip, an "Open Timeline …" button and follow-up questions. The button is disabled on a chart of one month, which has no change to summarise.
+
+`summarize_trend` (also on MCP) returns facts the server computes from the same rolling averages the chart draws ([`server/summary.ts`](../server/summary.ts)), and a ready-made `summary` written from them:
+
+- **Values and changes:** the value in the chart's first and last month, as whole percentages, and the change, which is the exact difference rounded (as the chart's badges show it).
+- **Real changes:** `real` only when the change is significant between windows that don't share months, with neither end resting on too few people. When the two windows overlap, `changes_testable` is `false` and nothing is real.
+- **`reliability`:** `reliable`, `early signal` or `too few people`, from the weaker of the two months. `thin_months` names the months resting on under 100 people.
+- **One metric:** your rank among the brands shown at the start and end (shared on a tie: `tied`), the competitor average and your gap to it, the leader, and the competitors whose change is real.
+- **Full funnel:** each stage's change, rank (among every brand) and gap to the competitor average (your funnel) or to your brand (a competitor's), and the step between stages furthest from that comparison.
+- **Too few people, or no data:** the result has no values at all, only the period, the group, `thin_months` or `no_data`, and a summary that says there are too few people to tell (or nobody was surveyed), with the period, the group and the fix.
+
+`how_to_use` tells the model to quote the numbers as given and to call a change real only where the facts say so.
 
 | Rule | Limit |
 |---|---|
@@ -332,7 +345,7 @@ The response is `{ reply, tool_calls, pending_boost, model }`:
 |---|---|
 | `tool_calls` | Each tool the model ran: `name`, `title`, `input` and `ok`. |
 | `pending_boost` | A boost the model proposed. It isn't sent until the user confirms (see `boost-leads`). |
-| `views` | Up to three dashboard views behind the answer, worked out from the tools it used: `{ page, label, metric?, filters, brand?, end_period?, smoothing?, months? }` (the period only when it isn't the default; `1y` reads as `12mo`). A trend or a "why" opens the Timeline when its `smoothing` is one of the Timeline's rolling averages (`1mo`, `3mo`, `6mo`, `12mo`); any other length opens the Funnel overview with that date range. A "why" about the latest 3 or 6 months against the same number of months just before (a Why? from the Comparison page, or the default diagnosis) also gets a `funnel/comparison` view. Its period is `months`, which the dashboard opens as `?months=N`, leaving the Date range alone. The chat shows them as "Open …" buttons, which open exactly that view. |
+| `views` | Up to three dashboard views behind the answer, worked out from the tools it used: `{ page, label, metric?, filters, brand?, end_period?, smoothing?, months?, show? }` (the period only when it isn't the default; `1y` reads as `12mo`). A summary opens the Timeline it summarised: its metric, or with `show: "full-funnel"` and `brand`, that brand's Full funnel. A trend or a "why" opens the Timeline when its `smoothing` is one of the Timeline's rolling averages (`1mo`, `3mo`, `6mo`, `12mo`); any other length opens the Funnel overview with that date range. A "why" about the latest 3 or 6 months against the same number of months just before (a Why? from the Comparison page, or the default diagnosis) also gets a `funnel/comparison` view. Its period is `months`, which the dashboard opens as `?months=N`, leaving the Date range alone. The chat shows them as "Open …" buttons, which open exactly that view. |
 
 The tools are the same ones the MCP server exposes ([`server/tools.ts`](../server/tools.ts)), plus one chat-only tool:
 

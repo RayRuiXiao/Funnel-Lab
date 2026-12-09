@@ -165,6 +165,25 @@ describe("automatic prompts via OpenRouter", () => {
     expect(result).toMatchObject({ role: "tool", tool_call_id: made.tool_calls[0].id });
   });
 
+  it("answers Summarize from its summarize_trend call, already made with the view's settings, offering nothing else", async () => {
+    const call = {
+      name: "summarize_trend",
+      input: { show: "FULL_FUNNEL", brand_id: "byd", filters: ["Region:Auckland"], start_period: "2025-12-01", end_period: "2026-11-01", smoothing: "3mo" },
+    };
+    const question = "Summarize this view: Full funnel for BYD, Dec 2025 — Nov 2026, 3-month average, Auckland.";
+    const { status, body } = await post([{ role: "user", content: question }], call);
+    expect(status).toBe(200);
+    expect(body.tool_calls).toEqual([{ name: "summarize_trend", title: "Summarize this trend", input: call.input, ok: true }]);
+    expect(requests[0].tools.map((t: any) => t.function.name)).toEqual(["summarize_trend"]);
+    const [, , made, result] = requests[0].messages;
+    expect(made.tool_calls[0].function).toEqual({ name: "summarize_trend", arguments: JSON.stringify(call.input) });
+    expect(JSON.parse(result.content)).toMatchObject({ view: "full_funnel", brand: "BYD", group: "people in Auckland", summary: expect.stringMatching(/^From December 2025 to November 2026, among people in Auckland,/) });
+    // Its "Open …" button is the Timeline it summarised.
+    expect(body.views).toEqual([
+      { page: "funnel/timeline", show: "full-funnel", brand: "byd", filters: ["Region:Auckland"], label: "Open Timeline · Full funnel · BYD · Auckland" },
+    ]);
+  });
+
   it("only takes calls the app's own prompts use", async () => {
     const { status, body } = await post([{ role: "user", content: "hi" }], { name: "request_sample_boost", input: { filters: ["Region:Otago"] } });
     expect(status).toBe(422);
