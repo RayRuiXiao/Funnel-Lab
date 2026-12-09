@@ -89,7 +89,8 @@ CREATE TABLE IF NOT EXISTS campaign_suggestions (
   detail TEXT,
   dates TEXT,
   status TEXT NOT NULL DEFAULT 'pending', -- pending | kept | dismissed
-  event_id INTEGER
+  event_id INTEGER,
+  found_label TEXT                -- the label as found, so a later search still knows it after someone edits it
 );
 
 -- Sample boost leads: a costed feasibility estimate handed to the account team
@@ -141,7 +142,7 @@ export function getDb(): DatabaseSync {
     }
     if (!evCols.some((c) => c.name === "hidden")) db.exec("ALTER TABLE events ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0");
     const sgCols = db.prepare("PRAGMA table_info(campaign_suggestions)").all() as { name: string }[];
-    for (const col of ["detail", "dates"]) {
+    for (const col of ["detail", "dates", "found_label"]) {
       if (!sgCols.some((c) => c.name === col)) db.exec(`ALTER TABLE campaign_suggestions ADD COLUMN ${col} TEXT`);
     }
     if (!sgCols.some((c) => c.name === "sources")) {

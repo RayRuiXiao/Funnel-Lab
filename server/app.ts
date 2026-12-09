@@ -18,9 +18,9 @@ import { ACCOUNT_BRAND, BRANDS, CATEGORY_VIEW, LATEST_WAVE, METRICS, PREFILL_TOO
 import { ApiError } from "./errors.ts";
 import { chat } from "./chat.ts";
 import { diagnose } from "./diagnose.ts";
-import { SEARCHES_PER_FIND, findCampaigns, listSuggestions, removeSuggestion, reviewSuggestion } from "./campaigns.ts";
+import { SEARCHES_PER_FIND, editSuggestion, findCampaigns, listSuggestions, removeSuggestion, reviewSuggestion } from "./campaigns.ts";
 import { takeBoost, takeCampaignEdit, takeMilestoneEdit, takeModelCall, takeWebSearch, visitor } from "./limits.ts";
-import { EVENT_KINDS, LABEL_MAX, addMilestone, deleteMilestone, setHidden } from "./milestones.ts";
+import { EVENT_KINDS, LABEL_MAX, addMilestone, deleteMilestone, editEvent, setHidden } from "./milestones.ts";
 import { createBoostLead, listBoostLeads, reliabilityReport } from "./reliability.ts";
 import {
   aiPerception, categoryViewMetadata, categoryViewSummary, events, conversion, funnelSeries, parseFilters, parseSmoothing, profile, statements, waveIndex, windowEnding,
@@ -257,6 +257,13 @@ app.get("/v2/labs/category-views/:id/events", (c) => {
 });
 
 const optionalText = (max: number) => z.string().trim().max(max).optional();
+// Links a person adds or corrects (web pages only).
+const link = z.string().trim().max(300).url().refine((u) => /^https?:\/\//i.test(u), "must be a web link (http or https)");
+// A correction to what's written about a campaign: its name, details or links. Something must change.
+const textEdit = {
+  label: z.string().trim().min(1, "a campaign needs a name").max(LABEL_MAX).optional(),
+  detail: z.string().trim().max(500).nullable().optional(),
+};
 const milestoneBody = z.object({
   brand_id: brandEnum,
   period: z.string().regex(/^\d{4}-\d{2}(-01)?$/, "must be a survey month, YYYY-MM"),
@@ -274,15 +281,22 @@ app.post("/v2/labs/category-views/:id/events", async (c) => {
   const { wave: _w, ...e } = addMilestone(body);
   return c.json(e, 201);
 });
-// Take a market calendar event or a hand-added milestone off the timeline, or put it back.
+// Correct any event's name, details or links, and/or take a market calendar event or a hand-added
+// milestone off the timeline (hidden), or put it back.
+const eventPatch = z
+  .object({ hidden: z.boolean().optional(), ...textEdit, sources: z.array(link).max(8).optional() })
+  .refine((b) => Object.values(b).some((v) => v !== undefined), { message: "send hidden, label, detail or sources" });
 app.patch("/v2/labs/category-views/:id/events/:eventId", async (c) => {
   requireView(c);
   const id = validate(z.coerce.number().int().positive(), c.req.param("eventId"));
-  const body = validate(z.object({ hidden: z.boolean() }), await c.req.json().catch(() => ({})));
+  const { hidden, ...edit } = validate(eventPatch, await c.req.json().catch(() => ({})));
   const allowed = takeMilestoneEdit(visitor(c));
   if (!allowed.ok) throw new ApiError(429, "rate_limited", allowed.reason);
-  const { wave: _w, ...e } = setHidden(id, body.hidden);
-  return c.json(e);
+  // Hiding first: it's what can be refused (a web campaign), so a refusal changes nothing.
+  let e = hidden !== undefined ? setHidden(id, hidden) : undefined;
+  if (Object.values(edit).some((v) => v !== undefined)) e = editEvent(id, edit);
+  const { wave: _w, ...out } = e!;
+  return c.json(out);
 });
 app.delete("/v2/labs/category-views/:id/events/:eventId", (c) => {
   requireView(c);
@@ -315,8 +329,6 @@ app.post("/v2/labs/category-views/:id/campaign-suggestions/search", async (c) =>
   const { brand_id, ...opts } = body;
   return c.json({ ...(await findCampaigns(brand_id, opts)), notice: "Found and checked by web search. Check the sources before keeping it." });
 });
-// Links a person adds when keeping a find (web pages only).
-const link = z.string().trim().max(300).url().refine((u) => /^https?:\/\//i.test(u), "must be a web link (http or https)");
 app.post("/v2/labs/category-views/:id/campaign-suggestions/:sid/:action{keep|dismiss}", async (c) => {
   requireView(c);
   const id = validate(z.coerce.number().int().positive(), c.req.param("sid"));
@@ -324,6 +336,19 @@ app.post("/v2/labs/category-views/:id/campaign-suggestions/:sid/:action{keep|dis
   const allowed = takeCampaignEdit(visitor(c));
   if (!allowed.ok) throw new ApiError(429, "rate_limited", allowed.reason);
   return c.json(reviewSuggestion(id, c.req.param("action") as "keep" | "dismiss", body.links));
+});
+
+// Correct a find's name, details or links (a kept one's timeline event changes too).
+const findEdit = z
+  .object({ ...textEdit, sources: z.array(link).min(1, "keep at least one link").max(8).optional() })
+  .refine((b) => b.label !== undefined || b.detail !== undefined || b.sources !== undefined, { message: "send label, detail or sources" });
+app.patch("/v2/labs/category-views/:id/campaign-suggestions/:sid", async (c) => {
+  requireView(c);
+  const id = validate(z.coerce.number().int().positive(), c.req.param("sid"));
+  const body = validate(findEdit, await c.req.json().catch(() => ({})));
+  const allowed = takeCampaignEdit(visitor(c));
+  if (!allowed.ok) throw new ApiError(429, "rate_limited", allowed.reason);
+  return c.json(editSuggestion(id, body));
 });
 
 // Remove a find for good (and its timeline event, if kept), so a later search can find it again.
