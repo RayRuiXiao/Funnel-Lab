@@ -31,8 +31,9 @@
 //
 // Story timing is keyed by month ("2026-09"), not by wave index, so adding months never moves a story.
 
-import { rmSync } from "node:fs";
+import { realpathSync, rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
+import { pathToFileURL } from "node:url";
 import {
   BRANDS, CATEGORY_PROFILE, DIMENSIONS, DIMENSION_COLUMN, DIMENSION_NAMES, LATEST_YEAR_START, STATEMENTS, WAVES,
   type BrandId, type Dimension, type Statement,
@@ -51,7 +52,7 @@ function mulberry32(seed: number) {
   };
 }
 /** One survey year's random streams. */
-interface Streams {
+export interface Streams {
   /** Sample sizes, demographics, then the AI-perception noise. */
   rand: () => number;
   /** Investigation is drawn from its own stream so adding the stage left every other seeded number unchanged. */
@@ -62,18 +63,21 @@ interface Streams {
    */
   answer: () => number;
 }
-const streams = (seed: number): Streams => ({ rand: mulberry32(seed), investigate: mulberry32(seed + 1), answer: mulberry32(seed + 2) });
+export const streams = (seed: number): Streams => ({ rand: mulberry32(seed), investigate: mulberry32(seed + 1), answer: mulberry32(seed + 2) });
 // Dec 2025 – Nov 2026 keeps the seeds it has always had (20261202–04), so its numbers stay exactly as
-// they were. Dec 2024 – Nov 2025 gets seeds a year earlier, checked below to never meet those streams.
-const LATEST_YEAR_SEED = 20261202;
-const EARLIER_YEAR_SEED = 20251202;
+// they were. Dec 2024 – Nov 2025 has its own streams, checked below to never meet those. Its seed was
+// picked by scripts/seed-search.ts from 400 candidates: the one whose noise makes the fewest chance
+// "real" changes where nothing was planted (6- and 12-month averages and same period last year reaching
+// into it, and within it), with no month-on-month jump beyond |z| = 3 for Tesla, BYD or Honda.
+export const LATEST_YEAR_SEED = 20261202;
+export const EARLIER_YEAR_SEED = 20252300;
 
 /**
  * Each mulberry32 draw adds 0x6d2b79f5 to its state, so two streams are the same sequence shifted by
  * k draws, where seedB − seedA ≡ k × 0x6d2b79f5 (mod 2³²). Throws if any two of the six streams come
  * within `draws` of each other, i.e. if one year could ever reuse the other's random numbers.
  */
-function assertStreamsApart(seeds: number[], draws: number) {
+export function assertStreamsApart(seeds: number[], draws: number) {
   const M = 2n ** 32n;
   const C = 0x6d2b79f5n;
   let inv = C; // C's inverse mod 2³² by Newton's iteration (C is odd)
@@ -281,10 +285,10 @@ function aiRow(month: string, b: BrandId, model: string, rand: () => number) {
 }
 
 // ---------- main ----------
-type Insert = ReturnType<DatabaseSync["prepare"]>;
+export type Insert = ReturnType<DatabaseSync["prepare"]>;
 
 /** One year of respondents and their answers, ids from `id + 1`. Returns the last id used. */
-function seedRespondents(waves: number[], s: Streams, id: number, ins: { resp: Insert; brand: Insert; stmt: Insert }): number {
+export function seedRespondents(waves: number[], s: Streams, id: number, ins: { resp: Insert; brand: Insert; stmt: Insert }): number {
   for (const w of waves) {
     const n = 600 + Math.floor(s.rand() * 80);
     const rs: Resp[] = Array.from({ length: n }, () => ({
@@ -347,8 +351,8 @@ function main() {
   for (const suffix of ["", "-wal", "-shm"]) rmSync(DB_PATH + suffix, { force: true });
   const latest = streams(LATEST_YEAR_SEED);
   const earlier = streams(EARLIER_YEAR_SEED);
-  // A year draws ~0.9M numbers from its busiest stream (~7,800 respondents × 112 answers); the six streams
-  // are at least 3.1M draws apart, so require 2M.
+  // A year draws ~0.9M numbers from its busiest stream (~7,800 respondents × 112 answers); require 2M apart
+  // (the six streams are 260M apart).
   assertStreamsApart([0, 1, 2].flatMap((i) => [LATEST_YEAR_SEED + i, EARLIER_YEAR_SEED + i]), 2_000_000);
   const latestYear = WAVES.map((_, w) => w).filter((w) => w >= LATEST_YEAR_START);
   const earlierYear = WAVES.map((_, w) => w).filter((w) => w < LATEST_YEAR_START);
@@ -380,4 +384,6 @@ function main() {
   console.log(`Seeded ${id.toLocaleString()} synthetic respondents across ${WAVES.length} waves → ${DB_PATH}`);
 }
 
-main();
+// Seeds when run (npm run seed, npm start, the test setup); scripts/seed-search.ts imports the generator without seeding.
+const runAsScript = !!process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url;
+if (runAsScript) main();

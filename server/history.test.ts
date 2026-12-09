@@ -6,7 +6,7 @@
 //    Dec 2025, and gives the dashboard's year full rolling averages and a year-on-year comparison.
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { LATEST_YEAR_START, WAVES } from "../lib/domain.ts";
+import { BRANDS, LATEST_YEAR_START, WAVES } from "../lib/domain.ts";
 import { app } from "./app.ts";
 import { getDb } from "./db.ts";
 
@@ -33,33 +33,39 @@ describe("Dec 2025 – Nov 2026 is exactly as it was before the earlier year was
 
   it("gives every single-month funnel point the same value, base and precision", async () => {
     const items = await funnel({ start_period: "2025-12-01", end_period: "2026-11-01", smoothing: "1mo" });
+    // Rounded to 12 significant digits: the rows are pinned exactly above, and a sum's last bits depend on
+    // the order SQLite adds rows in, which isn't part of what's being checked.
+    const r = (x: number) => Number(x.toPrecision(12));
     const points = items
-      .map((i) => [i.period, i.brand_id, i.metric, i.value.percent, i.value.weight, i.value.base_weight, i.sample.size, i.precision.n_eff])
+      .map((i) => [i.period, i.brand_id, i.metric, r(i.value.percent), r(i.value.weight), r(i.value.base_weight), i.sample.size, r(i.precision.n_eff)])
       .sort((a, b) => (a[0] + a[1] + a[2]).localeCompare(b[0] + b[1] + b[2]));
     expect(points).toHaveLength(12 * 11 * 5);
-    expect(sha256(points)).toBe("218335f88e360c626c0574125ddbcd02fda14aca39574bb68dce962f686b2686");
+    expect(sha256(points)).toBe("ad92de6caf53806bbfd30504f04f9d2323a53c1a678a42a43563b6e15fcce916");
   });
 
-  it("keeps the stories' exact numbers", async () => {
+  it("keeps the stories' numbers (to 12 decimal places)", async () => {
+    const same = (x: number, pinned: number) => expect(x).toBeCloseTo(pinned, 12);
     const at = async (period: string, smoothing: string, brand: string, metric: string, filters: string[] = []) =>
       (await funnel({ start_period: period, end_period: period, smoothing, brand_ids: JSON.stringify([brand]), metrics: JSON.stringify([metric]), filters: JSON.stringify(filters) }))[0];
     // The price war: Tesla's consideration, overall and among middle incomes in Auckland; BYD's gain.
-    expect((await at("2026-08-01", "3mo", "tesla", "CONSIDERATION")).value.percent).toBe(0.26620370383871933);
+    same((await at("2026-08-01", "3mo", "tesla", "CONSIDERATION")).value.percent, 0.26620370383871933);
     const nov = await at("2026-11-01", "3mo", "tesla", "CONSIDERATION");
-    expect([nov.value.percent, nov.sample.size]).toEqual([0.20014405585260228, 1939]);
+    same(nov.value.percent, 0.20014405585260228);
+    expect(nov.sample.size).toBe(1939);
     const war = ["Region:Auckland", "Household income:$50,000 - $99,999", "Household income:$100,000 - $149,999"];
-    expect((await at("2026-08-01", "3mo", "tesla", "CONSIDERATION", war)).value.percent).toBe(0.3224947164008305);
-    expect((await at("2026-11-01", "3mo", "tesla", "CONSIDERATION", war)).value.percent).toBe(0.12430631053799805);
-    expect((await at("2026-11-01", "3mo", "byd", "CONSIDERATION")).value.percent).toBe(0.28605402755123344);
+    same((await at("2026-08-01", "3mo", "tesla", "CONSIDERATION", war)).value.percent, 0.3224947164008305);
+    same((await at("2026-11-01", "3mo", "tesla", "CONSIDERATION", war)).value.percent, 0.12430631053799805);
+    same((await at("2026-11-01", "3mo", "byd", "CONSIDERATION")).value.percent, 0.28605402755123344);
     // Honda's Prelude giveaway among 18–34s.
     const young = ["Age:18 to 24 years", "Age:25 to 34 years"];
-    expect((await at("2026-03-01", "1mo", "honda", "INVESTIGATION", young)).value.percent).toBe(0.19920834740873214);
-    expect((await at("2026-06-01", "1mo", "honda", "INVESTIGATION", young)).value.percent).toBe(0.30824661546098014);
+    same((await at("2026-03-01", "1mo", "honda", "INVESTIGATION", young)).value.percent, 0.19920834740873214);
+    same((await at("2026-06-01", "1mo", "honda", "INVESTIGATION", young)).value.percent, 0.30824661546098014);
     // Value for money, and what AI assistants started saying in August.
     const value = await get(`${VIEW}/statements`, { start_period: "2026-09-01", end_period: "2026-11-01", brand_ids: '["tesla"]' });
-    expect(value.items.find((i: any) => i.statement === "Is good value for money").value.percent).toBe(0.22673418175592067);
+    same(value.items.find((i: any) => i.statement === "Is good value for money").value.percent, 0.22673418175592067);
     const ai = (await get(`${LABS}/ai-perception`, { brand_ids: '["tesla"]' })).items.find((r: any) => r.period === "2026-08-01");
-    expect([ai.sentiment, ai.associations]).toEqual([0.35239449915113963, ["premium-priced", "electric", "Autopilot", "Model Y", "pricier than BYD"]]);
+    same(ai.sentiment, 0.35239449915113963);
+    expect(ai.associations).toEqual(["premium-priced", "electric", "Autopilot", "Model Y", "pricier than BYD"]);
   });
 });
 
@@ -123,6 +129,30 @@ describe("the earlier year, Dec 2024 – Nov 2025", () => {
     expect(ai.filter((r) => r.period < "2025-12-01").every((r) => r.sample_answer === null)).toBe(true);
     const events = (await get(`${LABS}/events`)).items as any[];
     expect(events.filter((e) => e.source === "logged").every((e) => e.period >= "2025-12-01")).toBe(true);
+  });
+
+  // Its seed was searched for (scripts/seed-search.ts) so that its noise doesn't read as stories where the
+  // dashboard reaches into it. With the first seed, Kia had 12 of 25 "real" 6-month rises and Tesla's
+  // consideration fell 9 points from Dec 2024 to Jan 2025 (p = 0.001).
+  it("shows no stories nobody planted where the dashboard reaches into it", async () => {
+    const six = await funnel({ start_period: "2025-12-01", end_period: "2026-05-01", smoothing: "6mo" });
+    const real = six.filter((i) => i.change.is_significant);
+    expect(six).toHaveLength(330);
+    expect(real.length).toBeLessThanOrEqual(20); // chance alone is about 16 of 330; BYD and Jaecoo grow on purpose
+    for (const b of BRANDS.map((x) => x.id).filter((id) => id !== "byd" && id !== "jaecoo")) {
+      expect(real.filter((i) => i.brand_id === b).length, b).toBeLessThanOrEqual(3);
+    }
+    // Month on month, Tesla, BYD and Honda move no more than chance allows (|z| < 3), except usage,
+    // investigation and preference into or out of a peak buying month, which the season moves on purpose.
+    const peak = (period: string) => ["12", "01", "03"].includes(period.slice(5, 7));
+    const months = await funnel({ start_period: "2025-01-01", end_period: "2025-12-01", smoothing: "1mo", brand_ids: '["tesla","byd","honda"]' });
+    for (const m of months) {
+      const seasonal = m.metric !== "PROMPTED_AWARENESS" && m.metric !== "CONSIDERATION" && peak(m.period) !== peak(m.change.vs_period);
+      if (!seasonal) expect(m.change.p_value, `${m.brand_id} ${m.metric} ${m.change.vs_period} → ${m.period}`).toBeGreaterThan(0.0027);
+    }
+    const ids = async (q: Record<string, string>) => (await get(`${LABS}/diagnosis`, { narrate: "false", ...q })).hypotheses.map((h: any) => h.id);
+    expect(await ids({ metric: "CONSIDERATION", end_period: "2025-01-01", smoothing: "1mo" })).toEqual(["noise"]);
+    expect(await ids({ brand_id: "kia", metric: "CONSIDERATION", end_period: "2026-03-01", smoothing: "6mo" })).toEqual(["noise"]);
   });
 
   it("makes a year-on-year comparison possible: Tesla's consideration, Sep–Nov 2026 against Sep–Nov 2025", async () => {
