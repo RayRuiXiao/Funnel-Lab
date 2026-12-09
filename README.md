@@ -12,7 +12,7 @@
 
 <img src="docs/screenshots/funnel-overview.jpg" alt="Funnel overview: Tesla's awareness, consideration, investigation, usage and preference, with significant drops marked" width="100%" />
 
-**Timeline.** Every brand over twelve months, with milestones on the chart: real NZ campaigns found by web search, plus your own.
+**Timeline.** Every brand over twelve months, or one brand's full funnel, with milestones on the chart: real NZ campaigns found by web search, plus your own.
 
 <img src="docs/screenshots/funnel-timeline.jpg" alt="Timeline of awareness for all eleven brands with campaign milestones" width="100%" />
 

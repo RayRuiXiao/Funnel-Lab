@@ -37,8 +37,10 @@ const fieldLabel = "block text-[10px] leading-tight text-ink-soft";
 const fieldInput = "w-full min-w-0 resize-none bg-transparent text-sm leading-snug placeholder:text-ink-soft/60";
 
 /** The dropdown's contents (the pill and open/close live in FindCampaigns). */
-export function FindCampaignsPanel({ viewId, onBusy, onChanged }: {
+export function FindCampaignsPanel({ viewId, brand, onBusy, onChanged }: {
   viewId: string;
+  /** The brand Search follows (the Timeline's Full funnel brand); else it starts on your own. */
+  brand?: BrandId;
   /** Tells the pill a search is running (the dropdown may be closed meanwhile). */
   onBusy: (busy: boolean, found?: number) => void;
   /** Something was found, added, edited, removed or deleted: reload the timeline and highlight the brand. */
@@ -66,7 +68,7 @@ export function FindCampaignsPanel({ viewId, onBusy, onChanged }: {
         ))}
       </div>
       {/* Both stay mounted, so a search's results and the brand filter survive switching tabs. */}
-      <div className={tab === "search" ? undefined : "hidden"}><SearchTab viewId={viewId} onBusy={onBusy} onChanged={changed} /></div>
+      <div className={tab === "search" ? undefined : "hidden"}><SearchTab viewId={viewId} follow={brand} onBusy={onBusy} onChanged={changed} /></div>
       <div className={tab === "all" ? undefined : "hidden"}>
         <AllCampaigns viewId={viewId} reload={`${listRev}|${tab}`} onCount={setCount} onChanged={changed} />
       </div>
@@ -74,8 +76,10 @@ export function FindCampaignsPanel({ viewId, onBusy, onChanged }: {
   );
 }
 
-function SearchTab({ viewId, onBusy, onChanged }: { viewId: string; onBusy: (busy: boolean, found?: number) => void; onChanged: (brandId: string) => void }) {
-  const [brand, setBrand] = useState<BrandId>(CATEGORY_VIEW.account_brand_id as BrandId);
+function SearchTab({ viewId, follow, onBusy, onChanged }: { viewId: string; follow?: BrandId; onBusy: (busy: boolean, found?: number) => void; onChanged: (brandId: string) => void }) {
+  const [brand, setBrand] = useState<BrandId>(follow ?? (CATEGORY_VIEW.account_brand_id as BrandId));
+  // The panel stays mounted (so a search can finish in the background), so it follows a new Full funnel brand here.
+  useEffect(() => { if (follow) setBrand(follow); }, [follow]);
   const [from, setFrom] = useState(0);
   const [to, setTo] = useState(LAST);
   const [keywords, setKeywords] = useState("");

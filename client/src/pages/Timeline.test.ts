@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { WAVES } from "../../../lib/domain.ts";
 import type { FunnelItem } from "../api.ts";
-import { changeBetween, overlapNote, partialNote, splitPartial } from "./Timeline.tsx";
+import { changeBetween, overlapNote, partialNote, splitPartial, spread } from "./Timeline.tsx";
 
 const point = (percent: number, n: number) =>
   ({ value: { percent }, precision: { n_eff: n, ci: [0, 1], moe: 0 }, sample: { size: n, indicator: n >= 200 ? "RELIABLE" : "INSUFFICIENT" } }) as unknown as FunnelItem;
@@ -55,5 +55,19 @@ describe("the survey's first months on the Timeline", () => {
     expect(overlapNote([6, 7, 8, 9, 10, 11], 6)).toMatch(/^Every two points here share months/);
     expect(overlapNote(all, 6)).toBeNull();
     expect(overlapNote([11], 3)).toBeNull();
+  });
+});
+
+describe("value pills at the ends of the lines", () => {
+  it("spreads pills that would overlap, keeping their order", () => {
+    const at = spread([{ id: "a", y: 100 }, { id: "b", y: 104 }, { id: "c", y: 300 }], 24);
+    expect([at.get("a"), at.get("b"), at.get("c")]).toEqual([100, 124, 300]);
+  });
+  it("keeps a stack of small values above the axis, pushing it back up (Porsche's usage and preference at 1%)", () => {
+    const at = spread([{ id: "consideration", y: 336 }, { id: "investigation", y: 346 }, { id: "usage", y: 352 }, { id: "preference", y: 352 }], 24, 352);
+    expect(["consideration", "investigation", "usage", "preference"].map((id) => at.get(id))).toEqual([280, 304, 328, 352]);
+  });
+  it("leaves pills that already fit where they are", () => {
+    expect(spread([{ id: "a", y: 50 }, { id: "b", y: 200 }], 24, 352)).toEqual(new Map([["a", 50], ["b", 200]]));
   });
 });
