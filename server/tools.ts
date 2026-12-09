@@ -8,7 +8,7 @@
 
 import { z } from "zod";
 import {
-  ACCOUNT_BRAND, BRANDS, CATEGORY_VIEW, DIMENSIONS, LATEST_WAVE, METRICS, STATEMENTS, WAVES, waveLabel,
+  ACCOUNT_BRAND, BRANDS, CATEGORY_VIEW, DIMENSIONS, LATEST_WAVE, LATEST_YEAR_START, METRICS, STATEMENTS, WAVES, monthYear, waveLabel,
   type BrandId, type Metric,
 } from "../lib/domain.ts";
 import { ApiError } from "./errors.ts";
@@ -127,12 +127,22 @@ export const TOOLS: ToolDef[] = [
   tool({
     name: "get_trend",
     title: "Metric trend",
-    description: "Month-by-month trend of one metric for each brand (rolling average), with the latest change vs the previous non-overlapping period.",
-    input: { metric: metric(), filters: filters(), brand_ids: z.array(brandId()).optional(), smoothing: smoothing() },
+    description:
+      "Month-by-month trend of one metric for each brand (rolling average), with the latest change vs the previous non-overlapping period. " +
+      `By default the latest 12 months, as on the dashboard (${WAVES[LATEST_YEAR_START]} … ${WAVES[LATEST_WAVE]}); start_period reaches back to ${WAVES[0]}.`,
+    input: {
+      metric: metric(), filters: filters(), brand_ids: z.array(brandId()).optional(), smoothing: smoothing(),
+      start_period: z.string().optional().describe(
+        `First month of the trend, first day of month (${WAVES[0]} … ${WAVES[LATEST_WAVE]}). Defaults to ${WAVES[LATEST_YEAR_START]}. ` +
+          "Months before a full rolling window exists are left out.",
+      ),
+    },
     readOnly: true,
-    run: ({ metric: m, filters: f, brand_ids, smoothing: s }) => {
+    run: ({ metric: m, filters: f, brand_ids, smoothing: s, start_period }) => {
       const months = parseSmoothing(s);
-      const items = funnelSeries({ start: months - 1, end: LATEST_WAVE, smoothing: months, filters: parseFilters(f), brand_ids, metrics: [m as Metric], minimum_indicator: "INSUFFICIENT" });
+      // Every point a full rolling average: never earlier than the survey's first full window.
+      const start = Math.max(waveIndex(start_period, LATEST_YEAR_START, "start_period"), months - 1);
+      const items = funnelSeries({ start, end: LATEST_WAVE, smoothing: months, filters: parseFilters(f), brand_ids, metrics: [m as Metric], minimum_indicator: "INSUFFICIENT" });
       const byBrand = new Map<string, typeof items>();
       for (const i of items) byBrand.set(i.brand_name, [...(byBrand.get(i.brand_name) ?? []), i]);
       return {
@@ -264,8 +274,8 @@ export const TOOLS: ToolDef[] = [
     name: "get_events",
     title: "Market events",
     description:
-      "Every campaign, pricing change and competitor activity on the timeline over all 12 months: the market calendar (real campaigns researched " +
-      "for this demo, not added by the team), plus promotions found by web search that a person kept (these carry a source link), plus milestones " +
+      "Every campaign, pricing change and competitor activity on the timeline: the market calendar (real campaigns researched " +
+      `for this demo, not added by the team, ${WAVES[LATEST_YEAR_START].slice(0, 7)} to ${WAVES[LATEST_WAVE].slice(0, 7)}), plus promotions found by web search that a person kept (these carry a source link), plus milestones ` +
       "the team added on the timeline. Each event's source says which. " +
       "Don't call it after diagnose_change: that already includes the events in its period. Use it for questions about the market calendar itself.",
     input: {},
@@ -328,6 +338,7 @@ Who you're talking to: busy marketers, not statisticians. They want the answer a
 
 Accuracy (never break these):
 - Take every number, event and cause from a tool. Never estimate or invent.
+- The survey runs monthly from ${monthYear(0)} to ${monthYear(LATEST_WAVE)}. The dashboard shows the latest 12 months (from ${monthYear(LATEST_YEAR_START)}); the year before is there for longer averages and comparisons such as the same months a year earlier (set end_period or from_period a year back). The market calendar starts in ${monthYear(LATEST_YEAR_START)}, so earlier months have no events to line up.
 - Call only the tools the question needs, usually one. Why something moved: diagnose_change (it already covers events, competitors, perceptions, AI assistants and reliability, so don't add get_events, get_trend, get_statements, get_ai_perception or check_reliability). A number now: get_funnel. A trend: get_trend. A summary of a trend: summarize_trend. Perceptions: get_statements. Whether a group is big enough: check_reliability. What AI assistants say: get_ai_perception. The market calendar itself: get_events. Brand ids, metrics and filter values are in the tool descriptions, so call get_category_view only when asked what is tracked.
 - If a tool result is already in the conversation, answer from it rather than calling the tool again.
 - Only call a change real when a tool marks it significant. Otherwise say it's within normal ups and downs.

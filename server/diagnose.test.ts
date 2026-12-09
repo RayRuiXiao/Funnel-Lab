@@ -88,7 +88,7 @@ describe("diagnosis", () => {
 describe("signals", () => {
   it("returns AI perception by month, paginated", async () => {
     const { body } = await get(`${LABS}/ai-perception?brand_ids=${encodeURIComponent('["tesla","byd"]')}`);
-    expect(body.items.length).toBe(24);
+    expect(body.items.length).toBe(48); // 2 brands × 24 months
     expect(body.items[0]).toHaveProperty("period");
     expect(body.items[0]).toHaveProperty("sentiment");
     expect(body.next_token).toBeNull();
@@ -148,7 +148,8 @@ describe("diagnosis behind every Why? button", () => {
 
   it("uses the rolling window on screen, and refuses periods that overlap", async () => {
     const { body } = await diagnosis({ end_period: "2026-11-01", smoothing: "6mo" });
-    expect(body.periods).toMatchObject({ current: { start: 6, end: 11 }, previous: { start: 0, end: 5 } });
+    // Jun–Nov 2026 against Dec 2025 – May 2026 (waves 18–23 and 12–17).
+    expect(body.periods).toMatchObject({ current: { start: 18, end: 23 }, previous: { start: 12, end: 17 } });
     const bad = await diagnosis({ from_period: "2026-10-01" });
     expect(bad.status).toBe(400);
     expect(bad.body.error_code).toBe("overlapping_periods");

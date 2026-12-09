@@ -148,7 +148,7 @@ describe("dashboard context for typed questions", () => {
 });
 
 describe("Why? questions", () => {
-  const base = { metric: "CONSIDERATION" as const, fromWave: 2, endWave: 11, smoothing: 3, filters: [] as string[] };
+  const base = { metric: "CONSIDERATION" as const, fromWave: WAVES.indexOf("2026-02-01"), endWave: WAVES.indexOf("2026-11-01"), smoothing: 3, filters: [] as string[] };
   it("asks about your own brand's change directly, naming the months", () => {
     const { question, call } = whyAsk({ ...base, brand_id: "tesla", diff: -0.07 });
     expect(question).toBe("Why did Tesla's consideration fall 7 points between February and November 2026? What are the likely causes, and what should we do?");
@@ -164,7 +164,7 @@ describe("Why? questions", () => {
   });
   it("names the group, the rolling window and a year end, and passes them on", () => {
     const { question, call } = whyAsk({
-      ...base, brand_id: "honda", metric: "INVESTIGATION", diff: 0.11, fromWave: 0, endWave: 7, smoothing: 6,
+      ...base, brand_id: "honda", metric: "INVESTIGATION", diff: 0.11, fromWave: WAVES.indexOf("2025-12-01"), endWave: WAVES.indexOf("2026-07-01"), smoothing: 6,
       filters: ["Age:18 to 24 years", "Age:25 to 34 years"],
     });
     expect(question).toBe(

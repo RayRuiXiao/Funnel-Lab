@@ -7,7 +7,7 @@
 
 import type { SQLInputValue } from "node:sqlite";
 import {
-  BRANDS, CATEGORY_VIEW, CONVERSION_METRICS, DIMENSIONS, DIMENSION_COLUMN, DIMENSION_NAMES, LATEST_WAVE, METRICS, STATEMENTS, WAVES,
+  BRANDS, CATEGORY_VIEW, CONVERSION_METRICS, DIMENSIONS, DIMENSION_COLUMN, DIMENSION_NAMES, LATEST_WAVE, LATEST_YEAR_START, METRICS, STATEMENTS, WAVES,
   brandName, waveLabel,
   type BrandId, type ConversionMetric, type Dimension, type Filters, type Indicator, type Metric, type MetricPoint, type Sample,
 } from "../lib/domain.ts";
@@ -142,12 +142,13 @@ export const aggregateCacheSize = () => aggCache.size;
 
 /**
  * The aggregates the default pages ask for, as separate steps so a caller can run them a few at
- * a time: for every 3-month window, the all-respondents total (funnel, timeline, conversion) and
- * one breakdown per demographic (category profile, diagnosis segments).
+ * a time: for every 3-month window ending in the latest 12 months, or in the months their changes
+ * compare with, the all-respondents total (funnel, timeline, conversion) and one breakdown per
+ * demographic (category profile, diagnosis segments). The earlier year is read on demand.
  */
 export function warmupSteps(size = 3): (() => void)[] {
   const steps: (() => void)[] = [];
-  for (let end = 0; end <= LATEST_WAVE; end++) {
+  for (let end = Math.max(0, LATEST_YEAR_START - size); end <= LATEST_WAVE; end++) {
     const w = windowEnding(end, size);
     steps.push(() => void brandAggs(w, {}));
     for (const d of DIMENSION_NAMES) steps.push(() => void brandAggs(w, {}, d));

@@ -72,7 +72,7 @@ describe("manual milestones", () => {
       expect(r.status, JSON.stringify(bad)).toBe(422);
       expect(r.body.error_code).toBe("validation_failed");
     }
-    expect((await add({ ...valid, period: "2024-03" })).body.message).toMatch(/outside the survey \(2025-12 – 2026-11\)/);
+    expect((await add({ ...valid, period: "2024-03" })).body.message).toMatch(/outside the survey \(2024-12 – 2026-11\)/);
     expect((await remove("abc")).status).toBe(422);
   });
 

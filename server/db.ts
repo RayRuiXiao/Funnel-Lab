@@ -6,7 +6,7 @@ type DatabaseSync = DatabaseSyncT;
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ACCOUNT_BRAND } from "../lib/domain.ts";
+import { ACCOUNT_BRAND, LATEST_WAVE } from "../lib/domain.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const DB_PATH = process.env.FUNNEL_LAB_DB ?? path.join(here, "..", "data", "funnel-lab.db");
@@ -36,6 +36,8 @@ CREATE TABLE IF NOT EXISTS brand_responses (
   PRIMARY KEY (respondent_id, brand_id)
 );
 CREATE INDEX IF NOT EXISTS idx_br_brand ON brand_responses(brand_id);
+-- Every answer in key order, so window aggregates read the index alone and never the table.
+CREATE INDEX IF NOT EXISTS idx_br_answers ON brand_responses(respondent_id, brand_id, aware, consider, investigate, usage, prefer);
 
 -- Brand statements (asked of people aware of the brand). Row exists = agreed.
 CREATE TABLE IF NOT EXISTS statement_responses (
@@ -133,6 +135,13 @@ export function getDb(): DatabaseSync {
       db.close();
       db = undefined;
       throw new Error(`${DB_PATH} was seeded for a different example (no ${ACCOUNT_BRAND} data). Run: npm run seed`);
+    }
+    // Seeded before the survey had its earlier year (12 waves, not 24): its wave numbers mean other months.
+    const span = db.prepare("SELECT MIN(wave) lo, MAX(wave) hi FROM respondents").get() as { lo: number | null; hi: number | null };
+    if (span.hi !== null && (span.lo !== 0 || span.hi !== LATEST_WAVE)) {
+      db.close();
+      db = undefined;
+      throw new Error(`${DB_PATH} was seeded for different months (waves ${span.lo}–${span.hi}, not 0–${LATEST_WAVE}). Run: npm run seed`);
     }
     // Databases made before web events existed: add the columns in place (no reseed needed).
     const evCols = db.prepare("PRAGMA table_info(events)").all() as { name: string }[];

@@ -149,11 +149,19 @@ export const STATEMENTS = [
 ] as const;
 export type Statement = (typeof STATEMENTS)[number];
 
-/** 12 monthly survey waves. Wave dates are the 1st of the month (API convention). */
+/**
+ * 24 monthly survey waves, Dec 2024 – Nov 2026. Wave dates are the 1st of the month (API convention).
+ * The dashboard shows the latest 12 months; the year before them gives every rolling average and
+ * year-on-year comparison in those 12 months its full history.
+ */
 export const WAVES = [
+  "2024-12-01", "2025-01-01", "2025-02-01", "2025-03-01", "2025-04-01", "2025-05-01",
+  "2025-06-01", "2025-07-01", "2025-08-01", "2025-09-01", "2025-10-01", "2025-11-01",
   "2025-12-01", "2026-01-01", "2026-02-01", "2026-03-01", "2026-04-01", "2026-05-01",
   "2026-06-01", "2026-07-01", "2026-08-01", "2026-09-01", "2026-10-01", "2026-11-01",
 ];
+/** The first of the latest 12 months (Dec 2025): where the dashboard's year, and the market calendar, start. */
+export const LATEST_YEAR_START = WAVES.length - 12;
 export const LATEST_WAVE = WAVES.length - 1;
 // Month names are spelled out so they don't depend on the runtime's locale data ("Sept" vs "Sep").
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

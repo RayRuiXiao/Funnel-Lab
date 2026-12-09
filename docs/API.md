@@ -24,8 +24,8 @@ The dashboard also calls these endpoints, so the browser's Network tab shows the
 | Topic | Rule |
 |---|---|
 | **IDs** | The category view is `cv_new_cars_nz`. Brand ids are lower case with hyphens: `tesla`, `toyota`, `honda`, `kia`, `mercedes-benz`, `bmw`, `audi`, `porsche`, `byd`, `mg`, `jaecoo`. |
-| **Periods** | `start_period` / `end_period` are the first day of a month, `YYYY-MM-01`. The data covers `2025-12-01` to `2026-11-01`. |
-| **Smoothing** | Rolling window: `1mo` … `12mo`, or `1y`. Default `3mo`. The dashboard's Date range (one figure over, say, Jun – Nov 2026) is `end_period=2026-11-01` with `smoothing` = the months in the range (`6mo`); the Timeline's rolling average is `smoothing` over its months. Near the first month a window covers only the months there are (`2025-12-01` with `3mo` is December alone). |
+| **Periods** | `start_period` / `end_period` are the first day of a month, `YYYY-MM-01`. The data covers `2024-12-01` to `2026-11-01`: the dashboard shows the latest 12 months (`2025-12-01` on), and the year before gives their rolling averages and year-on-year comparisons a full history. The market calendar starts in `2025-12`. |
+| **Smoothing** | Rolling window: `1mo` … `12mo`, or `1y`. Default `3mo`. The dashboard's Date range (one figure over, say, Jun – Nov 2026) is `end_period=2026-11-01` with `smoothing` = the months in the range (`6mo`); the Timeline's rolling average is `smoothing` over its months. Near the survey's first month a window covers only the months there are (`2024-12-01` with `3mo` is December 2024 alone). |
 | **Arrays in the query string** | JSON, URL-encoded: `brand_ids=["byd"]` is sent as `brand_ids=%5B%22byd%22%5D`. |
 | **Filters** | `filters=["Dimension:Value", …]`. The same dimension means OR (`Age:18 to 24 years`, `Age:25 to 34 years`). Different dimensions mean AND. Valid values are listed under `dimensions` in the category view's metadata. |
 | **Pagination** | List endpoints return `{ items, next_token, notice }`. To get the next page, send `next_token` back unchanged. It only works with the same query, and it's signed, so an edited one is rejected. `page_size` is 1–1000 (default 1000). |
@@ -243,7 +243,7 @@ Adds a milestone by hand, as in Tracksuit ("for yourself, competitors or the cat
 | Field | Rule |
 |---|---|
 | `brand_id` | Required. One of the view's brands. |
-| `period` | Required. A survey month, `YYYY-MM` (`YYYY-MM-01` also works): `2025-12` to `2026-11`. |
+| `period` | Required. A survey month, `YYYY-MM` (`YYYY-MM-01` also works): `2024-12` to `2026-11`. |
 | `kind` | Required. `promotion`, `pricing`, `campaign`, `product` or `seasonality`. |
 | `label` | Required. 1–120 characters. |
 | `detail`, `dates`, `retailer` | Optional. Up to 500, 60 and 80 characters. |
@@ -270,7 +270,7 @@ Body `{ "brand_id": "honda", "keywords": "win a Prelude", "from": "2026-01", "to
 |---|---|
 | `brand_id` | Required. One of the view's brands. |
 | `keywords` | Optional, up to 80 characters: a model, an offer or a theme. Both find searches are then about these words. |
-| `from`, `to` | Optional survey months, `YYYY-MM` (`from` on or before `to`). Only campaigns that started in this window are kept. Default: the whole survey. |
+| `from`, `to` | Optional survey months, `YYYY-MM` (`from` on or before `to`), back to `2024-12`. Only campaigns that started in this window are kept. Default: the dashboard's 12 months, `2025-12` to `2026-11`. |
 
 Finds that brand's real campaigns in New Zealand, in three web searches (OpenRouter's web plugin, 10 results each):
 
@@ -286,7 +286,7 @@ Returns `{ found, dropped, query }`. `found` lists what the search found: new su
 | `not_verified` | The verify search couldn't confirm it. |
 | `not_a_campaign` | One product only, or only at small or overseas shops. |
 | `too_few_sources` | Not trusted: no official brand source (its NZ website, or an NZ social account whose handle names the brand and NZ) and fewer than 2 independent sites. Only pages the searches actually returned count, so made-up links never do. |
-| `outside_survey` | It started outside the survey's 12 months, or outside the `from`–`to` window. |
+| `outside_survey` | It started outside the survey's months, or outside the `from`–`to` window. |
 | `unreadable` | The model's item didn't match the expected shape. |
 
 Counts as one assistant call (per-visitor cap) and three web searches (`WEB_SEARCHES_PER_DAY`).

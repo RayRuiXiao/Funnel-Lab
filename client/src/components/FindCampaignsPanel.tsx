@@ -9,7 +9,7 @@
 // Every card has Edit, to correct its name, details and links (e.g. add the brand's Instagram post).
 import { Check, ExternalLink, Globe, Loader2, Pencil, X } from "lucide-react";
 import { useEffect, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { BRANDS, CATEGORY_VIEW, WAVES, isOfficialSource, monthLabel, type BrandId } from "../../../lib/domain.ts";
+import { BRANDS, CATEGORY_VIEW, LATEST_YEAR_START, WAVES, isOfficialSource, monthLabel, type BrandId } from "../../../lib/domain.ts";
 import { labs, type CampaignEdit, type CampaignSearch, type CampaignSuggestion, type MarketEvent } from "../api.ts";
 import { KIND } from "./CampaignFinder.tsx";
 import { Dropdown, MenuItem, Panel } from "./Menu.tsx";
@@ -80,13 +80,13 @@ function SearchTab({ viewId, follow, onBusy, onChanged }: { viewId: string; foll
   const [brand, setBrand] = useState<BrandId>(follow ?? (CATEGORY_VIEW.account_brand_id as BrandId));
   // The panel stays mounted (so a search can finish in the background), so it follows a new Full funnel brand here.
   useEffect(() => { if (follow) setBrand(follow); }, [follow]);
-  const [from, setFrom] = useState(0);
+  const [from, setFrom] = useState(LATEST_YEAR_START); // the dashboard's year; earlier survey months can be picked
   const [to, setTo] = useState(LAST);
   const [keywords, setKeywords] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<(CampaignSearch & { brand: BrandId }) | null>(null);
-  const whole = from === 0 && to === LAST;
+  const whole = from === LATEST_YEAR_START && to === LAST;
 
   const search = async (e: FormEvent) => {
     e.preventDefault();

@@ -33,9 +33,9 @@ flowchart LR
 
 | Layer | Files | Job |
 |---|---|---|
-| Domain | `lib/domain.ts` | One category view, 7 brands, 5 funnel metrics, demographic dimensions, 12 monthly waves, with v2 names throughout. |
+| Domain | `lib/domain.ts` | One category view, 11 brands, 5 funnel metrics, demographic dimensions, 24 monthly waves (the dashboard shows the latest 12), with v2 names throughout. |
 | Statistics | `lib/stats.ts` | Kish effective sample size, Wilson intervals, two-proportion z-test, minimum detectable change, and the RELIABLE / DIRECTIONAL / INSUFFICIENT thresholds. Pure functions with unit tests. |
-| Data | `server/db.ts`, `server/seed.ts` | SQLite via Node's built-in `node:sqlite`. About 7,800 synthetic respondents, raked to census-style targets, with a planted story and decoys. |
+| Data | `server/db.ts`, `server/seed.ts` | SQLite via Node's built-in `node:sqlite`. About 15,400 synthetic respondents over two years, raked to census-style targets: the latest year with a planted story and decoys, the year before calm and drawn from its own random streams, so adding it changed none of the latest year's numbers. |
 | Query | `server/metrics.ts` | Weighted aggregates computed from respondent rows at request time: windows, filters, funnel, conversion, statements, profile, segment changes. |
 | API | `server/app.ts` | v2-shaped routes, zod validation, the `{code, message, error_code}` error envelope, and HMAC-signed `next_token` cursors bound to the query. |
 | Features | `reliability.ts`, `diagnose.ts` | The reliability fixer and root-cause diagnosis. Both are deterministic; the LLM never decides anything. |
@@ -59,7 +59,7 @@ Only after that does a model write a summary, and only from that evidence. If th
 
 | Decision | Why | Cost |
 |---|---|---|
-| **Compute from respondent rows at request time** | Any filter combination gets an honest base, interval and test, with no pre-built cube to fall out of date. | Doesn't scale as is (see §2). Measured locally on ~7,800 respondents: stacked-filter funnel ~4 ms, 12-month trend ~70 ms, full diagnosis ~270 ms. |
+| **Compute from respondent rows at request time** | Any filter combination gets an honest base, interval and test, with no pre-built cube to fall out of date. | Doesn't scale as is (see §2). Measured locally on ~15,400 respondents, nothing cached: stacked-filter funnel ~2 ms, a 12-month trend of 3-month averages ~120 ms (of 12-month averages ~470 ms), full diagnosis ~510 ms. Start-up warming caches the default pages' aggregates. |
 | **Match Tracksuit's API v2 contract** | The client is written the way a customer would integrate; extensions live under `/v2/labs` so the contract stays clean. | Two extra fields (`precision`, `sample.size`) that the real API doesn't expose. They're labelled. |
 | **Statistics decide, the LLM narrates** | A confident wrong cause is worse than no answer. Deterministic steps are testable; the narrative can't introduce facts. | Less flexible than letting the model explore freely. |
 | **Reliability travels with every number** | The model can't drop the caveat because it never gets a number without one. | Bigger tool payloads. |
