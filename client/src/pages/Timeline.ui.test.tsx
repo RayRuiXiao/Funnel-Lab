@@ -144,7 +144,7 @@ describe("the Timeline's Show trends for", () => {
       question: `Summarize this view: Awareness, Dec 2025 — Nov 2026, 3-month average, all demographics, ${BRANDS.length} brands.`,
       call: {
         name: "summarize_trend",
-        input: { show: "PROMPTED_AWARENESS", brand_ids: BRANDS.map((b) => b.id), filters: [], start_period: WAVES[0], end_period: WAVES[11], smoothing: "3mo" },
+        input: { show: "PROMPTED_AWARENESS", brand_ids: BRANDS.map((b) => b.id), filters: [], start_period: WAVES[LATEST_YEAR_START], end_period: WAVES[LATEST_WAVE], smoothing: "3mo" },
       },
     });
     await showTrendsFor("Awareness", "Full funnel", "Full funnel over time for Tesla");

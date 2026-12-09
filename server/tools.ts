@@ -173,7 +173,10 @@ export const TOOLS: ToolDef[] = [
       brand_id: brandId().default(ACCOUNT_BRAND).describe("Whose Full funnel. Ignored for a metric."),
       brand_ids: z.array(brandId()).optional().describe("The brands on a metric's chart (default all). A Full funnel is ranked among every brand."),
       filters: filters(),
-      start_period: z.string().optional().describe("First month on the chart, first day of month. Defaults to 11 months before end_period (a 12-month chart)."),
+      start_period: z.string().optional().describe(
+        `First month on the chart, first day of month (${WAVES[0]} … ${WAVES[LATEST_WAVE]}). Defaults to 11 months before end_period ` +
+          `(a 12-month chart: ${WAVES[LATEST_YEAR_START]} … ${WAVES[LATEST_WAVE]} by default, as on the dashboard).`,
+      ),
       end_period: endPeriod(),
       smoothing: smoothing(),
     },

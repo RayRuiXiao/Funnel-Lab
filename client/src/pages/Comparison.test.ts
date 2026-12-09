@@ -82,8 +82,9 @@ describe("comparison periods (survey: Dec 2024 to Nov 2026)", () => {
   });
 
   it("opens a share link's comparison (?vs=last_year) only when it works for those months", () => {
-    // The survey has 12 months: the same 3 months a year earlier aren't in it yet.
-    expect(vsFromLink("last_year", 3)).toBe("preceding");
+    // The survey has two years, so the same months a year earlier are in it for every period the page offers.
+    expect(vsFromLink("last_year", 3)).toBe("last_year");
+    expect(vsFromLink("last_year", 12)).toBe("last_year");
     expect(vsFromLink("preceding", 6)).toBe("preceding");
     expect([vsFromLink(null, 3), vsFromLink("lastyear", 3)]).toEqual(["preceding", "preceding"]);
   });
