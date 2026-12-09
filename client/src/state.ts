@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ACCOUNT_BRAND, BRANDS, LATEST_WAVE, METRIC_LABEL, WAVES, brandName, monthSpan, monthYear, plainGroup, type AskCall, type BrandId, type Dimension, type Metric,
 } from "../../lib/domain.ts";
@@ -253,6 +253,28 @@ export function useHashNav(): HashNav {
 export const useHashQuery = (): URLSearchParams => useHashNav().query;
 /** A query parameter on the hash route (e.g. #/funnel/timeline?metric=CONSIDERATION), kept current. */
 export const useHashParam = (name: string): string | null => useHashQuery().get(name);
+
+/**
+ * Keeps the address in step with the view on screen: `#/path?query`, where the query is the view's
+ * share link (or null to leave the address alone). So a reload, or Back and Forward to this page, open
+ * what was on screen, not the link that first opened it. It's replaced, not pushed: no hashchange, so
+ * nothing re-reads it, and Back isn't filled with every click. Ask AI's `open` stays, so following the
+ * same link again still counts as new (see App). Never while a navigation not yet read is under way:
+ * Ask AI sets the address before the browser says so, and writing then would turn that link back into
+ * this view.
+ */
+export function useAddress(path: string | null, query: string, nav: HashNav) {
+  const written = useRef<string | null>(null);
+  useEffect(() => {
+    if (path === null) return;
+    const now = window.location.hash;
+    if (now !== nav.hash && now !== written.current) return;
+    const opened = nav.query.get(OPEN_PARAM);
+    const hash = `#/${path}?${query}${opened ? `&${OPEN_PARAM}=${encodeURIComponent(opened)}` : ""}`;
+    if (now !== hash) window.history.replaceState(window.history.state, "", hash);
+    written.current = hash;
+  }, [path, query, nav]);
+}
 
 const NUMBER = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 const monthName = (i: number) => monthYear(i).slice(0, -5);

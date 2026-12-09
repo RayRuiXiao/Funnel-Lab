@@ -39,6 +39,12 @@ export function shareQuery(s: ViewState, kind: PeriodKind, page: Record<string, 
   return q;
 }
 
+/** The params shareQuery writes for the view state, by kind of period; anything else is the page's own. */
+export const VIEW_PARAMS: Record<PeriodKind, string[]> = {
+  trend: ["months", "to", "rolling", "filter", "brands"],
+  range: ["from", "to", "filter", "brands"],
+};
+
 /** The full link to a page with that query, on this site. */
 export const shareUrl = (path: string, q: URLSearchParams, base = `${window.location.origin}${window.location.pathname}`) => `${base}#/${path}?${q}`;
 

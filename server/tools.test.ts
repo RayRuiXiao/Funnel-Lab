@@ -89,6 +89,7 @@ describe("MCP server", () => {
     expect(tools.map((t) => t.name)).not.toContain("search_web");
     expect(tools.find((t) => t.name === "get_funnel")!.annotations?.readOnlyHint).toBe(true);
     expect(tools.find((t) => t.name === "request_sample_boost")!.annotations?.readOnlyHint).toBe(false);
+    expect(tools.find((t) => t.name === "summarize_trend")!.annotations?.readOnlyHint).toBe(true); // the Timeline's Summarize, for Claude too
     expect(client.getInstructions()).toMatch(/reliability/);
   });
 

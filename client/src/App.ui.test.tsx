@@ -105,6 +105,33 @@ describe("links opened in a running app", () => {
     expect([address().get("show"), address().get("brand"), address().get("months"), address().get("rolling")]).toEqual(["full-funnel", "byd", "6", "1"]);
   });
 
+  it("keeps the Timeline as it is when its tab is clicked after an Ask AI link", async () => {
+    await openAt("#/funnel/timeline", "Awareness over time");
+    follow("#/funnel/timeline?metric=USAGE&lines=tesla&open=1");
+    await screen.findByRole("heading", { level: 2, name: "Usage over time" });
+    fireEvent.click(row("BYD")); // something changed after the link
+    await waitFor(() => expect(address().get("lines")).toBe("tesla,byd"));
+    follow("#/funnel/timeline"); // the Timeline tab: no `open`, so no fresh page
+    await waitFor(() => expect(address().get("open")).toBeNull());
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Usage over time");
+    expect(row("BYD").getAttribute("aria-pressed")).toBe("true");
+    expect(address().get("lines")).toBe("tesla,byd");
+  });
+
+  it("keeps a page opened by a link in step with its filters, so Back or a reload doesn't bring the link's back", async () => {
+    await openAt("#/funnel/overview", "Tesla's funnel");
+    follow("#/conversion?from=2026-06&to=2026-11&filter=Region:Auckland&open=2");
+    await waitFor(() => expect(filteredBy()).toMatch(/\| Auckland \|/));
+    fireEvent.click(screen.getByRole("button", { name: /^Demographics/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() => expect(address().getAll("filter")).toEqual([]));
+    expect([address().get("from"), address().get("to"), address().get("open")]).toEqual(["2026-06", "2026-11", "2"]);
+    // A tab to another page keeps the view, and that page's address carries it too (so Forward to it is consistent).
+    follow("#/funnel/overview");
+    await screen.findByRole("heading", { level: 2, name: "Tesla's funnel" });
+    await waitFor(() => expect([address().get("from"), address().get("to"), address().getAll("filter")]).toEqual(["2026-06", "2026-11", []]));
+  });
+
   it("keeps the address in step after the Timeline tab is clicked, so a reload keeps the view", async () => {
     await openAt("#/funnel/timeline?metric=USAGE&lines=tesla,kia", "Usage over time");
     follow("#/funnel/timeline");

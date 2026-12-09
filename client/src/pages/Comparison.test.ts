@@ -6,7 +6,7 @@ import { usableFix } from "../components/ReliabilityMeter.tsx";
 import { initialState, lastMonths, whyAsk } from "../state.ts";
 import {
   AVERAGE_ID, canPick, comparisonCards, comparisonContext, comparisonFor, comparisonRequest, earlierSpan, emptyPeriods, laterSpan, monthAt,
-  monthsFromLink, pageMeterContext, periodChange, points, spanLabel, unavailable, whyArgs, type Choice, type Pair,
+  comparisonCsvRows, monthsFromLink, pageMeterContext, periodChange, points, spanLabel, unavailable, vsFromLink, whyArgs, type Choice, type Pair,
 } from "./Comparison.tsx";
 
 const item = (brand_id: string, percent: number, o: { n?: number; period?: string; change?: FunnelItem["change"]; size?: number } = {}) =>
@@ -79,6 +79,29 @@ describe("comparison periods (survey: Dec 2025 to Nov 2026)", () => {
     expect(monthsFromLink("6")).toBe(6);
     expect(monthsFromLink("3")).toBe(3);
     expect([monthsFromLink("12"), monthsFromLink("5"), monthsFromLink("6mo"), monthsFromLink(null)]).toEqual([null, null, null, null]);
+  });
+
+  it("opens a share link's comparison (?vs=last_year) only when it works for those months", () => {
+    // The survey has 12 months: the same 3 months a year earlier aren't in it yet.
+    expect(vsFromLink("last_year", 3)).toBe("preceding");
+    expect(vsFromLink("preceding", 6)).toBe("preceding");
+    expect([vsFromLink(null, 3), vsFromLink("lastyear", 3)]).toEqual(["preceding", "preceding"]);
+  });
+});
+
+describe("Share's CSV", () => {
+  it("has a row per card: each period's value, the change and whether it's real", () => {
+    const choice: Choice = { months: 6, vs: "preceding", metric: "CONSIDERATION", filters: ["Region:Auckland"], brands: ["tesla", "byd"] };
+    const cards = comparisonCards(
+      [item("tesla", 0.5, { period: "2026-05-01" }), item("byd", 0.3, { period: "2026-05-01" })],
+      [item("tesla", 0.45), item("byd", 0.3)],
+      ["tesla", "byd"],
+    );
+    const rows = comparisonCsvRows(cards, choice, "Auckland");
+    expect(rows[0]).toEqual(["Brand", "Metric", "Earlier period", "Earlier (%)", "Later period", "Later (%)", "Change (points)", "Real change", "Compared with", "Demographics"]);
+    expect(rows.slice(1).map((r) => r[0])).toEqual(["BYD", "Tesla"]);
+    expect(rows[2]).toEqual(["Tesla", "Consideration", "Dec 2025 — May 2026", "50.0", "Jun 2026 — Nov 2026", "45.0", "-5.0", rows[2][7], "Preceding period", "Auckland"]);
+    expect(["Yes", "No"]).toContain(rows[2][7]);
   });
 });
 

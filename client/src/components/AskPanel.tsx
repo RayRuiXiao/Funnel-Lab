@@ -106,7 +106,7 @@ function ViewButtons({ views }: { views: DashboardView[] }) {
   const open = (v: DashboardView) => {
     const linked = viewStateFor(state.viewId, v);
     const next = v.page === "funnel/comparison" ? { ...linked, range: state.range, trend: state.trend } : linked;
-    const q = shareQuery(next, periodKind(v.page), { metric: v.metric, brand: v.brand, months: v.months ? String(v.months) : undefined });
+    const q = shareQuery(next, periodKind(v.page), { show: v.show, metric: v.metric, brand: v.brand, months: v.months ? String(v.months) : undefined });
     q.set(OPEN_PARAM, String(Date.now()));
     window.location.hash = `#/${v.page}?${q}`;
     set(next);

@@ -55,7 +55,7 @@ Every error uses the same envelope:
 | 404 | `event_not_found` / `suggestion_not_found` | No event or campaign suggestion with that id. |
 | 409 | `logged_event` / `web_event` / `already_reviewed` | Deleting a market calendar event (take it off the timeline instead), hiding a kept web campaign (delete it instead), or reviewing a campaign suggestion twice. |
 | 422 | `validation_failed` | A missing or invalid parameter (the message says which). |
-| 429 | `rate_limited` | Too many assistant answers, summaries, boost requests, campaign reviews or milestone changes (see the limits below). |
+| 429 | `rate_limited` | Too many assistant answers, boost requests, campaign reviews or milestone changes (see the limits below). |
 | 502 | `llm_unavailable` | The model provider returned an error, is unreachable, or is out of credits. |
 | 503 | `llm_not_configured` / `llm_disabled` | No model credentials, or the assistant was turned off. |
 | 500 | `null` | A bug. The server logs the stack trace. |
@@ -222,55 +222,6 @@ With `narrate=false` you get only the computed evidence, quickly and without cal
 
 When the headline isn't significant, `hypotheses` holds only "most likely noise".
 
-### `POST /v2/labs/category-views/{id}/summary`
-
-The Timeline's Summarize: a few short paragraphs ("What we know") about the trend on screen. As with the diagnosis, the server works out the facts, and here it also writes every factual phrase: a model can only arrange them.
-
-```bash
-curl -X POST "localhost:8787/v2/labs/category-views/cv_new_cars_nz/summary" \
-  -H "content-type: application/json" \
-  -d '{"view":"metric","metric":"CONSIDERATION","start_period":"2025-12-01","end_period":"2026-11-01","smoothing":"3mo","filters":["Region:Auckland"]}'
-```
-
-| Body field | Required | Notes |
-|---|---|---|
-| `view` | yes | `metric` (one metric for the brands shown) or `full_funnel` (every stage for one brand). |
-| `metric` | with `view: "metric"` | A funnel metric. |
-| `brand_id` | with `view: "full_funnel"` | The brand whose funnel is shown. |
-| `brand_ids` | no | For `metric`, the Brands filter (default: every brand): ranks and the competitor average are among these, and your brand is always included. A `full_funnel` is always ranked among every brand, so this is ignored. |
-| `start_period`, `end_period` | yes | The chart's first and last month (`YYYY-MM-01`), first before last. |
-| `smoothing` | no | The rolling average behind each point (default `3mo`). |
-| `filters` | no | `"Dimension:Value"` strings or `{ "name", "value" }` objects, as the query endpoints take them. |
-
-The facts (returned as `facts`) come from the same rolling averages the chart draws:
-
-- **Values and changes:** each line's value in the first and last month, as whole percentages, and its change, which is the exact difference rounded (as the chart's badges show it).
-- **Real changes:** a change is **real** when it's significant between windows that don't share months (as the chart's filled badges). When the two windows overlap, `changes_testable` is `false` and nothing is called real.
-- **`reliability`:** `reliable`, `early signal` or `too few people`, from the weaker of the two months. `thin_months` names the months resting on under 100 people.
-  - With too few people, nothing is called real, and the summary says so without numbers or ranks.
-  - Near the survey's start, the first point averages fewer months. On a 12-month Timeline this is often the reason.
-- **`no_data`:** the months nobody in the group was surveyed. The summary then says there's nothing to summarise, rather than reading empty months as 0%.
-- **Metric:** your rank among the brands at the start and end, the competitor average (two or more competitors), the leader, and the competitors whose change is real. Ranks are shared on a tie ("joint 3rd"). A move in rank is only stated alongside a real change.
-- **Full funnel:** each stage's change and rank, compared with the competitor average (your funnel) or with your brand (a competitor's), and the step between stages furthest from that comparison.
-
-The response is `{ paragraphs, source, model?, fallback?, facts }`. `paragraphs` are short, with the key numbers in `**bold**`.
-
-**How a model writes it.** The server writes every factual phrase itself: "your consideration fell 9 points, from 25% to 16%", "a real change", "you're 8th of all 11 brands".
-- A model gets the phrases by id and returns text with placeholders like `{yours_move}`; the server fills them in.
-- Its text is refused if a sentence has no placeholder, a placeholder is unknown, or the change, whether it's real, or the small-group note is left out.
-- It's also refused if anything outside the placeholders could state a fact: a digit, a number word, a month, a brand, a direction ("rose", "fell"), "real", statistics terms, markup or a link.
-
-So a write-up can't state a number, a rank or a real change the facts don't hold. A refused write-up falls back to the template.
-
-**`source`** is `llm` when a model arranged the phrases. Otherwise it's `template`, with `fallback` saying why:
-- `no_model`: no key set.
-- `limit`: over `MODEL_CALLS_PER_VISITOR_PER_HOUR`, so no model call is made.
-- `model_error`: the call failed, or its write-up was refused.
-
-No model is asked when there's no data or too few people, since there's nothing to arrange. Identical facts reuse the last write-up, so a rerun doesn't spend another model call.
-
-**Limits.** Capped at `SUMMARIES_PER_VISITOR_PER_HOUR` (default 120) per visitor (`429 rate_limited`). Only the model calls count towards the assistant limits.
-
 ### `GET /v2/labs/category-views/{id}/ai-perception`
 
 How AI assistants describe each brand, by month (synthetic): `mention_rate`, `sentiment` (−1 to 1) and `associations`. Parameter: `brand_ids`.
@@ -368,7 +319,20 @@ The Ask AI assistant. It's stateless, so the client sends the whole conversation
 { "messages": [{ "role": "user", "content": "Why did our consideration drop?" }] }
 ```
 
-Automatic prompts (a "Why?" button, a suggested question) also send `call`: the exact tool call the question needs, made with the settings on screen, e.g. `{ "name": "diagnose_change", "input": { "brand_id": "byd", "from_period": "2026-02-01", "end_period": "2026-11-01", … } }`. Allowed names: `diagnose_change`, `check_reliability`, `get_statements` and `get_ai_perception`. The server runs it once and hands the model the result, so the answer is about exactly what was clicked. The model is then offered only what can add to it: `search_web` after a diagnosis, nothing after the others. Typed questions leave the model to choose its tools.
+Automatic prompts (a "Why?" button, a suggested question, the Timeline's Summarize) also send `call`: the exact tool call the question needs, made with the settings on screen, e.g. `{ "name": "diagnose_change", "input": { "brand_id": "byd", "from_period": "2026-02-01", "end_period": "2026-11-01", … } }`. Allowed names: `diagnose_change`, `check_reliability`, `get_statements`, `get_ai_perception` and `summarize_trend`. The server runs it once and hands the model the result, so the answer is about exactly what was clicked. The model is then offered only what can add to it: `search_web` after a diagnosis, nothing after the others. Typed questions leave the model to choose its tools.
+
+**Summarize** on the Timeline is one of these prompts. It asks a question that names the view ("Summarize this view: Awareness, Dec 2025 — Nov 2026, 3-month average, all demographics, 11 brands.") and sends a `summarize_trend` call with the chart's settings: `show` (a metric, or `FULL_FUNNEL` with `brand_id`), `brand_ids` (the Brands filter, for a metric), `filters`, `start_period` and `end_period` (the chart's first and last month) and `smoothing` (its rolling average). The answer is an ordinary Ask AI answer, with its tool chip, an "Open Timeline …" button and follow-up questions. The button is disabled on a chart of one month, which has no change to summarise.
+
+`summarize_trend` (also on MCP) returns facts the server computes from the same rolling averages the chart draws ([`server/summary.ts`](../server/summary.ts)), and a ready-made `summary` written from them:
+
+- **Values and changes:** the value in the chart's first and last month, as whole percentages, and the change, which is the exact difference rounded (as the chart's badges show it).
+- **Real changes:** `real` only when the change is significant between windows that don't share months, with neither end resting on too few people. When the two windows overlap, `changes_testable` is `false` and nothing is real.
+- **`reliability`:** `reliable`, `early signal` or `too few people`, from the weaker of the two months. `thin_months` names the months resting on under 100 people.
+- **One metric:** your rank among the brands shown at the start and end (shared on a tie: `tied`), the competitor average and your gap to it, the leader, and the competitors whose change is real.
+- **Full funnel:** each stage's change, rank (among every brand) and gap to the competitor average (your funnel) or to your brand (a competitor's), and the step between stages furthest from that comparison.
+- **Too few people, or no data:** the result has no values at all, only the period, the group, `thin_months` or `no_data`, and a summary that says there are too few people to tell (or nobody was surveyed), with the period, the group and the fix.
+
+`how_to_use` tells the model to quote the numbers as given and to call a change real only where the facts say so.
 
 | Rule | Limit |
 |---|---|
@@ -381,7 +345,7 @@ The response is `{ reply, tool_calls, pending_boost, model }`:
 |---|---|
 | `tool_calls` | Each tool the model ran: `name`, `title`, `input` and `ok`. |
 | `pending_boost` | A boost the model proposed. It isn't sent until the user confirms (see `boost-leads`). |
-| `views` | Up to three dashboard views behind the answer, worked out from the tools it used: `{ page, label, metric?, filters, brand?, end_period?, smoothing?, months? }` (the period only when it isn't the default; `1y` reads as `12mo`). A trend or a "why" opens the Timeline when its `smoothing` is one of the Timeline's rolling averages (`1mo`, `3mo`, `6mo`, `12mo`); any other length opens the Funnel overview with that date range. A "why" about the latest 3 or 6 months against the same number of months just before (a Why? from the Comparison page, or the default diagnosis) also gets a `funnel/comparison` view. Its period is `months`, which the dashboard opens as `?months=N`, leaving the Date range alone. The chat shows them as "Open …" buttons, which open exactly that view. |
+| `views` | Up to three dashboard views behind the answer, worked out from the tools it used: `{ page, label, metric?, filters, brand?, end_period?, smoothing?, months?, show? }` (the period only when it isn't the default; `1y` reads as `12mo`). A summary opens the Timeline it summarised: its metric, or with `show: "full-funnel"` and `brand`, that brand's Full funnel. A trend or a "why" opens the Timeline when its `smoothing` is one of the Timeline's rolling averages (`1mo`, `3mo`, `6mo`, `12mo`); any other length opens the Funnel overview with that date range. A "why" about the latest 3 or 6 months against the same number of months just before (a Why? from the Comparison page, or the default diagnosis) also gets a `funnel/comparison` view. Its period is `months`, which the dashboard opens as `?months=N`, leaving the Date range alone. The chat shows them as "Open …" buttons, which open exactly that view. |
 
 The tools are the same ones the MCP server exposes ([`server/tools.ts`](../server/tools.ts)), plus one chat-only tool:
 
@@ -398,7 +362,7 @@ Put these in `.env` (copy [`.env.example`](../.env.example)). It's gitignored, a
 |---|---|---|
 | `API_PORT` / `PORT` | `8787` | API port. `API_PORT` wins; hosts set `PORT`. The dashboard's dev proxy follows `API_PORT`. |
 | `WEB_PORT` | `5173` | Dashboard port. |
-| `OPENROUTER_API_KEY` | none | Turns on the chat and the written summaries (diagnosis, Timeline), via OpenRouter. |
+| `OPENROUTER_API_KEY` | none | Turns on the chat and the written diagnosis summaries, via OpenRouter. |
 | `OPENROUTER_MODEL` | `deepseek/deepseek-v4.1-flash-1017` | Any OpenRouter model id that supports tool calling. |
 | `ANTHROPIC_API_KEY` | none | The same features via Anthropic directly (`claude-opus-5-5`). |
 | `LLM_PROVIDER` | automatic | `openrouter` or `anthropic`. Automatic picks OpenRouter when its key is set. |
@@ -406,10 +370,9 @@ Put these in `.env` (copy [`.env.example`](../.env.example)). It's gitignored, a
 | `FUNNEL_LAB_API_KEY` | unset | Requires a bearer token on every `/v2/*` request. |
 | `FUNNEL_LAB_TOKEN_SECRET` | dev value | Signs `next_token`. Set your own anywhere that isn't your machine. |
 | `ALLOWED_ORIGINS` | unset | Comma-separated origins of *other* websites allowed to call the API from a browser (CORS). The built-in dashboard is served from the same address and doesn't need it. |
-| `MODEL_CALLS_PER_VISITOR_PER_HOUR` | `30` | Assistant answers and written summaries per visitor (by IP). Over it, chat returns `429`, and diagnosis and the Timeline summary use their templates. |
+| `MODEL_CALLS_PER_VISITOR_PER_HOUR` | `30` | Assistant answers and written summaries per visitor (by IP). Over it, chat returns `429` and diagnosis uses the template summary. |
 | `MODEL_CALLS_PER_DAY` | `300` | The same, for the whole server. |
 | `BOOSTS_PER_VISITOR_PER_HOUR` | `10` | Boost requests per visitor. |
-| `SUMMARIES_PER_VISITOR_PER_HOUR` | `120` | Timeline summaries per visitor (their model calls also count as assistant answers). |
 | `WEB_SEARCHES_PER_DAY` | `100` | Web searches for the whole server per day (Ask AI only). |
 
 `GET /healthz` returns `{ "ok": true }` for a host's health check. Deployment steps are in [`DEPLOY.md`](DEPLOY.md).

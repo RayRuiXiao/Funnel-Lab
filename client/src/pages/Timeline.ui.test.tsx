@@ -38,8 +38,8 @@ vi.mock("../api.ts", async (importOriginal) => {
   };
 });
 
-function Page() {
-  const [state, setState] = useState<ViewState>(() => initialState("cv_test"));
+function Page({ init }: { init?: Partial<ViewState> }) {
+  const [state, setState] = useState<ViewState>(() => ({ ...initialState("cv_test"), ...init }));
   const set = useCallback((patch: Partial<ViewState>) => setState((s) => ({ ...s, ...patch })), []);
   return (
     <ViewContext.Provider value={{ state, set, kind: "trend" }}>
@@ -134,6 +134,35 @@ describe("the Timeline's Show trends for", () => {
     await showTrendsFor("Full funnel", "Consideration", "Consideration over time");
     fireEvent.click(screen.getByRole("button", { name: "Why did Kia fall? Ask AI" }));
     expect(asked.at(-1)!.call).toMatchObject({ input: { brand_id: "kia", metric: "CONSIDERATION" } });
+  });
+
+  it("Summarize asks Ask AI about the view on screen, with its summarize_trend call", async () => {
+    render(<Page />);
+    await screen.findByRole("heading", { level: 2, name: "Awareness over time" });
+    fireEvent.click(screen.getByRole("button", { name: "Summarize" }));
+    expect(asked.at(-1)).toEqual({
+      question: `Summarize this view: Awareness, Dec 2025 — Nov 2026, 3-month average, all demographics, ${BRANDS.length} brands.`,
+      call: {
+        name: "summarize_trend",
+        input: { show: "PROMPTED_AWARENESS", brand_ids: BRANDS.map((b) => b.id), filters: [], start_period: WAVES[0], end_period: WAVES[11], smoothing: "3mo" },
+      },
+    });
+    await showTrendsFor("Awareness", "Full funnel", "Full funnel over time for Tesla");
+    fireEvent.click(open(brandFilter()).getByRole("menuitem", { name: /BYD/ }));
+    await screen.findByRole("heading", { level: 2, name: "Full funnel over time for BYD" });
+    fireEvent.click(screen.getByRole("button", { name: "Summarize" }));
+    expect(asked.at(-1)!.question).toBe("Summarize this view: Full funnel for BYD, Dec 2025 — Nov 2026, 3-month average, all demographics.");
+    expect(asked.at(-1)!.call).toMatchObject({ name: "summarize_trend", input: { show: "FULL_FUNNEL", brand_id: "byd" } });
+  });
+
+  it("can't Summarize a chart of one month, and says why", async () => {
+    render(<Page init={{ trend: { months: 12, to: 0, rolling: 3 } }} />);
+    await screen.findByRole("heading", { level: 2, name: "Awareness over time" });
+    const button = screen.getByRole("button", { name: "Summarize" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(button.title).toBe("One month shown: pick a longer rolling period to summarise a change");
+    fireEvent.click(button);
+    expect(asked).toEqual([]);
   });
 
   it("keeps each mode's highlighted lines when switching back", async () => {

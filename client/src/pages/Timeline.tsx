@@ -11,27 +11,26 @@
 // are drawn dashed, with their (wider) likely ranges as usual, and the note says so.
 // Campaigns show like Tracksuit's milestones: a dashed line through the chart with a marker on top,
 // solid for logged, kept or hand-added ones, hollow for web finds waiting for review.
-import { Rows2 } from "lucide-react";
+import { Rows2, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type Ref } from "react";
 import { ACCOUNT_BRAND, BRANDS, CATEGORY_VIEW, METRICS, METRIC_LABEL, WAVES, axisLabel, brandName, monthLabel, rangeLabel, type BrandId } from "../../../lib/domain.ts";
-import { api, labs, pct, type FunnelItem, type SummaryRequest } from "../api.ts";
+import { api, labs, pct, type FunnelItem } from "../api.ts";
 import { chartPng } from "../chartImage.ts";
 import { AddMilestone } from "../components/AddMilestone.tsx";
 import { FindCampaigns, MarkCard, type ActiveMark, type Mark } from "../components/CampaignFinder.tsx";
 import { FilterBar } from "../components/FilterBar.tsx";
 import { FilteredBy } from "../components/FilteredBy.tsx";
-import { Dropdown, MenuCheck, MenuDivider, MenuItem, MenuLabel, MenuRadio, PillMenu, TitleDropdown } from "../components/Menu.tsx";
+import { Dropdown, MenuCheck, MenuDivider, MenuItem, MenuLabel, MenuRadio, PillMenu, TitleDropdown, pillClass } from "../components/Menu.tsx";
 import { RollingAverageDropdown, rollingLabel } from "../components/PeriodMenus.tsx";
 import { ReliabilityMeter } from "../components/ReliabilityMeter.tsx";
 import { ShareMenu } from "../components/ShareMenu.tsx";
-import { SummarizeButton, SummaryPanel, summaryKey, useSummary } from "../components/Summary.tsx";
 import { twoProportionTest } from "../../../lib/stats.ts";
 import { fileName, shareQuery, shareUrl } from "../share.ts";
-import { OPEN_PARAM, monthsBehind, toFilterStrings, trendWaves, useHashNav, useView, whyAsk } from "../state.ts";
+import { monthsBehind, toFilterStrings, trendWaves, useAddress, useHashNav, useView, whyAsk } from "../state.ts";
 import { askAi, useAsync } from "../useAsync.ts";
 import { DISPLAY_OPTIONS, RECOMMENDED, encodeDisplay, isRecommended, parseDisplay, rememberDisplay, rememberedDisplay, type DisplayOption } from "./timelineDisplay.ts";
 import {
-  CHANGE_COLOR, FULL_FUNNEL, FUNNEL_MARK_COLOR, brandColor, chartTitle, isBrand, legendRows, parseTrendLink, seriesQuery, trendCsvRows, trendLines, trendLinkParams,
+  CHANGE_COLOR, FULL_FUNNEL, FUNNEL_MARK_COLOR, brandColor, chartTitle, isBrand, legendRows, parseTrendLink, seriesQuery, summaryAsk, trendCsvRows, trendLines, trendLinkParams,
   type Line, type ShowValue, type TrendView,
 } from "./timelineView.ts";
 
@@ -383,6 +382,22 @@ function BrandDropdown({ value, onPick }: { value: BrandId; onPick: (id: BrandId
 /** What the chart draws: data together with the view, months, rolling average and filters it was asked for. */
 interface Drawn { key: string; view: TrendView; waves: number[]; rolling: number; filters: string[]; items: FunnelItem[] }
 
+/** "Summarize" pill: asks Ask AI to summarise the view. `disabled`: why there's nothing to summarise (its tooltip). */
+function SummarizeButton({ onClick, disabled }: { onClick: () => void; disabled?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={!!disabled}
+      title={disabled ?? "Ask AI to summarise this trend"}
+      className={`${pillClass("light")} disabled:cursor-not-allowed disabled:opacity-50`}
+    >
+      <Sparkles className="size-4" aria-hidden />
+      Summarize
+    </button>
+  );
+}
+
 /** "Display" pill: what the chart draws besides its lines. Recommended ticks everything. */
 function DisplayMenu({ value, onChange }: { value: DisplayOption[]; onChange: (on: DisplayOption[]) => void }) {
   const toggle = (id: DisplayOption) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
@@ -536,47 +551,24 @@ export function Timeline() {
   const filteredBy = [rangeLabel(firstWave, endWave), demographics, CATEGORY_VIEW.category.name, CATEGORY_VIEW.geography.name];
   const pick = (v: ShowValue, close: () => void) => { setShow(v); close(); };
 
-  // Summarize: the trend the controls ask for (what it shows, the span, rolling average, filters and
-  // brands). Highlights and Display don't change it; anything else makes a summary out of date.
-  // A Full funnel shows one brand, ranked among every brand (the hidden Brands filter plays no part).
+  // Summarize: an automatic prompt to Ask AI, like a Why? button. It names the trend the controls ask
+  // for (what it shows, the span, rolling average, group and brands) and carries the summarize_trend
+  // call that answers it, so Ask AI answers about exactly this view, in its own panel.
   const [askFrom, askTo] = [requested.waves[0], requested.waves.at(-1)!];
-  const summaryRequest: SummaryRequest = {
-    view: funnel ? "full_funnel" : "metric", ...(funnel ? { brand_id: funnelBrand } : { metric: view.metric }),
-    brand_ids: funnel ? BRANDS.map((b) => b.id) : state.brands,
-    start_period: WAVES[askFrom], end_period: WAVES[askTo], smoothing: `${requested.rolling}mo`, filters: requested.filters,
-  };
-  const summaryAbout = [
-    funnel ? `Full funnel for ${brandName(funnelBrand)}` : METRIC_LABEL[view.metric], rangeLabel(askFrom, askTo), rollingLabel(requested.rolling), groupOf(requested.filters),
-    funnel ? `ranked among all ${BRANDS.length} brands` : `${state.brands.length} brands`,
-  ];
-  const summary = useSummary(state.viewId);
-  const [summaryOpen, setSummaryOpen] = useState(false);
-  const summaryStale = !!summary.current && summary.current.key !== summaryKey(summaryRequest);
   const summarize = () => {
-    setSummaryOpen(true);
-    if (!summary.current || summaryStale || summary.current.status === "error") void summary.run(summaryRequest, summaryAbout);
+    const { question, call } = summaryAsk({ view, from: askFrom, to: askTo, rolling: requested.rolling, filters: requested.filters, brands: state.brands });
+    askAi(question, call);
   };
   // One month on the chart: no change to summarise.
-  const cantSummarize = askFrom === askTo ? "Pick a longer rolling period to summarise a change" : undefined;
+  const cantSummarize = askFrom === askTo ? "One month shown: pick a longer rolling period to summarise a change" : undefined;
 
   // Share: a link to the view the controls ask for, and the data and picture of the chart drawn.
   const svgRef = useRef<SVGSVGElement>(null);
   const linkQuery = shareQuery(state, "trend", { ...trendLinkParams(view, funnel ? stages : picked), display: encodeDisplay(display) }).toString();
   const shareLink = () => shareUrl("funnel/timeline", new URLSearchParams(linkQuery));
   // The address keeps up with the view (it's the share link), so a reload reopens what's on screen,
-  // including after clicking the Timeline tab. It's replaced, not pushed: no hashchange, so nothing
-  // re-reads it, and Back isn't filled with every click. Ask AI's `open` stays, so a later link still
-  // remounts the page. Never while a navigation this page hasn't read is under way: Ask AI sets the
-  // address before the browser says so, and writing then would turn that link back into this view.
-  const written = useRef<string | null>(null);
-  useEffect(() => {
-    const now = window.location.hash;
-    if (now !== nav.hash && now !== written.current) return;
-    const opened = nav.query.get(OPEN_PARAM);
-    const hash = `#/funnel/timeline?${linkQuery}${opened ? `&${OPEN_PARAM}=${encodeURIComponent(opened)}` : ""}`;
-    if (now !== hash) window.history.replaceState(window.history.state, "", hash);
-    written.current = hash;
-  }, [linkQuery, nav]);
+  // including after clicking the Timeline tab.
+  useAddress("funnel/timeline", linkQuery, nav);
   const shareImage = () => {
     const svg = svgRef.current;
     if (!svg) return Promise.reject(new Error("no chart"));
@@ -625,9 +617,6 @@ export function Timeline() {
           </div>
         }
       />
-      {summaryOpen && summary.current && (
-        <SummaryPanel run={summary.current} stale={summaryStale} onRerun={() => summary.run(summaryRequest, summaryAbout)} onClose={() => setSummaryOpen(false)} />
-      )}
 
       <section className="rounded-3xl bg-lavender-100 p-4 sm:p-6" aria-busy={updating}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">

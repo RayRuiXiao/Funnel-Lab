@@ -9,17 +9,17 @@ import { FunnelOverview } from "./pages/FunnelOverview.tsx";
 import { Profile } from "./pages/Profile.tsx";
 import { Statements } from "./pages/Statements.tsx";
 import { Timeline } from "./pages/Timeline.tsx";
-import { SidePanelContext } from "./components/Summary.tsx";
-import { hashQuery, viewFromLink } from "./share.ts";
-import { HashContext, OPEN_PARAM, ViewContext, initialState, periodKind, readNav, type ViewState } from "./state.ts";
+import { VIEW_PARAMS, hashQuery, shareQuery, viewFromLink } from "./share.ts";
+import { HashContext, OPEN_PARAM, ViewContext, initialState, periodKind, readNav, useAddress, type ViewState } from "./state.ts";
 import { API_ERROR, API_OK, RETRY, useAsync } from "./useAsync.ts";
 
 // ownFilters: the page puts its own title above the filter row (Tracksuit's layout), so App doesn't render one.
-interface Route { path: string; section: string; tab: string; render: () => ReactNode; brandsFilter?: boolean; demographicsFilter?: boolean; ownFilters?: boolean }
+// ownAddress: the page keeps its address in step with its own choices (its share link); App does it for the others.
+interface Route { path: string; section: string; tab: string; render: () => ReactNode; brandsFilter?: boolean; demographicsFilter?: boolean; ownFilters?: boolean; ownAddress?: boolean }
 const ROUTES: Route[] = [
   { path: "funnel/overview", section: "Funnel", tab: "Overview", render: () => <FunnelOverview />, ownFilters: true },
-  { path: "funnel/timeline", section: "Funnel", tab: "Timeline", render: () => <Timeline />, ownFilters: true },
-  { path: "funnel/comparison", section: "Funnel", tab: "Comparison", render: () => <Comparison />, ownFilters: true },
+  { path: "funnel/timeline", section: "Funnel", tab: "Timeline", render: () => <Timeline />, ownFilters: true, ownAddress: true },
+  { path: "funnel/comparison", section: "Funnel", tab: "Comparison", render: () => <Comparison />, ownFilters: true, ownAddress: true },
   { path: "conversion", section: "Conversion", tab: "Overview", render: () => <Conversion /> },
   { path: "statements", section: "Statements", tab: "Overview", render: () => <Statements />, ownFilters: true },
   { path: "category/profile", section: "Category", tab: "Profile", render: () => <Profile />, ownFilters: true },
@@ -73,7 +73,9 @@ export function App() {
   const route = routeFor(nav.path);
   // A view link from Ask AI sets a new OPEN_PARAM on each click: keying the page on it remounts the
   // page, so it opens exactly as linked even when you're already on it with other things toggled.
-  const opened = nav.query.get(OPEN_PARAM);
+  // Only a new `open` counts: a tab or link without one (the Timeline tab after an Ask AI link) keeps
+  // the page as it is.
+  const [opened, setOpened] = useState(() => readNav().query.get(OPEN_PARAM) ?? "");
 
   // The page's kind of period: a date range on snapshot pages, a span and rolling average on the Timeline.
   const kind = periodKind(route.path);
@@ -90,28 +92,26 @@ export function App() {
     const onHash = () => {
       const next = readNav();
       setNav(next);
+      const open = next.query.get(OPEN_PARAM);
+      if (open) setOpened(open);
       setState((s) => (s ? viewFromLink(next.query, periodKind(routeFor(next.path).path), s) ?? s : s));
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
   const ctx = useMemo(() => (state ? { state, set, kind } : null), [state, set, kind]);
+  // The address keeps up with the view (period, filters, brands) on pages that don't keep their own, so
+  // a reload, Back or Forward there opens the view as it was left, not the link that opened the page.
+  // The page's own link params (Ask AI's metric, say) stay as they came.
+  const address = useMemo(() => {
+    if (!state || route.ownAddress) return "";
+    const page = new URLSearchParams(nav.query);
+    for (const k of [...VIEW_PARAMS[kind], OPEN_PARAM]) page.delete(k);
+    return shareQuery(state, kind, Object.fromEntries(page)).toString();
+  }, [state, route, nav, kind]);
+  useAddress(state && !route.ownAddress ? route.path : null, address, nav);
 
-  // The navbar's height, for panels that fill the space under it (the Summary panel beside a docked chat).
-  // A callback ref: the navbar's element changes once the view loads (the layout around it does).
-  const [navEl, setNavEl] = useState<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (!navEl) return;
-    const measure = () => document.documentElement.style.setProperty("--nav-h", `${navEl.offsetHeight}px`);
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(navEl);
-    return () => ro.disconnect();
-  }, [navEl]);
-  // Where a page's side panel (Summary) goes: a column beside the dashboard, in the dashboard's column.
-  const [side, setSide] = useState<HTMLElement | null>(null);
-
-  const navbar = <div ref={setNavEl}><Navbar view={view} routes={ROUTES} current={route} /></div>;
+  const navbar = <Navbar view={view} routes={ROUTES} current={route} />;
   const dashboard = (
     <main className="mx-auto max-w-6xl space-y-4 px-4 py-5">
       {apiError && (
@@ -133,7 +133,7 @@ export function App() {
         <>
           {/* The reliability chip sits in each chart card's "Filtered by" line, not here. */}
           {!route.ownFilters && <FilterBar showBrands={route.brandsFilter !== false} showDemographics={route.demographicsFilter !== false} />}
-          <Fragment key={`${route.path}|${opened ?? ""}`}>{route.render()}</Fragment>
+          <Fragment key={`${route.path}|${opened}`}>{route.render()}</Fragment>
         </>
       )}
     </main>
@@ -145,26 +145,16 @@ export function App() {
   // scrolls in its own column, and the sidebar fills the space under the navbar on the right.
   // One mounted component, so the conversation survives every switch.
   const docked = askMode === "docked";
-  // A side panel (Summary) sits in the dashboard's column: beside the dashboard when the column has room
-  // for both, over its right-hand side when it doesn't (a container query, see SummaryPanel). Either way
-  // it never covers the docked chat or the Ask AI launcher.
   return (
     <HashContext.Provider value={nav}>
       <ViewContext.Provider value={ctx}>
-        <SidePanelContext.Provider value={side}>
-          <div className={docked ? "flex h-dvh flex-col" : "min-h-screen"}>
-            {navbar}
-            <div className={docked ? "flex min-h-0 flex-1" : undefined}>
-              <div className={`@container/dash min-w-0 ${docked ? "flex-1 overflow-y-auto" : ""}`}>
-                <div className="relative flex">
-                  <div className="min-w-0 flex-1">{dashboard}</div>
-                  <div ref={setSide} className="contents" />
-                </div>
-              </div>
-              <AskPanel mode={askMode} onMode={setAskMode} />
-            </div>
+        <div className={docked ? "flex h-dvh flex-col" : "min-h-screen"}>
+          {navbar}
+          <div className={docked ? "flex min-h-0 flex-1" : undefined}>
+            <div className={docked ? "min-w-0 flex-1 overflow-y-auto" : undefined}>{dashboard}</div>
+            <AskPanel mode={askMode} onMode={setAskMode} />
           </div>
-        </SidePanelContext.Provider>
+        </div>
       </ViewContext.Provider>
     </HashContext.Provider>
   );

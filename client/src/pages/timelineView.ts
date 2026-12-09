@@ -1,7 +1,7 @@
 // What the Timeline's "Show trends for" shows, as in Tracksuit: one metric for all brands (a line per
 // brand), or "Full funnel" for one brand (a line per funnel stage). The chart, legend, badges and
 // hover cards work on "lines" either way; this file says which lines a view has, and how it links.
-import { ACCOUNT_BRAND, BRANDS, METRICS, METRIC_LABEL, WAVES, brandName, type BrandId, type Metric } from "../../../lib/domain.ts";
+import { ACCOUNT_BRAND, BRANDS, METRICS, METRIC_LABEL, WAVES, brandName, rangeLabel, type AskCall, type BrandId, type Metric } from "../../../lib/domain.ts";
 import type { FunnelItem } from "../api.ts";
 import { monthsBehind } from "../state.ts";
 
@@ -121,4 +121,31 @@ export function trendCsvRows(view: TrendView, lines: Line[], rolling: number, de
       }),
     ),
   ];
+}
+
+/**
+ * Summarize: the question it asks Ask AI and the exact summarize_trend call it needs, from the controls
+ * (what the chart shows, its first and last month, the rolling average, the group and the brands). As
+ * with a Why? button, the question names the view so it reads right in the chat, and the call carries
+ * it, so the answer is about exactly what's on screen. A Full funnel is ranked among every brand.
+ */
+export function summaryAsk(o: { view: TrendView; from: number; to: number; rolling: number; filters: string[]; brands: BrandId[] }): { question: string; call: AskCall } {
+  const v = o.view;
+  const parts = [
+    v.kind === "funnel" ? `Full funnel for ${brandName(v.brand)}` : METRIC_LABEL[v.metric],
+    rangeLabel(o.from, o.to),
+    o.rolling === 1 ? "no rolling average" : `${o.rolling}-month average`,
+    o.filters.length ? o.filters.map((f) => f.split(":")[1]).join(", ") : "all demographics",
+    ...(v.kind === "funnel" ? [] : [`${o.brands.length} brand${o.brands.length === 1 ? "" : "s"}`]),
+  ];
+  return {
+    question: `Summarize this view: ${parts.join(", ")}.`,
+    call: {
+      name: "summarize_trend",
+      input: {
+        ...(v.kind === "funnel" ? { show: FULL_FUNNEL, brand_id: v.brand } : { show: v.metric, brand_ids: o.brands }),
+        filters: o.filters, start_period: WAVES[o.from], end_period: WAVES[o.to], smoothing: `${o.rolling}mo`,
+      },
+    },
+  };
 }

@@ -1,13 +1,17 @@
 // "Open in dashboard" buttons for a chat answer, worked out from the tools the model actually
 // called, so a button always shows the data the answer was based on (never a guess by the model).
-import { BRANDS, LATEST_WAVE, METRICS, METRIC_LABEL, WAVES, monthLabel, rangeLabel, type Metric } from "../lib/domain.ts";
+import { ACCOUNT_BRAND, BRANDS, LATEST_WAVE, METRICS, METRIC_LABEL, WAVES, brandName, monthLabel, rangeLabel, type BrandId, type Metric } from "../lib/domain.ts";
 
 export type Page = "funnel/overview" | "funnel/timeline" | "funnel/comparison" | "conversion" | "statements" | "category/profile";
 /**
  * `months`: only for the Comparison page, its own period (the last N months against the N before). It
  * travels in the link, not as `smoothing`, so opening it leaves the dashboard's Date range alone.
  */
-export interface DashboardView { page: Page; label: string; metric?: string; filters: string[]; brand?: string; end_period?: string; smoothing?: string; months?: number }
+export interface DashboardView {
+  page: Page; label: string; metric?: string; filters: string[]; brand?: string; end_period?: string; smoothing?: string; months?: number;
+  /** "full-funnel": the Timeline shows `brand`'s five stages instead of one metric. */
+  show?: "full-funnel";
+}
 /** Rolling averages the Timeline offers. Other pages show a date range, which can be any 1–12 months. */
 const ROLLING = [1, 3, 6, 12];
 /** Periods the Comparison page offers; its later period is always the latest months. */
@@ -21,7 +25,7 @@ export function monthsOf(smoothing: string | undefined): number | undefined {
 }
 
 interface Call { name: string; input: unknown; ok: boolean }
-interface Input { metric?: string; filters?: string[]; brand_id?: string; end_period?: string; from_period?: string; smoothing?: string }
+interface Input { metric?: string; filters?: string[]; brand_id?: string; end_period?: string; from_period?: string; smoothing?: string; show?: string }
 const PAGE_LABEL: Record<Page, string> = {
   "funnel/overview": "Funnel",
   "funnel/timeline": "Timeline",
@@ -60,6 +64,11 @@ export function viewsFor(calls: Call[], max = 3): DashboardView[] {
       views.push(months === undefined || ROLLING.includes(months)
         ? { page: "funnel/timeline", metric: metric ?? "CONSIDERATION", filters, brand }
         : { page: "funnel/overview", filters });
+    } else if (c.name === "summarize_trend") {
+      // The Timeline it summarised: one metric (highlighting no extra brand), or a brand's Full funnel.
+      const show = i.show ?? "CONSIDERATION";
+      if (show === "FULL_FUNNEL") views.push({ page: "funnel/timeline", show: "full-funnel", brand: brand ?? ACCOUNT_BRAND, filters });
+      else if (METRICS.includes(show as Metric)) views.push({ page: "funnel/timeline", metric: show, filters });
     } else if (c.name === "get_funnel" || c.name === "check_reliability") views.push({ page: "funnel/overview", filters });
     else if (c.name === "get_statements") views.push({ page: "statements", metric: i.metric && STATEMENT_GATE[i.metric] ? i.metric : "PROMPTED_AWARENESS", filters });
     // A "Why?" from the Comparison page (or any diagnosis of the latest months against the months before) also opens there.
@@ -72,8 +81,9 @@ export function viewsFor(calls: Call[], max = 3): DashboardView[] {
         if (end >= 0 && end !== LATEST_WAVE) v.end_period = WAVES[end];
         if (months !== undefined && months !== 3) v.smoothing = `${months}mo`;
       }
-      const key = JSON.stringify([v.page, v.metric, [...v.filters].sort(), v.end_period, v.smoothing, v.months]);
-      if (out.some((o) => JSON.stringify([o.page, o.metric, [...o.filters].sort(), o.end_period, o.smoothing, o.months]) === key)) continue;
+      const keyOf = (o: typeof v) => JSON.stringify([o.page, o.show ? `${o.show}:${o.brand}` : o.metric, [...o.filters].sort(), o.end_period, o.smoothing, o.months]);
+      const key = keyOf(v);
+      if (out.some((o) => keyOf(o) === key)) continue;
       // The period in the dashboard's own words: the Timeline's last month and rolling average, a date range,
       // or Comparison's "Last N months".
       const last = v.end_period ? WAVES.indexOf(v.end_period) : LATEST_WAVE;
@@ -85,7 +95,7 @@ export function viewsFor(calls: Call[], max = 3): DashboardView[] {
             ? [v.end_period && `to ${monthLabel(last)}`, v.smoothing && (n === 1 ? "no average" : `${n}-month averages`)]
             : [(v.end_period || v.smoothing) && rangeLabel(Math.max(0, last - n + 1), last)];
       const parts = [
-        PAGE_LABEL[v.page], v.metric && (v.page === "statements" ? STATEMENT_GATE[v.metric] : METRIC_LABEL[v.metric as Metric]),
+        PAGE_LABEL[v.page], v.show ? `Full funnel · ${brandName(v.brand as BrandId)}` : v.metric && (v.page === "statements" ? STATEMENT_GATE[v.metric] : METRIC_LABEL[v.metric as Metric]),
         v.filters.map((f) => f.split(":")[1]).join(", "), ...period,
       ];
       out.push({ ...v, label: `Open ${parts.filter(Boolean).join(" · ")}` });

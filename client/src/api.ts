@@ -152,25 +152,6 @@ export interface AverageItem extends MetricPoint {
   change: FunnelItem["change"];
 }
 
-/** What the Timeline's Summarize asks about: the trend on screen. */
-export interface SummaryRequest {
-  view: "metric" | "full_funnel";
-  metric?: Metric;
-  brand_id?: BrandId;
-  brand_ids: BrandId[];
-  start_period: string;
-  end_period: string;
-  smoothing: string;
-  filters: string[];
-}
-export interface SummaryReply {
-  /** "What we know": short paragraphs, key numbers in **bold**. */
-  paragraphs: string[];
-  source: "llm" | "template";
-  model?: string;
-  fallback?: "no_model" | "limit" | "model_error";
-}
-
 export const labs = {
   /**
    * `brand_id`: the brand the page shows (default the client brand). `max_smoothing`: the longest period
@@ -184,7 +165,6 @@ export const labs = {
       start_period: p.start_period, end_period: p.end_period, smoothing: p.smoothing,
       filters: arr(p.filters), brand_ids: arr(p.brand_ids), metrics: arr(p.metrics), minimum_indicator: p.minimum_indicator,
     }),
-  summary: (id: string, body: SummaryRequest) => postJson<SummaryReply>(`/labs/category-views/${id}/summary`, body),
   createBoostLead: async (id: string, body: { filters: string[]; end_period: string; smoothing: string; note?: string; requested_via?: "dashboard" | "chat" }) => {
     const res = await fetch(`${API_BASE}/v2/labs/category-views/${id}/boost-leads`, {
       method: "POST",
@@ -234,7 +214,7 @@ export interface PendingBoost { filters: string[]; group: string; end_period: st
  * A dashboard view behind a chat answer: page, metric and filters (from the tools it used). `months`: the
  * Comparison page's own period (the last N months), carried in the link so the Date range isn't touched.
  */
-export interface DashboardView { page: string; label: string; metric?: string; filters: string[]; brand?: string; end_period?: string; smoothing?: string; months?: number }
+export interface DashboardView { page: string; label: string; metric?: string; filters: string[]; brand?: string; end_period?: string; smoothing?: string; months?: number; show?: string }
 export interface ChatReply { reply: string; tool_calls: { name: string; title: string; input: unknown; ok: boolean }[]; pending_boost: PendingBoost | null; model: string; views: DashboardView[] }
 
 export const chatApi = {

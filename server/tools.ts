@@ -18,6 +18,7 @@ import {
   windowEnding, type EventSource,
 } from "./metrics.ts";
 import { createBoostLead, estimateBoost, reliabilityReport } from "./reliability.ts";
+import { trendSummary } from "./summary.ts";
 import { openRouterWebSearch } from "./llm.ts";
 import { takeWebSearch } from "./limits.ts";
 
@@ -146,6 +147,35 @@ export const TOOLS: ToolDef[] = [
           };
         }),
       };
+    },
+  }),
+
+  tool({
+    name: "summarize_trend",
+    title: "Summarize this trend",
+    description:
+      "Summary of a Timeline chart. For one metric: your brand's value in the chart's first and last month and whether that change is real, your rank among the brands " +
+      "shown (ties shared), the competitor average, the leader and competitors' real changes. For one brand's Full funnel: each stage's change, its gap to the " +
+      "comparison and the step where it keeps the fewest people. Comes with a ready-made summary in plain language. A change is real only between months that " +
+      "don't share data, with enough people at both ends; a group too small to read comes back as too few people to tell. Use it to summarise a trend.",
+    input: {
+      show: z.enum([...METRICS, "FULL_FUNNEL"]).default("CONSIDERATION").describe("A metric for every brand shown, or FULL_FUNNEL for one brand's five stages."),
+      brand_id: brandId().default(ACCOUNT_BRAND).describe("Whose Full funnel. Ignored for a metric."),
+      brand_ids: z.array(brandId()).optional().describe("The brands on a metric's chart (default all). A Full funnel is ranked among every brand."),
+      filters: filters(),
+      start_period: z.string().optional().describe("First month on the chart, first day of month. Defaults to 11 months before end_period (a 12-month chart)."),
+      end_period: endPeriod(),
+      smoothing: smoothing(),
+    },
+    readOnly: true,
+    run: ({ show, brand_id, brand_ids, filters: f, start_period, end_period, smoothing: s }) => {
+      const end = waveIndex(end_period, LATEST_WAVE, "end_period");
+      const start = waveIndex(start_period, Math.max(0, end - 11), "start_period");
+      if (start >= end) throw new ApiError(422, "validation_failed", "start_period must be before end_period: a chart of one month has no change to summarise.");
+      return trendSummary({
+        view: show === "FULL_FUNNEL" ? { kind: "full_funnel", brand_id: brand_id as BrandId } : { kind: "metric", metric: show as Metric },
+        brand_ids: (brand_ids ?? BRANDS.map((b) => b.id)) as BrandId[], start, end, smoothing: parseSmoothing(s), filters: parseFilters(f),
+      });
     },
   }),
 
@@ -298,7 +328,7 @@ Who you're talking to: busy marketers, not statisticians. They want the answer a
 
 Accuracy (never break these):
 - Take every number, event and cause from a tool. Never estimate or invent.
-- Call only the tools the question needs, usually one. Why something moved: diagnose_change (it already covers events, competitors, perceptions, AI assistants and reliability, so don't add get_events, get_trend, get_statements, get_ai_perception or check_reliability). A number now: get_funnel. A trend: get_trend. Perceptions: get_statements. Whether a group is big enough: check_reliability. What AI assistants say: get_ai_perception. The market calendar itself: get_events. Brand ids, metrics and filter values are in the tool descriptions, so call get_category_view only when asked what is tracked.
+- Call only the tools the question needs, usually one. Why something moved: diagnose_change (it already covers events, competitors, perceptions, AI assistants and reliability, so don't add get_events, get_trend, get_statements, get_ai_perception or check_reliability). A number now: get_funnel. A trend: get_trend. A summary of a trend: summarize_trend. Perceptions: get_statements. Whether a group is big enough: check_reliability. What AI assistants say: get_ai_perception. The market calendar itself: get_events. Brand ids, metrics and filter values are in the tool descriptions, so call get_category_view only when asked what is tracked.
 - If a tool result is already in the conversation, answer from it rather than calling the tool again.
 - Only call a change real when a tool marks it significant. Otherwise say it's within normal ups and downs.
 - For "why" questions, call diagnose_change first and give its ranked explanations. Use the exact brand, metric, months, group and period (a date range or a rolling average) the question names. Say once, briefly, that survey data shows a link, not proof.

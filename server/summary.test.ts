@@ -1,17 +1,13 @@
-// The Timeline's Summarize: facts computed from the chart's own rolling averages, phrases written from
-// them, a template that only calls real changes real, a model that can only arrange those phrases, and
-// the endpoint with a fake model (OpenRouter, scripted like llm.test.ts).
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+// The Timeline's Summarize, as the summarize_trend tool Ask AI runs for it: facts computed from the
+// chart's own rolling averages, a ready-made summary that only calls real changes real, and a thin
+// group that comes back with no values at all.
+import { describe, expect, it } from "vitest";
 import { BRANDS, LATEST_WAVE, WAVES, type BrandId } from "../lib/domain.ts";
 import { twoProportionTest } from "../lib/stats.ts";
 import { app } from "./app.ts";
-import { resetLimits } from "./limits.ts";
-import { setOpenRouterFetch } from "./llm.ts";
-import {
-  clearWritten, fillWriting, ordinal, phrases, summaryFacts, templateSummary, type FunnelFacts, type MetricFacts, type SummaryQuery,
-} from "./summary.ts";
+import { ordinal, summaryFacts, templateSummary, type FunnelFacts, type MetricFacts, type SummaryQuery } from "./summary.ts";
+import { TOOLS, runTool } from "./tools.ts";
 
-const VIEW = "/v2/labs/category-views/cv_new_cars_nz";
 const ALL = BRANDS.map((b) => b.id) as BrandId[];
 const YEAR = { start: 0, end: LATEST_WAVE, smoothing: 3 };
 const metricQ = (o: Partial<SummaryQuery> = {}): SummaryQuery => ({ view: { kind: "metric", metric: "CONSIDERATION" }, brand_ids: ALL, filters: {}, ...YEAR, ...o });
@@ -116,8 +112,16 @@ describe("thin groups and no data", () => {
     const year = summaryFacts(metricQ({ filters: wellington }));
     expect(year).toMatchObject({ reliability: "too few people", thin_months: ["December 2025"] });
     // Only the first month is thin, so a shorter period is the fix.
-    expect(words(templateSummary(year))).toMatch(/too few people were surveyed in December 2025 to tell how your consideration moved\. To compare, show a shorter period/);
+    // The reliability chip reads the last month (Reliable here), so the advice doesn't point to it.
+    const advice = words(templateSummary(year));
+    expect(advice).toMatch(/too few people were surveyed in December 2025 to tell how your consideration moved\. To compare, show a shorter period that starts later, or widen the group\.$/);
+    expect(advice).not.toMatch(/reliability chip/);
     expect(summaryFacts(metricQ({ filters: wellington, start: 5 })).reliability).toBe("reliable");
+  });
+
+  it("names the period and the group for a thin Full funnel too", () => {
+    const kia = templateSummary(summaryFacts(funnelQ("kia", { filters: { Region: ["Wellington"] } })));
+    expect(words(kia)).toMatch(/^From December 2025 to November 2026, among people in Wellington, too few people were surveyed in December 2025 to tell how Kia's funnel moved\./);
   });
 
   it("say so when nobody was surveyed in a month, instead of reading empty months as 0%", () => {
@@ -125,7 +129,7 @@ describe("thin groups and no data", () => {
     expect(f.no_data).toEqual(["November 2026"]);
     const ps = templateSummary(f);
     expect(ps).toHaveLength(1);
-    expect(words(ps)).toMatch(/nobody in this group was surveyed in November 2026, so there's nothing to summarise yet/);
+    expect(words(ps)).toMatch(/among 18–24-year-old women in Otago, nobody was surveyed in November 2026, so there's nothing to summarise yet/);
     expect(words(ps)).not.toMatch(/steady|level|rank|1st/);
   });
 });
@@ -175,159 +179,60 @@ describe("summary template", () => {
   });
 });
 
-describe("a model's write-up", () => {
-  const p = phrases(summaryFacts(metricQ({ filters: AUCKLAND })));
-  const good = "{period}, {group}, {yours_move}: {yours_verdict}. Meanwhile {yours_rank}.\n\n{average_move}, so {average_gap}.\n\n{suggestion}.";
+describe("summarize_trend (the Summarize button's tool, for Ask AI and MCP)", () => {
+  const def = TOOLS.find((t) => t.name === "summarize_trend")!;
+  const run = (input: object) => runTool(def, input, { surface: "chat", pending: [] }) as Promise<any>;
+  const AUCKLAND_YEAR = { show: "CONSIDERATION", filters: ["Region:Auckland"], start_period: "2025-12-01", end_period: "2026-11-01", smoothing: "3mo" };
 
-  it("is filled in from the facts' own phrases", () => {
-    const out = fillWriting(good, p)!;
-    expect(out).toHaveLength(3);
-    expect(out[0]).toBe(`F${p.period.slice(1)}, ${p.group}, ${p.yours_move}: ${p.yours_verdict}. Meanwhile ${p.yours_rank}.`);
-    expect(out[1]).toMatch(/^The competitor average/);
+  it("is read-only and offered on both surfaces", () => {
+    expect(def.readOnly).toBe(true);
+    expect(def.surfaces).toBeUndefined(); // so the MCP server lists it too (server/mcp.ts)
   });
 
-  // The review's probes: each states something the facts don't, so each is refused (and the template is used).
-  it.each([
-    ["swapped numbers", "{period}, {group}, your consideration fell 16 points, from 9% to 25%: {yours_verdict}."],
-    ["the wrong direction", "{period}, {group}, {yours_verdict}: your consideration rose 9 points."],
-    ["a change that isn't real", "{yours_move}: {yours_verdict}. Kia's consideration rose 3 points, a real change."],
-    ["number words", "{period}, {group}, {yours_verdict}: it fell nine points, from twenty-five percent."],
-    ["the wrong rank", "{yours_move}: {yours_verdict}. You're 1st of all 11 brands."],
-    ["a claim with no fact behind it", "{yours_move}: {yours_verdict}.\n\nTesla is collapsing and you should sell."],
-    ["a placeholder that doesn't exist", "{yours_move}: {yours_verdict}. {kia_move}."],
-    ["leaving out whether it's real", "{period}, {group}, {yours_move}."],
-    ["a link", "{yours_move}: {yours_verdict}. See [the data](https://example.com) {suggestion}."],
-    ["a heading", "# Summary\n\n{yours_move}: {yours_verdict}."],
-    ["bold of its own", "{yours_move}: **{yours_verdict}**."],
-    ["a month", "{yours_move} since March: {yours_verdict}."],
-    ["statistics words", "{yours_move}: {yours_verdict}, statistically speaking."],
-    ["nothing", ""],
-  ])("refuses %s", (_name, text) => {
-    expect(fillWriting(text, p)).toBeNull();
+  it("returns the facts for exactly the view asked about, with a ready-made summary that quotes them", async () => {
+    const r = await run(AUCKLAND_YEAR);
+    const f = summaryFacts(metricQ({ filters: AUCKLAND }));
+    expect(r).toMatchObject({ ...f, how_to_use: expect.stringMatching(/call a change real only where the facts say real/) });
+    expect(r.summary).toBe(templateSummary(f).join("\n\n").replace(/\*\*/g, ""));
+    expect(r.summary).toMatch(/^From December 2025 to November 2026, among people in Auckland, your consideration fell \d+ points, from \d+% to \d+%: a real change\./);
   });
 
-  it("must keep the small-group caveat when there is one", () => {
-    const early = phrases(summaryFacts(metricQ({ filters: { Age: ["25 to 34 years"] } })));
-    expect(early.reliability).toMatch(/early signal/);
-    expect(fillWriting("{period}, {group}, {yours_move}: {yours_verdict}.", early)).toBeNull();
-    expect(fillWriting("{period}, {group}, {yours_move}: {yours_verdict}. {reliability}.", early)).not.toBeNull();
-  });
-});
-
-describe("POST /summary", () => {
-  const post = async (body: object) => {
-    const res = await app.request(`${VIEW}/summary`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    return { status: res.status, body: (await res.json()) as any };
-  };
-  const BODY = { view: "metric", metric: "CONSIDERATION", start_period: "2025-12-01", end_period: "2026-11-01", smoothing: "3mo", filters: ["Region:Auckland"] };
-  afterEach(() => {
-    delete process.env.SUMMARIES_PER_VISITOR_PER_HOUR;
-    resetLimits();
+  it("keeps a metric to the brands shown, and ranks a Full funnel among every brand", async () => {
+    const three = await run({ ...AUCKLAND_YEAR, brand_ids: ["tesla", "byd", "kia"] });
+    expect(three.brands).toEqual({ count: 3, all: false });
+    const byd = await run({ show: "FULL_FUNNEL", brand_id: "byd", brand_ids: ["tesla"], start_period: "2025-12-01", end_period: "2026-11-01" });
+    expect(byd).toMatchObject({ view: "full_funnel", brand: "BYD", brands: { count: 11, all: true } });
+    expect(byd.summary).toMatch(/BYD's awareness rose 6 points/);
   });
 
-  it("validates the view, its metric or brand, and the period", async () => {
-    expect((await post({ ...BODY, metric: undefined })).body).toMatchObject({ error_code: "validation_failed", message: expect.stringMatching(/metric is required/) });
-    expect((await post({ ...BODY, view: "full_funnel" })).body.message).toMatch(/brand_id is required/);
-    expect((await post({ ...BODY, brand_ids: ["ford"] })).status).toBe(422);
-    expect((await post({ ...BODY, start_period: "2026-11-01" })).body.message).toMatch(/start_period must be before end_period/);
-    expect((await post({ ...BODY, smoothing: "13mo" })).body.error_code).toBe("invalid_smoothing_value");
-    expect((await post({ ...BODY, filters: ["Planet:Mars"] })).body.error_code).toBe("invalid_filter_string");
+  it("defaults to a 12-month chart ending with the latest month", async () => {
+    expect((await run({ show: "USAGE" })).period).toEqual({ from: "December 2025", to: "November 2026", rolling_average_months: 3 });
+    expect((await run({ show: "USAGE", end_period: "2026-06-01" })).period.from).toBe("December 2025");
   });
 
-  it("takes filters as strings or { name, value } objects, like the query endpoints", async () => {
-    const { status, body } = await post({ ...BODY, filters: [{ name: "Region", value: "Auckland" }] });
-    expect(status).toBe(200);
-    expect(body.facts.group).toBe("people in Auckland");
+  it("gives a thin group no values at all: too few people to tell, with the period, the group and the fix", async () => {
+    const r = await run({ show: "CONSIDERATION", filters: ["Gender:Female", "Region:Auckland", "Age:25 to 34 years"] });
+    expect(Object.keys(r).sort()).toEqual(["group", "how_to_use", "metric", "no_data", "period", "reliability", "summary", "thin_months", "view"]);
+    expect(r).toMatchObject({ reliability: "too few people", how_to_use: expect.stringMatching(/too few people to tell/) });
+    expect(r.summary).toMatch(/^From December 2025 to November 2026, among 25–34-year-old women in Auckland, too few people were surveyed/);
+    expect(JSON.stringify(r)).not.toMatch(/real change"|\d+%|"(from|to|change|rank)":\s*\d/);
+    // A thin Full funnel names its period and group too.
+    const kia = await run({ show: "FULL_FUNNEL", brand_id: "kia", filters: ["Region:Wellington"] });
+    expect(kia).toMatchObject({ view: "full_funnel", brand: "Kia", reliability: "too few people" });
+    expect(kia.summary).toMatch(/^From December 2025 to November 2026, among people in Wellington, too few people were surveyed in December 2025 to tell how Kia's funnel moved\./);
+    expect(kia.stages).toBeUndefined();
   });
 
-  it("writes the template when no model is set up", async () => {
-    const { status, body } = await post(BODY);
-    expect(status).toBe(200);
-    expect(body).toMatchObject({ source: "template", fallback: "no_model", facts: { view: "metric", metric: "Consideration" } });
-    expect(body.paragraphs.join(" ")).toMatch(/fell \*\*\d+ points\*\*/);
+  it("says so when nobody was surveyed, with no values", async () => {
+    const r = await run({ show: "FULL_FUNNEL", filters: ["Gender:Female", "Age:18 to 24 years", "Region:Otago"], smoothing: "1mo" });
+    expect(r).toMatchObject({ no_data: ["November 2026"], summary: expect.stringMatching(/nobody was surveyed in November 2026/) });
+    expect(r.stages).toBeUndefined();
   });
 
-  it("summarises a Full funnel for the brand shown, among every brand", async () => {
-    const { body } = await post({ view: "full_funnel", brand_id: "byd", brand_ids: ["tesla", "byd"], start_period: "2025-12-01", end_period: "2026-11-01" });
-    expect(body.facts).toMatchObject({ view: "full_funnel", brand: "BYD", brands: { count: 11, all: true } });
-    expect(body.paragraphs[0]).toMatch(/\*\*BYD\*\*'s awareness/);
-  });
-
-  it("caps summaries per visitor", async () => {
-    process.env.SUMMARIES_PER_VISITOR_PER_HOUR = "1";
-    expect((await post(BODY)).status).toBe(200);
-    const over = await post(BODY);
-    expect(over.status).toBe(429);
-    expect(over.body).toMatchObject({ error_code: "rate_limited", message: expect.stringMatching(/1 summaries this hour/) });
-  });
-
-  describe("with a model", () => {
-    let requests: any[] = [];
-    let reply = "";
-    beforeEach(() => {
-      delete process.env.FUNNEL_LAB_DISABLE_LLM;
-      process.env.LLM_PROVIDER = "openrouter";
-      process.env.OPENROUTER_API_KEY = "test";
-      resetLimits();
-      clearWritten();
-      requests = [];
-      setOpenRouterFetch((async (_u: string, init: RequestInit) => {
-        requests.push(JSON.parse(String(init.body)));
-        const body = { model: "test-model", choices: [{ finish_reason: "stop", message: { content: reply } }] };
-        return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
-      }) as typeof fetch);
-    });
-    afterEach(() => {
-      process.env.FUNNEL_LAB_DISABLE_LLM = "1";
-      delete process.env.LLM_PROVIDER;
-      delete process.env.OPENROUTER_API_KEY;
-      delete process.env.MODEL_CALLS_PER_VISITOR_PER_HOUR;
-      resetLimits();
-    });
-
-    it("has the model arrange the phrases, and fills in every fact itself", async () => {
-      reply = "{period}, {group}, {yours_move}: {yours_verdict}.\n\nMeanwhile {yours_rank}.";
-      const { body } = await post(BODY);
-      expect(body).toMatchObject({ source: "llm", model: "test-model" });
-      const p = phrases(body.facts);
-      expect(body.paragraphs).toEqual([`F${p.period.slice(1)}, ${p.group}, ${p.yours_move}: ${p.yours_verdict}.`, `Meanwhile ${p.yours_rank}.`]);
-      expect(requests).toHaveLength(1);
-      const [system, user] = requests[0].messages;
-      expect(system.content).toMatch(/Refer to a phrase ONLY by its placeholder/);
-      expect(system.content).toMatch(/Never type a number/);
-      expect(user.content).toMatch(/^PHRASES:\n\{period\}: from December 2025 to November 2026/);
-    });
-
-    it("reuses the write-up for the same facts, without another model call", async () => {
-      reply = "{period}, {group}, {yours_move}: {yours_verdict}.";
-      process.env.MODEL_CALLS_PER_VISITOR_PER_HOUR = "1";
-      const first = await post(BODY);
-      const again = await post(BODY);
-      expect(first.body.source).toBe("llm");
-      expect(again.body).toMatchObject({ source: "llm", paragraphs: first.body.paragraphs });
-      expect(requests).toHaveLength(1);
-    });
-
-    it("falls back to the template when the model states a fact itself", async () => {
-      reply = "{period}, {group}, your consideration fell 37 points: {yours_verdict}.";
-      const { body } = await post(BODY);
-      expect(body).toMatchObject({ source: "template", fallback: "model_error" });
-      expect(body.paragraphs[0]).toMatch(/fell \*\*\d+ points\*\*, from/);
-    });
-
-    it("doesn't call the model for a group too thin to say anything about", async () => {
-      reply = "{yours_move}.";
-      const { body } = await post({ ...BODY, filters: ["Gender:Female", "Region:Auckland", "Age:25 to 34 years"] });
-      expect(body.source).toBe("template");
-      expect(requests).toHaveLength(0);
-    });
-
-    it("uses the template, without calling the model, once the visitor is over their limit", async () => {
-      process.env.MODEL_CALLS_PER_VISITOR_PER_HOUR = "0";
-      reply = "Never sent.";
-      const { body } = await post(BODY);
-      expect(body).toMatchObject({ source: "template", fallback: "limit" });
-      expect(requests).toHaveLength(0);
-    });
+  it("explains bad input in words the model can fix", async () => {
+    expect(await run({ ...AUCKLAND_YEAR, start_period: "2026-11-01" })).toMatchObject({ error: "validation_failed", message: expect.stringMatching(/one month has no change/) });
+    expect(await run({ ...AUCKLAND_YEAR, show: "LOYALTY" })).toMatchObject({ error: "invalid_input" });
+    expect(await run({ ...AUCKLAND_YEAR, smoothing: "13mo" })).toMatchObject({ error: "invalid_smoothing_value" });
+    expect(await run({ ...AUCKLAND_YEAR, filters: ["Planet:Mars"] })).toMatchObject({ error: "invalid_filter_string" });
   });
 });

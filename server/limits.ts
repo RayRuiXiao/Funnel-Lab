@@ -14,7 +14,6 @@ export const limits = () => ({
   modelPerDay: num(process.env.MODEL_CALLS_PER_DAY, 300),
   boostsPerVisitorPerHour: num(process.env.BOOSTS_PER_VISITOR_PER_HOUR, 10),
   webSearchesPerDay: num(process.env.WEB_SEARCHES_PER_DAY, 100),
-  summariesPerVisitorPerHour: num(process.env.SUMMARIES_PER_VISITOR_PER_HOUR, 120),
 });
 
 const hits = new Map<string, number[]>();
@@ -68,15 +67,6 @@ export function takeCampaignEdit(who: string): Verdict {
 /** Adding or deleting a milestone writes to the shared timeline too: capped per visitor. */
 export function takeMilestoneEdit(who: string): Verdict {
   return take(`milestone:${who}`, 60, HOUR) ? { ok: true } : { ok: false, reason: "You've changed 60 milestones this hour. Try again later." };
-}
-
-/**
- * A Timeline summary. Its model call is a separate takeModelCall (over that limit the template is
- * used); this cap stops one visitor running summaries without end.
- */
-export function takeSummary(who: string): Verdict {
-  const max = limits().summariesPerVisitorPerHour;
-  return take(`summary:${who}`, max, HOUR) ? { ok: true } : { ok: false, reason: `You've run ${max} summaries this hour. Try again later.` };
 }
 
 /** Tests only. */
