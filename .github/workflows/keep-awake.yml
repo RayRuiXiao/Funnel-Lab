@@ -1,0 +1,34 @@
+# Keeps the hosted demo awake from 6am to 2am NZ time. Render's free plan sleeps after ~15 idle
+# minutes; a visit to /healthz counts as traffic. From 2am it's left to sleep, and the 5:57am visit
+# wakes it for 6am (waking takes about a minute). About 630 of Render's 750 free hours a month.
+# Every 5 minutes, so it stays up even if GitHub runs two visits late or skips them, and off the
+# top of the hour, GitHub's busiest time. Actions are free on a public repo.
+# GitHub's cron is in UTC and NZ has daylight saving, so the schedule covers both offsets and the
+# step checks the time in Auckland.
+# If the site is down the run fails, and GitHub emails whoever last changed the schedule.
+# GitHub turns schedules off after 60 days with no commits (it emails first; Actions › Keep awake ›
+# Enable workflow turns it back on).
+name: Keep awake
+
+on:
+  schedule:
+    - cron: "2-59/5 0-13,16-23 * * *" # 14:00–15:59 UTC is always 2–6am in NZ
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Visit /healthz, 5:55am–2am in Auckland
+        run: |
+          now=$(TZ=Pacific/Auckland date +%H%M)
+          if (( 10#$now >= 200 && 10#$now < 555 )); then
+            echo "$now in Auckland: quiet hours, letting it sleep"
+            exit 0
+          fi
+          curl --fail --silent --show-error --max-time 90 --retry 2 --retry-all-errors \
+            --output /dev/null --write-out "%{http_code} in %{time_total}s\n" \
+            https://funnel-lab.onrender.com/healthz
