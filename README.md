@@ -59,7 +59,7 @@ Requires Node ≥ 22.5 (uses the built-in `node:sqlite`).
 
 ```bash
 npm install
-npm run seed      # writes data/funnel-lab.db
+npm run seed      # writes data/funnel-lab-2y.db
 npm run dev       # API on :8787, dashboard on http://localhost:5173
 npm run check     # typecheck + tests
 ```

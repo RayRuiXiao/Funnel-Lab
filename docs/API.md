@@ -309,7 +309,7 @@ Corrects what the search wrote, kept or not: `label` (1–120 characters), `deta
 
 Removes a suggestion for good, kept or not, and returns it. If it was kept, its timeline event goes too. Unlike dismiss nothing stays behind, so a later search can find it again. Shares the 60-per-hour cap with keep and dismiss. An unknown id is `404 suggestion_not_found`.
 
-Suggestions and events live in the SQLite database (`data/funnel-lab.db`): permanent on your own machine until you re-seed. On the hosted demo they last until the next deploy or restart (see [DEPLOY.md](DEPLOY.md)).
+Suggestions and events live in the SQLite database (`data/funnel-lab-2y.db`): permanent on your own machine until you re-seed. On the hosted demo they last until the next deploy or restart (see [DEPLOY.md](DEPLOY.md)).
 
 ### `POST /v2/labs/category-views/{id}/chat`
 
