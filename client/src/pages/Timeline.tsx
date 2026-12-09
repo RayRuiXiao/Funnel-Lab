@@ -11,20 +11,28 @@
 // are drawn dashed, with their (wider) likely ranges as usual, and the note says so.
 // Campaigns show like Tracksuit's milestones: a dashed line through the chart with a marker on top,
 // solid for logged, kept or hand-added ones, hollow for web finds waiting for review.
-import { useEffect, useMemo, useState } from "react";
+import { Rows2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type Ref } from "react";
 import { ACCOUNT_BRAND, BRANDS, CATEGORY_VIEW, METRICS, METRIC_LABEL, WAVES, axisLabel, brandName, monthLabel, rangeLabel, type BrandId } from "../../../lib/domain.ts";
-import { api, labs, pct, type FunnelItem } from "../api.ts";
+import { api, labs, pct, type FunnelItem, type SummaryRequest } from "../api.ts";
+import { chartPng } from "../chartImage.ts";
 import { AddMilestone } from "../components/AddMilestone.tsx";
 import { FindCampaigns, MarkCard, type ActiveMark, type Mark } from "../components/CampaignFinder.tsx";
 import { FilterBar } from "../components/FilterBar.tsx";
-import { Dropdown, MenuDivider, MenuItem, MenuLabel, TitleDropdown } from "../components/Menu.tsx";
-import { RollingAverageDropdown } from "../components/PeriodMenus.tsx";
+import { FilteredBy } from "../components/FilteredBy.tsx";
+import { Dropdown, MenuCheck, MenuDivider, MenuItem, MenuLabel, MenuRadio, PillMenu, TitleDropdown } from "../components/Menu.tsx";
+import { RollingAverageDropdown, rollingLabel } from "../components/PeriodMenus.tsx";
 import { ReliabilityMeter } from "../components/ReliabilityMeter.tsx";
+import { ShareMenu } from "../components/ShareMenu.tsx";
+import { SummarizeButton, SummaryPanel, useSummary } from "../components/Summary.tsx";
 import { twoProportionTest } from "../../../lib/stats.ts";
+import { fileName, shareQuery, shareUrl } from "../share.ts";
 import { monthsBehind, toFilterStrings, trendWaves, useHashParam, useView, whyAsk } from "../state.ts";
 import { askAi, useAsync } from "../useAsync.ts";
+import { DISPLAY_OPTIONS, RECOMMENDED, encodeDisplay, isRecommended, parseDisplay, rememberDisplay, rememberedDisplay, type DisplayOption } from "./timelineDisplay.ts";
 import {
-  CHANGE_COLOR, FULL_FUNNEL, FUNNEL_MARK_COLOR, brandColor, chartTitle, isBrand, legendRows, parseTrendLink, seriesQuery, trendLines, type Line, type ShowValue, type TrendView,
+  CHANGE_COLOR, FULL_FUNNEL, FUNNEL_MARK_COLOR, brandColor, chartTitle, isBrand, legendRows, parseTrendLink, seriesQuery, trendCsvRows, trendLines, trendLinkParams,
+  type Line, type ShowValue, type TrendView,
 } from "./timelineView.ts";
 
 const W = 820;
@@ -79,7 +87,7 @@ function ChangeBadge({ x, y, change, onExplain }: { x: number; y: number; change
   );
 }
 
-function LineChart({ lines, waves, selected, rolling, onExplain, marks = [], markColor, onMark, focus, changes, onCompareFrom, pinned, onPin, label, ranked }: {
+function LineChart({ lines, waves, selected, rolling, onExplain, marks = [], markColor, onMark, focus, changes, onCompareFrom, pinned, onPin, label, ranked, pills, badges, svgRef }: {
   /** A line per brand (one metric) or per funnel stage (one brand). */
   lines: Line[];
   /** `rolling`: months in each point's rolling average. Points near the survey's start have fewer, and are drawn dashed. */
@@ -99,6 +107,11 @@ function LineChart({ lines, waves, selected, rolling, onExplain, marks = [], mar
   label: string;
   /** Hover card rows ranked by value (brands), else in the lines' order (funnel stages). */
   ranked: boolean;
+  /** Display: the start and end value pills, and the change badges at the end. */
+  pills: boolean;
+  badges: boolean;
+  /** The drawn SVG, for Share › Download image. */
+  svgRef?: Ref<SVGSVGElement>;
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const byId = useMemo(() => new Map(lines.map((l) => [l.id, l])), [lines]);
@@ -137,7 +150,7 @@ function LineChart({ lines, waves, selected, rolling, onExplain, marks = [], mar
     <div className="relative" onMouseLeave={() => { setHover(null); onCompareFrom(null); }}>
     {/* The clicked (pinned) month's card closes, so the Why? buttons are easy to reach. */}
     {hover !== null && hover !== pinned && hovered.length > 0 && <RangeTooltip rows={hovered} wave={hover} rolling={rolling} left={(x(hover) / W) * 100} />}
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={label}>
+    <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={label}>
       {ticks.map((t) => (
         <g key={t}>
           <line x1={AXIS_X - 4} x2={AXIS_X} y1={y(t)} y2={y(t)} stroke="#3b2f5c" />
@@ -227,25 +240,29 @@ function LineChart({ lines, waves, selected, rolling, onExplain, marks = [], mar
         );
       })}
 
-      {/* Start and end pills for highlighted lines, with the change badge at the end. */}
+      {/* Start and end pills for highlighted lines, with the change badge at the end (each one optional, in Display). */}
       {sel.map((id) => {
         const a = pointAt(id, first);
         const b = pointAt(id, last);
         const { color } = byId.get(id)!;
-        const change = changes.get(id);
+        const change = badges ? changes.get(id) : undefined;
         return (
           <g key={id}>
-            {a && (
+            {pills && a && (
               <g transform={`translate(${x(first) - 6},${startY.get(id)})`}>
                 <rect x={-34} y={-PILL_H / 2} width={34} height={PILL_H} rx={PILL_H / 2} fill={color} />
                 <text x={-17} y={3.5} textAnchor="middle" className="fill-white text-[10px] font-semibold">{pct(a.value.percent)}</text>
               </g>
             )}
-            {b && (
+            {b && (pills || change) && (
               <g transform={`translate(${x(last) + 10},${endY.get(id)})`}>
-                <rect x={0} y={-PILL_H / 2} width={34} height={PILL_H} rx={PILL_H / 2} fill={color} />
-                <text x={17} y={3.5} textAnchor="middle" className="fill-white text-[10px] font-semibold">{pct(b.value.percent)}</text>
-                {change && <ChangeBadge x={38} y={0} change={change} onExplain={() => onExplain(b, change)} />}
+                {pills && (
+                  <>
+                    <rect x={0} y={-PILL_H / 2} width={34} height={PILL_H} rx={PILL_H / 2} fill={color} />
+                    <text x={17} y={3.5} textAnchor="middle" className="fill-white text-[10px] font-semibold">{pct(b.value.percent)}</text>
+                  </>
+                )}
+                {change && <ChangeBadge x={pills ? 38 : 0} y={0} change={change} onExplain={() => onExplain(b, change)} />}
               </g>
             )}
           </g>
@@ -366,25 +383,54 @@ function BrandDropdown({ value, onPick }: { value: BrandId; onPick: (id: BrandId
 /** What the chart draws: data together with the view, months, rolling average and filters it was asked for. */
 interface Drawn { key: string; view: TrendView; waves: number[]; rolling: number; filters: string[]; items: FunnelItem[] }
 
+/** "Display" pill: what the chart draws besides its lines. Recommended ticks everything. */
+function DisplayMenu({ value, onChange }: { value: DisplayOption[]; onChange: (on: DisplayOption[]) => void }) {
+  const toggle = (id: DisplayOption) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
+  return (
+    <PillMenu icon={Rows2} label="Display" width="w-60">
+      <MenuLabel>On the chart</MenuLabel>
+      <MenuRadio checked={isRecommended(value)} onClick={() => onChange(RECOMMENDED)}>Recommended</MenuRadio>
+      <MenuDivider />
+      {DISPLAY_OPTIONS.map((o) => (
+        <MenuCheck key={o.id} checked={value.includes(o.id)} onChange={() => toggle(o.id)}>{o.label}</MenuCheck>
+      ))}
+    </PillMenu>
+  );
+}
+
 export function Timeline() {
   const { state } = useView();
   // Links (Ask AI's "Open …" buttons): ?metric=CONSIDERATION&brand=byd opens that metric for all brands
-  // with BYD highlighted; ?show=full-funnel&brand=byd opens BYD's full funnel.
+  // with BYD highlighted; ?show=full-funnel&brand=byd opens BYD's full funnel. A share link adds the
+  // exact highlighted lines (lines=…) and Display options (display=…); App reads its period and filters.
   const showParam = useHashParam("show");
   const metricParam = useHashParam("metric");
   const brandParam = useHashParam("brand");
-  const [link] = useState(() => parseTrendLink({ show: showParam, metric: metricParam, brand: brandParam }));
+  const linesParam = useHashParam("lines");
+  const displayParam = useHashParam("display");
+  const [link] = useState(() => parseTrendLink({ show: showParam, metric: metricParam, brand: brandParam, lines: linesParam }));
   const [show, setShow] = useState<ShowValue>(link.show ?? "PROMPTED_AWARENESS");
   const [funnelBrand, setFunnelBrand] = useState<BrandId>(link.show === FULL_FUNNEL && link.brand ? link.brand : ACCOUNT_BRAND);
   // Highlighted lines, kept apart so switching back restores each: brands for a metric, stages in Full funnel (all five to start).
-  const [picked, setPicked] = useState<string[]>(() => [...new Set([ACCOUNT_BRAND, ...(link.show !== FULL_FUNNEL && link.brand ? [link.brand] : [])])]);
-  const [stages, setStages] = useState<string[]>([...METRICS]);
+  const [picked, setPicked] = useState<string[]>(() =>
+    link.show !== FULL_FUNNEL && link.lines ? link.lines : [...new Set([ACCOUNT_BRAND, ...(link.show !== FULL_FUNNEL && link.brand ? [link.brand] : [])])],
+  );
+  const [stages, setStages] = useState<string[]>(() => (link.show === FULL_FUNNEL && link.lines ? link.lines : [...METRICS]));
+  // Display: what the chart draws besides its lines. Kept while moving around the app, like Conversion's.
+  const [display, setDisplayState] = useState<DisplayOption[]>(() => parseDisplay(displayParam) ?? rememberedDisplay());
+  const setDisplay = (on: DisplayOption[]) => setDisplayState(rememberDisplay(on));
   useEffect(() => {
-    const l = parseTrendLink({ show: showParam, metric: metricParam, brand: brandParam });
+    const l = parseTrendLink({ show: showParam, metric: metricParam, brand: brandParam, lines: linesParam });
     if (l.show) setShow(l.show);
-    if (l.show === FULL_FUNNEL) setFunnelBrand(l.brand!);
+    if (l.show === FULL_FUNNEL) {
+      setFunnelBrand(l.brand!);
+      if (l.lines) setStages(l.lines);
+    } else if (l.lines) setPicked(l.lines);
     else if (l.brand) setPicked((p) => (p.includes(l.brand!) ? p : [...p, l.brand!]));
-  }, [showParam, metricParam, brandParam]);
+    const d = parseDisplay(displayParam);
+    if (d) setDisplayState(rememberDisplay(d));
+  }, [showParam, metricParam, brandParam, linesParam, displayParam]);
+  const displayed = (o: DisplayOption) => display.includes(o);
   // What the controls ask for now.
   const view: TrendView = show === FULL_FUNNEL ? { kind: "funnel", brand: funnelBrand } : { kind: "metric", metric: show };
   const funnel = view.kind === "funnel";
@@ -466,7 +512,7 @@ export function Timeline() {
   const [hoverLine, setHoverLine] = useState<string | null>(null);
   const focus = hoverLine && selected.includes(hoverLine) ? hoverLine : selected.find(has);
   const focusLine = lines.find((l) => l.id === focus);
-  const bandShown = !!focusLine && focusLine.points.some(isWeak);
+  const bandShown = displayed("ranges") && !!focusLine && focusLine.points.some(isWeak);
   // After a search or a milestone change: highlight that brand (markers show for highlighted brands) and
   // reload. Full funnel shows one brand's milestones, so a change for another brand says where it shows.
   const [elsewhere, setElsewhere] = useState<BrandId | null>(null);
@@ -477,11 +523,48 @@ export function Timeline() {
     else if (id !== funnelBrand && isBrand(id)) setElsewhere(id);
   };
   const toggle = (id: string) => (shownFunnel ? setStages : setPicked)((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
-  const f = drawn.filters.map((s) => s.split(":")[1]);
+  // The group as the chart shows it, and as the controls ask for it now (what Summarize covers).
+  const groupOf = (fs: string[]) => fs.map((s) => s.split(":")[1]).join(", ") || "All demographics";
+  const demographics = groupOf(drawn.filters);
   const partial = partialNote(waves, rolling);
   const overlap = overlapNote(waves, rolling);
-  const filteredBy = [rangeLabel(firstWave, endWave), f.length ? f.join(", ") : "All demographics", CATEGORY_VIEW.category.name, CATEGORY_VIEW.geography.name];
+  const filteredBy = [rangeLabel(firstWave, endWave), demographics, CATEGORY_VIEW.category.name, CATEGORY_VIEW.geography.name];
   const pick = (v: ShowValue, close: () => void) => { setShow(v); close(); };
+
+  // Summarize: the trend the controls ask for (what it shows, the span, rolling average, filters and
+  // brands). Highlights and Display don't change it; anything else makes a summary out of date.
+  const [askFrom, askTo] = [requested.waves[0], requested.waves.at(-1)!];
+  const summaryRequest: SummaryRequest = {
+    view: funnel ? "full_funnel" : "metric", ...(funnel ? { brand_id: funnelBrand } : { metric: view.metric }),
+    brand_ids: state.brands, start_period: WAVES[askFrom], end_period: WAVES[askTo], smoothing: `${requested.rolling}mo`, filters: requested.filters,
+  };
+  const summaryAbout = [
+    funnel ? `Full funnel for ${brandName(funnelBrand)}` : METRIC_LABEL[view.metric], rangeLabel(askFrom, askTo), rollingLabel(requested.rolling), groupOf(requested.filters),
+    ...(funnel ? [] : [`${state.brands.length} brands`]),
+  ];
+  const summary = useSummary(state.viewId);
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const summaryKey = JSON.stringify(summaryRequest);
+  const summaryStale = !!summary.current && summary.current.key !== summaryKey;
+  const summarize = () => {
+    setSummaryOpen(true);
+    if (!summary.current || summaryStale || summary.current.status === "error") void summary.run(summaryRequest, summaryAbout);
+  };
+
+  // Share: a link to the view the controls ask for, and the data and picture of the chart drawn.
+  const svgRef = useRef<SVGSVGElement>(null);
+  const shareLink = () => shareUrl("funnel/timeline", shareQuery(state, "trend", { ...trendLinkParams(view, funnel ? stages : picked), display: encodeDisplay(display) }));
+  const shareImage = () => {
+    const svg = svgRef.current;
+    if (!svg) return Promise.reject(new Error("no chart"));
+    return chartPng(svg, {
+      title: chartTitle(drawn.view),
+      subtitle: `Filtered by: ${filteredBy.join("  |  ")}`,
+      // Every line, as the legend lists them, so the faded ones can be told apart too.
+      legend: rows.map(({ line, point }) => ({ name: line.name, color: line.color, value: pct(point.value.percent) })),
+      note: [rollingLabel(rolling), partial].filter(Boolean).join(". "),
+    });
+  };
 
   return (
     <div className="space-y-5">
@@ -505,8 +588,23 @@ export function Timeline() {
       <FilterBar
         showBrands={!funnel}
         extra={funnel ? <BrandDropdown value={funnelBrand} onPick={setFunnelBrand} /> : undefined}
-        right={<ReliabilityMeter metric={funnel ? undefined : view.metric} />}
+        right={
+          // As in Tracksuit: Summarize and Display are light pills, Share the filled one.
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <SummarizeButton onClick={summarize} />
+            <DisplayMenu value={display} onChange={setDisplay} />
+            <ShareMenu
+              link={shareLink}
+              csv={() => trendCsvRows(drawn.view, lines, rolling, demographics)}
+              image={shareImage}
+              name={fileName("funnel-lab", chartTitle(drawn.view), WAVES[firstWave].slice(0, 7), "to", WAVES[endWave].slice(0, 7))}
+            />
+          </div>
+        }
       />
+      {summaryOpen && summary.current && (
+        <SummaryPanel run={summary.current} stale={summaryStale} onRerun={() => summary.run(summaryRequest, summaryAbout)} onClose={() => setSummaryOpen(false)} />
+      )}
 
       <section className="rounded-3xl bg-lavender-100 p-4 sm:p-6" aria-busy={updating}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -527,15 +625,22 @@ export function Timeline() {
           </p>
         )}
         <div className={`rounded-2xl bg-[#fbf9f5] p-4 transition-opacity sm:p-5 ${updating ? "opacity-60" : ""}`}>
-          <p className="mb-3 text-[11px] text-ink-soft">Filtered by: {filteredBy.join("  |  ")}</p>
+          {/* Reliability for the brand shown: Tesla on a metric, the chosen brand in Full funnel. */}
+          <FilteredBy
+            className="mb-3"
+            parts={filteredBy}
+            reliability={<ReliabilityMeter metric={funnel ? undefined : view.metric} brand={funnel ? funnelBrand : undefined} />}
+          />
           {/* Full funnel's legend is a little wider, so "Consideration" fits beside its Why?. */}
           <div className={`grid gap-4 ${shownFunnel ? "lg:grid-cols-[minmax(0,1fr)_250px]" : "lg:grid-cols-[minmax(0,1fr)_230px]"}`}>
             <div>
               <div className="relative">
                 <LineChart
-                  lines={lines} waves={waves} selected={selected} rolling={rolling} onExplain={explain} marks={shownMarks} markColor={markColor} onMark={onMark}
-                  focus={focus} changes={changes} onCompareFrom={setCompareFrom} pinned={usable(pinned) ? pinned : null} onPin={setPinned}
+                  lines={lines} waves={waves} selected={selected} rolling={rolling} onExplain={explain}
+                  marks={displayed("milestones") ? shownMarks : []} markColor={markColor} onMark={onMark}
+                  focus={displayed("ranges") ? focus : undefined} changes={changes} onCompareFrom={setCompareFrom} pinned={usable(pinned) ? pinned : null} onPin={setPinned}
                   label={shownFunnel ? chartTitle(drawn.view) : `${chartTitle(drawn.view)} by brand`} ranked={!shownFunnel}
+                  pills={displayed("pills")} badges={displayed("badges")} svgRef={svgRef}
                 />
                 {active && <MarkCard key={active.mark.key} viewId={state.viewId} active={active} onClose={() => setActive(null)} onReviewed={() => { setActive(null); setRev((r) => r + 1); }} />}
               </div>
@@ -581,10 +686,12 @@ export function Timeline() {
                   );
                 })}
               </ul>
-              <p className="mt-2 flex items-start gap-2 px-1 text-[11px] leading-snug text-ink-soft">
-                <svg viewBox="0 0 12 12" className="mt-0.5 size-3 shrink-0" aria-hidden><circle cx="6" cy="6" r="4.5" fill="#6b6185" /></svg>
-                Markers are {shownBrand ? `${brandName(shownBrand)}'s milestones` : "milestones"}: click one for details.
-              </p>
+              {displayed("milestones") && (
+                <p className="mt-2 flex items-start gap-2 px-1 text-[11px] leading-snug text-ink-soft">
+                  <svg viewBox="0 0 12 12" className="mt-0.5 size-3 shrink-0" aria-hidden><circle cx="6" cy="6" r="4.5" fill="#6b6185" /></svg>
+                  Markers are {shownBrand ? `${brandName(shownBrand)}'s milestones` : "milestones"}: click one for details.
+                </p>
+              )}
               {firstWave === endWave ? (
                 <p className="mt-3 px-1 text-[11px] leading-snug text-ink-soft">One month shown: pick a longer rolling period to see changes.</p>
               ) : (
@@ -595,7 +702,7 @@ export function Timeline() {
                   ) : (
                     <>. Hover a month to compare from there; click it to keep it. </>
                   )}
-                  Filled arrows are real changes: click one to ask why.
+                  {displayed("badges") ? "Filled arrows are real changes: click one to ask why." : "Real changes have a Why? in the list above."}
                 </p>
               )}
               {bandShown && focusLine && (

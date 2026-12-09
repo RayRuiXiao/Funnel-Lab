@@ -1,7 +1,7 @@
 // Dropdowns styled like Tracksuit's dashboard: a labelled trigger ("Date range / Sep 2026 — Nov 2026")
 // that opens a cream panel directly beneath it, with plain rows, a soft lavender highlight on the
 // selected row, small section labels, and an optional note. One kit, used by every page.
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 type Children = ReactNode | ((close: () => void) => ReactNode);
@@ -93,6 +93,55 @@ export function TextDropdown({ value, children, width = "w-56", label }: { value
       </button>
       {open && <Panel width={width} up>{typeof children === "function" ? children(() => setOpen(false)) : children}</Panel>}
     </span>
+  );
+}
+
+/**
+ * A pill like Tracksuit's actions above a chart: `light` (Summarize, Display), `filled` (Share, the
+ * main action) or `white` (Display on a lavender card, as on Conversion).
+ */
+export type PillTone = "light" | "filled" | "white";
+const PILL_TONE: Record<PillTone, string> = {
+  light: "bg-lavender-100 font-medium text-lavender-700 hover:bg-[#d9cff4]",
+  filled: "bg-lavender-700 font-medium text-white hover:bg-[#4f3d87]",
+  white: "border border-[#e4dfec] bg-white hover:border-lavender-300",
+};
+/** `small`: a pill inside a panel or note (Rerun). */
+export const pillClass = (tone: PillTone, small = false) =>
+  `flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full transition ${small ? "h-7 px-2.5 text-xs" : "h-9 px-3.5 text-sm"} ${PILL_TONE[tone]}`;
+
+/** A pill that opens a menu beneath it: icon, label, chevron. */
+export function PillMenu({ icon: Icon, label, tone = "light", width = "w-64", align = "right", children }: {
+  icon: LucideIcon; label: string; tone?: PillTone; width?: string; align?: "left" | "right"; children: Children;
+}) {
+  const { open, setOpen, ref } = usePopover();
+  return (
+    <div className="relative" ref={ref}>
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="menu" className={pillClass(tone)}>
+        <Icon className="size-4" aria-hidden />
+        {label}
+        <ChevronDown className={`size-4 transition ${open ? "rotate-180" : ""}`} aria-hidden />
+      </button>
+      {open && <Panel width={width} align={align}>{typeof children === "function" ? children(() => setOpen(false)) : children}</Panel>}
+    </div>
+  );
+}
+
+/** A round radio row, e.g. Display's "Recommended" (on when every option below it is ticked). */
+export function MenuRadio({ checked, onClick, children }: { checked: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      role="menuitemradio"
+      aria-checked={checked}
+      onClick={onClick}
+      className="mx-1.5 flex w-[calc(100%-0.75rem)] items-start gap-2.5 rounded-lg px-3 py-1.5 text-left text-sm hover:bg-lavender-50"
+    >
+      <span className={`mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border ${checked ? "border-lavender-700" : "border-[#cfc7de] bg-white"}`}>
+        {checked && <span className="size-2 rounded-full bg-lavender-700" />}
+      </span>
+      <span>{children}</span>
+    </button>
   );
 }
 

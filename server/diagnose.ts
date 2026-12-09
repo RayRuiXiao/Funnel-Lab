@@ -10,7 +10,6 @@
 // drivers)? → who benefited (competitors)? → what external signals line up (AI
 // perception, the market calendar and the team's milestones)? → ranked, falsifiable hypotheses + how to confirm.
 
-import Anthropic from "@anthropic-ai/sdk";
 import {
   ACCOUNT_BRAND, BRANDS, DIMENSIONS, WAVES, DIMENSION_NAMES, LATEST_WAVE, METRIC_LABEL, STATEMENTS, brandName, plainGroup, waveLabel,
   type BrandId, type Dimension, type Filters, type Indicator, type Metric,
@@ -20,7 +19,7 @@ import { cached } from "./cache.ts";
 import { getDb } from "./db.ts";
 import { ApiError } from "./errors.ts";
 export { incomeRange, plainGroup } from "../lib/domain.ts";
-import { ANTHROPIC_MODEL, llmProvider, openRouterComplete } from "./llm.ts";
+import { writeUp } from "./llm.ts";
 import {
   aiPerception, compare, describeFilters, describeWindow, events, previousWindow, segmentChanges, statementChange,
   toFilterStrings, windowEnding, type EventSource, type SegmentChange, type Window,
@@ -222,7 +221,7 @@ async function computeDiagnosis(input: DiagnoseInput): Promise<Diagnosis> {
   const up = dir > 0;
   const boostStep =
     concentration && concentration.indicator !== "RELIABLE"
-      ? `Make the segment read solid: ${concentration.label} is ${concentration.indicator} (${concentration.size} respondents) — see the reliability fixer.`
+      ? `Make the segment reliable: ${concentration.label} is ${concentration.indicator} (${concentration.size} respondents) — see the reliability fixer.`
       : null;
   const cite = (e: Event) => {
     cited.add(e.id);
@@ -520,36 +519,6 @@ const NARRATOR =
 
 /** Optional: a model writes the summary, strictly from the computed evidence. Falls back to a template. */
 async function narrate(r: Diagnosis): Promise<Diagnosis["narrative"]> {
-  const template = { text: templateNarrative(r), source: "template" as const };
-  if (process.env.FUNNEL_LAB_DISABLE_LLM === "1") return template;
-  const evidence = `Evidence JSON:\n${JSON.stringify({ ...r, narrative: undefined })}`;
-  try {
-    if (llmProvider() === "openrouter") {
-      const res = await openRouterComplete(
-        // Reasoning models (DeepSeek included) spend part of max_tokens thinking, so leave room.
-        { messages: [{ role: "system", content: NARRATOR }, { role: "user", content: evidence }], max_tokens: 4000 },
-        60_000,
-      );
-      const c = res.choices[0];
-      if (c?.finish_reason === "length") console.error(`[narrate] ${res.model} hit max_tokens; using the template summary`);
-      const text = c?.finish_reason === "content_filter" || c?.finish_reason === "length" ? "" : c?.message.content?.trim();
-      return text ? { text, source: "llm", model: res.model } : template;
-    }
-    const client = new Anthropic({ timeout: 45_000, maxRetries: 1 });
-    const response = await client.beta.messages.create({
-      model: ANTHROPIC_MODEL,
-      max_tokens: 2000,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      output_config: { effort: "low" },
-      system: NARRATOR,
-      messages: [{ role: "user", content: evidence }],
-    });
-    if (response.stop_reason === "refusal") return template;
-    const text = response.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n").trim();
-    return text ? { text, source: "llm", model: response.model } : template;
-  } catch (e) {
-    console.error(`[narrate] model call failed; using the template summary: ${e instanceof Error ? e.message : e}`);
-    return template;
-  }
+  const out = await writeUp({ system: NARRATOR, user: `Evidence JSON:\n${JSON.stringify({ ...r, narrative: undefined })}`, label: "narrate" });
+  return out ? { text: out.text, source: "llm", model: out.model } : { text: templateNarrative(r), source: "template" };
 }

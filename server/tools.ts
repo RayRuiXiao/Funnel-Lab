@@ -167,7 +167,7 @@ export const TOOLS: ToolDef[] = [
   tool({
     name: "check_reliability",
     title: "Can I act on this cut?",
-    description: "Plain-language reliability for any filter combination: Solid / Directional / Too thin, the realistic range, the smallest change it can detect, and free fixes (longer period, wider filters) or a boost that would make it solid.",
+    description: "Plain-language reliability for any filter combination: Reliable / Directional / Too thin, the realistic range, the smallest change it can detect, and free fixes (longer period, wider filters) or a boost that would make it reliable.",
     input: { filters: filters(), metric: metric().default("CONSIDERATION"), brand_id: brandId().default(ACCOUNT_BRAND), end_period: endPeriod(), smoothing: smoothing() },
     readOnly: true,
     run: ({ filters: f, metric: m, brand_id, end_period, smoothing: s }) => {
@@ -247,7 +247,7 @@ export const TOOLS: ToolDef[] = [
     name: "request_sample_boost",
     title: "Request a sample boost",
     description:
-      "Asks the client's Brand Champion about boosting the sample for a thin group, so it becomes solid. This is a lead, not a purchase: no price is quoted. " +
+      "Asks the client's Brand Champion about boosting the sample for a thin group, so it becomes reliable. This is a lead, not a purchase: no price is quoted. " +
       "Only use after check_reliability shows free fixes aren't enough AND the user has said they want it.",
     input: { filters: z.array(z.string()).min(1).describe("The group to boost, as v2 filter strings."), end_period: endPeriod(), smoothing: smoothing(), note: z.string().max(500).optional() },
     readOnly: false,
@@ -320,7 +320,7 @@ Plain language:
 - Round every number to a whole number, including changes: "fell 7 points, from 43% to 36%", never "6.8 points".
 - Tool output is never shown to the user, so don't refer to tools ("the diagnosis tool says"). The app adds buttons to open the matching dashboard view.
 - Never show p-values, sample sizes, bases, ranges, confidence intervals, z-scores, tool or field names, or codes like RELIABLE / DIRECTIONAL.
-- Reliability in words: a solid number needs no label. Directional → "an early signal". Insufficient → "too few people to tell".
+- Reliability in words: a reliable number needs no label. Directional → "an early signal". Insufficient → "too few people to tell".
 - Funnel in words: never say "conversion" or "reach". Say "fewer people who know you are considering you" or "fewer people have heard of you" (for a competitor: "fewer people who know BYD are considering it").
 - Months by name ("since August"), not "Aug 26".
 - "You", "we" and "us" always mean ${OURS}, never a competitor. Name competitors plainly, in the third person.

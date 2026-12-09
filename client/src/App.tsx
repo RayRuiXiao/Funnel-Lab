@@ -3,20 +3,20 @@ import { API_BASE, api } from "./api.ts";
 import { AskPanel, type AskMode } from "./components/AskPanel.tsx";
 import { FilterBar } from "./components/FilterBar.tsx";
 import { Navbar } from "./components/Navbar.tsx";
-import { ReliabilityMeter } from "./components/ReliabilityMeter.tsx";
 import { Comparison } from "./pages/Comparison.tsx";
 import { Conversion } from "./pages/Conversion.tsx";
 import { FunnelOverview } from "./pages/FunnelOverview.tsx";
 import { Profile } from "./pages/Profile.tsx";
 import { Statements } from "./pages/Statements.tsx";
 import { Timeline } from "./pages/Timeline.tsx";
+import { hashQuery, viewFromLink } from "./share.ts";
 import { OPEN_PARAM, ViewContext, initialState, periodKind, useHashParam, type ViewState } from "./state.ts";
 import { API_ERROR, API_OK, RETRY, useAsync } from "./useAsync.ts";
 
 // ownFilters: the page puts its own title above the filter row (Tracksuit's layout), so App doesn't render one.
 interface Route { path: string; section: string; tab: string; render: () => ReactNode; brandsFilter?: boolean; demographicsFilter?: boolean; ownFilters?: boolean }
 const ROUTES: Route[] = [
-  { path: "funnel/overview", section: "Funnel", tab: "Overview", render: () => <FunnelOverview />, brandsFilter: false },
+  { path: "funnel/overview", section: "Funnel", tab: "Overview", render: () => <FunnelOverview />, ownFilters: true },
   { path: "funnel/timeline", section: "Funnel", tab: "Timeline", render: () => <Timeline />, ownFilters: true },
   { path: "funnel/comparison", section: "Funnel", tab: "Comparison", render: () => <Comparison />, ownFilters: true },
   { path: "conversion", section: "Conversion", tab: "Overview", render: () => <Conversion /> },
@@ -82,13 +82,24 @@ export function App() {
   // page, so it opens exactly as linked even when you're already on it with other things toggled.
   const opened = useHashParam(OPEN_PARAM);
 
-  const [state, setState] = useState<ViewState | null>(null);
-  useEffect(() => {
-    if (view && !state) setState(initialState(view.id));
-  }, [view, state]);
-  const set = useCallback((patch: Partial<ViewState>) => setState((s) => (s ? { ...s, ...patch } : s)), []);
   // The page's kind of period: a date range on snapshot pages, a span and rolling average on the Timeline.
   const kind = periodKind(route.path);
+  const [state, setState] = useState<ViewState | null>(null);
+  useEffect(() => {
+    // A share link opens its own period, filters and brands (see share.ts); anything else starts at the defaults.
+    if (view && !state) setState(viewFromLink(hashQuery(), kind, initialState(view.id)) ?? initialState(view.id));
+  }, [view, state, kind]);
+  const set = useCallback((patch: Partial<ViewState>) => setState((s) => (s ? { ...s, ...patch } : s)), []);
+  // A share link pasted into this tab: the hash changes, so apply its view state too. Ask AI's links
+  // carry no period, so they're left to set the state themselves.
+  useEffect(() => {
+    const onHash = () => {
+      const path = window.location.hash.replace(/^#\/?/, "").split("?")[0];
+      setState((s) => (s ? viewFromLink(hashQuery(), periodKind(path), s) ?? s : s));
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
   const ctx = useMemo(() => (state ? { state, set, kind } : null), [state, set, kind]);
 
   const navbar = <Navbar view={view} routes={ROUTES} current={route} />;
@@ -111,13 +122,8 @@ export function App() {
       )}
       {ctx && (
         <>
-          {!route.ownFilters && (
-            <FilterBar
-              showBrands={route.brandsFilter !== false}
-              showDemographics={route.demographicsFilter !== false}
-              right={route.demographicsFilter !== false ? <ReliabilityMeter /> : undefined}
-            />
-          )}
+          {/* The reliability chip sits in each chart card's "Filtered by" line, not here. */}
+          {!route.ownFilters && <FilterBar showBrands={route.brandsFilter !== false} showDemographics={route.demographicsFilter !== false} />}
           <Fragment key={`${route.path}|${opened ?? ""}`}>{route.render()}</Fragment>
         </>
       )}

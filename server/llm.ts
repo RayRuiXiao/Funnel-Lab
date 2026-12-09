@@ -9,6 +9,7 @@
 // tool loop is written here (about 40 lines) instead of using the Anthropic SDK's tool runner.
 // Keys only ever come from the environment (.env locally, a secret on a host); never from the repo.
 
+import Anthropic from "@anthropic-ai/sdk";
 import { ApiError } from "./errors.ts";
 
 export type Provider = "openrouter" | "anthropic";
@@ -22,6 +23,50 @@ export function llmProvider(): Provider {
   return process.env.OPENROUTER_API_KEY ? "openrouter" : "anthropic";
 }
 export const openRouterModel = () => process.env.OPENROUTER_MODEL || OPENROUTER_DEFAULT_MODEL;
+
+/** A model key is set for the chosen provider (and the model isn't turned off), so a write-up can be tried. */
+export function modelConfigured(): boolean {
+  if (process.env.FUNNEL_LAB_DISABLE_LLM === "1") return false;
+  return llmProvider() === "openrouter" ? !!process.env.OPENROUTER_API_KEY : !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
+}
+
+/**
+ * One short piece of writing (a diagnosis summary, a Timeline summary) from the configured provider,
+ * written from evidence the caller computed. Null when the model is off, refuses, runs out of tokens
+ * or fails: the caller then uses its own template, so a write-up never blocks the numbers.
+ */
+export async function writeUp(o: { system: string; user: string; label: string }): Promise<{ text: string; model: string } | null> {
+  if (process.env.FUNNEL_LAB_DISABLE_LLM === "1") return null;
+  try {
+    if (llmProvider() === "openrouter") {
+      const res = await openRouterComplete(
+        // Reasoning models (DeepSeek included) spend part of max_tokens thinking, so leave room.
+        { messages: [{ role: "system", content: o.system }, { role: "user", content: o.user }], max_tokens: 4000 },
+        60_000,
+      );
+      const c = res.choices[0];
+      if (c?.finish_reason === "length") console.error(`[${o.label}] ${res.model} hit max_tokens; using the template`);
+      const text = c?.finish_reason === "content_filter" || c?.finish_reason === "length" ? "" : c?.message.content?.trim();
+      return text ? { text, model: res.model } : null;
+    }
+    const client = new Anthropic({ timeout: 45_000, maxRetries: 1 });
+    const response = await client.beta.messages.create({
+      model: ANTHROPIC_MODEL,
+      max_tokens: 2000,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: { effort: "low" },
+      system: o.system,
+      messages: [{ role: "user", content: o.user }],
+    });
+    if (response.stop_reason === "refusal") return null;
+    const text = response.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n").trim();
+    return text ? { text, model: response.model } : null;
+  } catch (e) {
+    console.error(`[${o.label}] model call failed; using the template: ${e instanceof Error ? e.message : e}`);
+    return null;
+  }
+}
 
 // ---------- OpenRouter (OpenAI-compatible) ----------
 export interface OrToolCall { id: string; type: "function"; function: { name: string; arguments: string } }

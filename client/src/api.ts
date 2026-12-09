@@ -152,9 +152,31 @@ export interface AverageItem extends MetricPoint {
   change: FunnelItem["change"];
 }
 
+/** What the Timeline's Summarize asks about: the trend on screen. */
+export interface SummaryRequest {
+  view: "metric" | "full_funnel";
+  metric?: Metric;
+  brand_id?: BrandId;
+  brand_ids: BrandId[];
+  start_period: string;
+  end_period: string;
+  smoothing: string;
+  filters: string[];
+}
+export interface SummaryReply {
+  /** "What we know": short paragraphs, key numbers in **bold**. */
+  paragraphs: string[];
+  source: "llm" | "template";
+  model?: string;
+  fallback?: "no_model" | "limit" | "model_error";
+}
+
 export const labs = {
-  /** `max_smoothing`: the longest period the page can show, so no "use more months" fix goes past it. */
-  reliability: (id: string, p: { filters: string[]; metric: Metric; end_period: string; smoothing: string; max_smoothing?: string }) =>
+  /**
+   * `brand_id`: the brand the page shows (default the client brand). `max_smoothing`: the longest period
+   * the page can show, so no "use more months" fix goes past it.
+   */
+  reliability: (id: string, p: { filters: string[]; metric: Metric; brand_id?: BrandId; end_period: string; smoothing: string; max_smoothing?: string }) =>
     getJson<ReliabilityReport>(`/labs/category-views/${id}/reliability`, { ...p, filters: JSON.stringify(p.filters) }),
   /** The average of the competitors in `brand_ids` (the account brand is left out; two or more needed). */
   competitorAverage: (id: string, p: FunnelParams) =>
@@ -162,6 +184,7 @@ export const labs = {
       start_period: p.start_period, end_period: p.end_period, smoothing: p.smoothing,
       filters: arr(p.filters), brand_ids: arr(p.brand_ids), metrics: arr(p.metrics), minimum_indicator: p.minimum_indicator,
     }),
+  summary: (id: string, body: SummaryRequest) => postJson<SummaryReply>(`/labs/category-views/${id}/summary`, body),
   createBoostLead: async (id: string, body: { filters: string[]; end_period: string; smoothing: string; note?: string; requested_via?: "dashboard" | "chat" }) => {
     const res = await fetch(`${API_BASE}/v2/labs/category-views/${id}/boost-leads`, {
       method: "POST",

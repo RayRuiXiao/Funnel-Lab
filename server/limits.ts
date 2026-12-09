@@ -69,5 +69,13 @@ export function takeMilestoneEdit(who: string): Verdict {
   return take(`milestone:${who}`, 60, HOUR) ? { ok: true } : { ok: false, reason: "You've changed 60 milestones this hour. Try again later." };
 }
 
+/**
+ * A Timeline summary. Its model call is a separate takeModelCall (over that limit the template is
+ * used); this cap stops one visitor running summaries without end.
+ */
+export function takeSummary(who: string): Verdict {
+  return take(`summary:${who}`, 120, HOUR) ? { ok: true } : { ok: false, reason: "You've run 120 summaries this hour. Try again later." };
+}
+
 /** Tests only. */
 export const resetLimits = () => hits.clear();

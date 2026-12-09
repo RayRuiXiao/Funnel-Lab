@@ -3,6 +3,7 @@
 // hover cards work on "lines" either way; this file says which lines a view has, and how it links.
 import { ACCOUNT_BRAND, BRANDS, METRICS, METRIC_LABEL, WAVES, brandName, type BrandId, type Metric } from "../../../lib/domain.ts";
 import type { FunnelItem } from "../api.ts";
+import { monthsBehind } from "../state.ts";
 
 export type TrendView = { kind: "metric"; metric: Metric } | { kind: "funnel"; brand: BrandId };
 
@@ -75,10 +76,49 @@ export const chartTitle = (view: TrendView) =>
 /**
  * Reads a Timeline link (the hash's query): `?metric=CONSIDERATION&brand=byd` (Ask AI's "Open …"
  * buttons) opens that metric for all brands with BYD highlighted; `?show=full-funnel&brand=byd` opens
- * BYD's full funnel (the client brand's without `brand`). Anything unknown is ignored.
+ * BYD's full funnel (the client brand's without `brand`). A share link adds `lines`: exactly the
+ * highlighted lines (brand ids, or stages in Full funnel). Anything unknown is ignored.
  */
-export function parseTrendLink(q: { show?: string | null; metric?: string | null; brand?: string | null }): { show?: ShowValue; brand?: BrandId } {
+export function parseTrendLink(q: { show?: string | null; metric?: string | null; brand?: string | null; lines?: string | null }): {
+  show?: ShowValue; brand?: BrandId; lines?: string[];
+} {
   const brand = isBrand(q.brand) ? q.brand : undefined;
-  if (q.show === "full-funnel") return { show: FULL_FUNNEL, brand: brand ?? ACCOUNT_BRAND };
-  return { ...(isMetric(q.metric) ? { show: q.metric } : {}), ...(brand ? { brand } : {}) };
+  const funnel = q.show === "full-funnel";
+  const lines = q.lines === null || q.lines === undefined ? undefined : q.lines.split(",").filter((id) => (funnel ? isMetric(id) : isBrand(id)));
+  const extra = lines ? { lines } : {};
+  if (funnel) return { show: FULL_FUNNEL, brand: brand ?? ACCOUNT_BRAND, ...extra };
+  return { ...(isMetric(q.metric) ? { show: q.metric } : {}), ...(brand ? { brand } : {}), ...extra };
+}
+
+/** The Timeline's own part of a share link: what it shows (as parseTrendLink reads it) and the highlighted lines. */
+export function trendLinkParams(view: TrendView, highlighted: string[]): Record<string, string> {
+  return view.kind === "funnel"
+    ? { show: "full-funnel", brand: view.brand, lines: highlighted.join(",") }
+    : { metric: view.metric, lines: highlighted.join(",") };
+}
+
+const RELIABILITY_WORD: Record<FunnelItem["sample"]["indicator"], string> = { RELIABLE: "Reliable", DIRECTIONAL: "Directional", INSUFFICIENT: "Too thin" };
+
+/**
+ * The chart's data for a CSV file: a row per line and month, with the likely range, how many people
+ * it rests on and how many months each rolling average covers (fewer near the survey's start).
+ */
+export function trendCsvRows(view: TrendView, lines: Line[], rolling: number, demographics: string): (string | number)[][] {
+  const header = ["Month", "Brand", "Metric", "Value (%)", "Likely low (%)", "Likely high (%)", "People", "Reliability", "Months averaged", "Demographics"];
+  const pct1 = (x: number) => (x * 100).toFixed(1);
+  return [
+    header,
+    ...lines.flatMap((l) =>
+      l.points.map((p) => {
+        const wave = WAVES.indexOf(p.period);
+        return [
+          p.period.slice(0, 7),
+          view.kind === "funnel" ? brandName(view.brand) : l.name,
+          view.kind === "funnel" ? l.name : METRIC_LABEL[view.metric],
+          pct1(p.value.percent), pct1(p.precision.ci[0]), pct1(p.precision.ci[1]),
+          p.sample.size, RELIABILITY_WORD[p.sample.indicator], monthsBehind(wave, rolling), demographics,
+        ];
+      }),
+    ),
+  ];
 }

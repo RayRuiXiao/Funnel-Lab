@@ -55,7 +55,7 @@ Every error uses the same envelope:
 | 404 | `event_not_found` / `suggestion_not_found` | No event or campaign suggestion with that id. |
 | 409 | `logged_event` / `web_event` / `already_reviewed` | Deleting a market calendar event (take it off the timeline instead), hiding a kept web campaign (delete it instead), or reviewing a campaign suggestion twice. |
 | 422 | `validation_failed` | A missing or invalid parameter (the message says which). |
-| 429 | `rate_limited` | Too many assistant answers, boost requests, campaign reviews or milestone changes (see the limits below). |
+| 429 | `rate_limited` | Too many assistant answers, summaries, boost requests, campaign reviews or milestone changes (see the limits below). |
 | 502 | `llm_unavailable` | The model provider returned an error, is unreachable, or is out of credits. |
 | 503 | `llm_not_configured` / `llm_disabled` | No model credentials, or the assistant was turned off. |
 | 500 | `null` | A bug. The server logs the stack trace. |
@@ -222,6 +222,37 @@ With `narrate=false` you get only the computed evidence, quickly and without cal
 
 When the headline isn't significant, `hypotheses` holds only "most likely noise".
 
+### `POST /v2/labs/category-views/{id}/summary`
+
+The Timeline's Summarize: a few short paragraphs ("What we know") about the trend on screen. As with the diagnosis, the server works out the facts and a model only writes them up.
+
+```bash
+curl -X POST "localhost:8787/v2/labs/category-views/cv_new_cars_nz/summary" \
+  -H "content-type: application/json" \
+  -d '{"view":"metric","metric":"CONSIDERATION","start_period":"2025-12-01","end_period":"2026-11-01","smoothing":"3mo","filters":["Region:Auckland"]}'
+```
+
+| Body field | Required | Notes |
+|---|---|---|
+| `view` | yes | `metric` (one metric for the brands shown) or `full_funnel` (every stage for one brand). |
+| `metric` | with `view: "metric"` | A funnel metric. |
+| `brand_id` | with `view: "full_funnel"` | The brand whose funnel is shown. |
+| `brand_ids` | no | The Brands filter (default: every brand). Ranks are among these; your brand is always included. |
+| `start_period`, `end_period` | yes | The chart's first and last month (`YYYY-MM-01`), first before last. |
+| `smoothing` | no | The rolling average behind each point (default `3mo`). |
+| `filters` | no | As everywhere else. |
+
+The facts (returned as `facts`) come from the same rolling averages the chart draws:
+
+- Each line's value in the first and last month, as whole percentages, and whether the change is **real**: significant, between windows that don't share months (as the chart's filled badges). When the two windows overlap, `changes_testable` is `false` and nothing is called real.
+- **Metric:** your rank among the brands at the start and end, the competitor average (two or more competitors), the leader, and the competitors whose change is real.
+- **Full funnel:** each stage's change and rank, compared with the competitor average (your funnel) or with your brand (a competitor's), and the step between stages furthest from that comparison.
+- `reliability`: `reliable`, `early signal` or `too few people`, from how many people the last month rests on.
+
+The response is `{ paragraphs, source, model?, fallback?, facts }`. `paragraphs` are short, with the key numbers in `**bold**`. `source` is `llm` when a model wrote them, under the same rules as Ask AI (whole numbers, no statistics terms, only real changes called real, "you" means the client brand). A model write-up whose numbers aren't all in `facts`, or that uses statistics terms, is thrown away. `source` is then `template`, with `fallback` saying why: `no_model` (no key set), `limit` (over `MODEL_CALLS_PER_VISITOR_PER_HOUR`, so no model call is made) or `model_error` (the call failed, or its write-up was thrown away).
+
+Capped at 120 summaries per visitor per hour (`429 rate_limited`); only the model calls count towards the assistant limits.
+
 ### `GET /v2/labs/category-views/{id}/ai-perception`
 
 How AI assistants describe each brand, by month (synthetic): `mention_rate`, `sentiment` (−1 to 1) and `associations`. Parameter: `brand_ids`.
@@ -349,7 +380,7 @@ Put these in `.env` (copy [`.env.example`](../.env.example)). It's gitignored, a
 |---|---|---|
 | `API_PORT` / `PORT` | `8787` | API port. `API_PORT` wins; hosts set `PORT`. The dashboard's dev proxy follows `API_PORT`. |
 | `WEB_PORT` | `5173` | Dashboard port. |
-| `OPENROUTER_API_KEY` | none | Turns on the chat and the written diagnosis summaries, via OpenRouter. |
+| `OPENROUTER_API_KEY` | none | Turns on the chat and the written summaries (diagnosis, Timeline), via OpenRouter. |
 | `OPENROUTER_MODEL` | `deepseek/deepseek-v4.1-flash-1017` | Any OpenRouter model id that supports tool calling. |
 | `ANTHROPIC_API_KEY` | none | The same features via Anthropic directly (`claude-opus-5-5`). |
 | `LLM_PROVIDER` | automatic | `openrouter` or `anthropic`. Automatic picks OpenRouter when its key is set. |
@@ -357,7 +388,7 @@ Put these in `.env` (copy [`.env.example`](../.env.example)). It's gitignored, a
 | `FUNNEL_LAB_API_KEY` | unset | Requires a bearer token on every `/v2/*` request. |
 | `FUNNEL_LAB_TOKEN_SECRET` | dev value | Signs `next_token`. Set your own anywhere that isn't your machine. |
 | `ALLOWED_ORIGINS` | unset | Comma-separated origins of *other* websites allowed to call the API from a browser (CORS). The built-in dashboard is served from the same address and doesn't need it. |
-| `MODEL_CALLS_PER_VISITOR_PER_HOUR` | `30` | Assistant answers and written summaries per visitor (by IP). Over it, chat returns `429` and diagnosis uses the template summary. |
+| `MODEL_CALLS_PER_VISITOR_PER_HOUR` | `30` | Assistant answers and written summaries per visitor (by IP). Over it, chat returns `429`, and diagnosis and the Timeline summary use their templates. |
 | `MODEL_CALLS_PER_DAY` | `300` | The same, for the whole server. |
 | `BOOSTS_PER_VISITOR_PER_HOUR` | `10` | Boost requests per visitor. |
 | `WEB_SEARCHES_PER_DAY` | `100` | Web searches for the whole server per day (Ask AI only). |

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { BRANDS, METRICS, WAVES, type BrandId, type Metric } from "../../../lib/domain.ts";
 import type { FunnelItem } from "../api.ts";
 import {
-  ACCENT_COLORS, CHANGE_COLOR, FULL_FUNNEL, STAGE_COLOR, chartTitle, legendRows, parseTrendLink, seriesQuery, trendLines, type TrendView,
+  ACCENT_COLORS, CHANGE_COLOR, FULL_FUNNEL, STAGE_COLOR, chartTitle, legendRows, parseTrendLink, seriesQuery, trendCsvRows, trendLines, trendLinkParams, type TrendView,
 } from "./timelineView.ts";
 
 // Colour distance as people see it: CIELAB ΔE (1976), sRGB with a D65 white. Over ~25 reads as a different colour.
@@ -104,5 +104,33 @@ describe("Timeline links", () => {
     expect(parseTrendLink({ show: "full-funnel", brand: "nope" })).toEqual({ show: FULL_FUNNEL, brand: "tesla" });
     expect(parseTrendLink({ show: "everything", brand: "kia" })).toEqual({ brand: "kia" });
     expect(parseTrendLink({ show: null, metric: null, brand: null })).toEqual({});
+  });
+});
+
+describe("Timeline share links and data", () => {
+  const read = (p: Record<string, string>) => parseTrendLink({ show: p.show ?? null, metric: p.metric ?? null, brand: p.brand ?? null, lines: p.lines ?? null });
+  it("carry what's shown and exactly the highlighted lines, and read back the same", () => {
+    expect(trendLinkParams(consideration, ["tesla", "byd"])).toEqual({ metric: "CONSIDERATION", lines: "tesla,byd" });
+    expect(read(trendLinkParams(consideration, ["tesla", "byd"]))).toEqual({ show: "CONSIDERATION", lines: ["tesla", "byd"] });
+    expect(read(trendLinkParams(bydFunnel, ["PROMPTED_AWARENESS", "USAGE"]))).toEqual({ show: FULL_FUNNEL, brand: "byd", lines: ["PROMPTED_AWARENESS", "USAGE"] });
+    // Nothing highlighted is a choice too.
+    expect(read(trendLinkParams(consideration, []))).toEqual({ show: "CONSIDERATION", lines: [] });
+  });
+  it("keep only lines that belong to the view", () => {
+    expect(parseTrendLink({ metric: "USAGE", lines: "tesla,USAGE,ford" })).toEqual({ show: "USAGE", lines: ["tesla"] });
+    expect(parseTrendLink({ show: "full-funnel", lines: "tesla,USAGE" })).toEqual({ show: FULL_FUNNEL, brand: "tesla", lines: ["USAGE"] });
+  });
+
+  it("give a CSV row per line and month, with the range, people and months averaged", () => {
+    const point = (brand_id: BrandId, metric: Metric, wave: number) =>
+      ({ brand_id, metric, period: WAVES[wave], value: { percent: 0.4567 }, precision: { ci: [0.41, 0.502] }, sample: { size: 150, indicator: "DIRECTIONAL" } }) as unknown as FunnelItem;
+    const rows = trendCsvRows(consideration, trendLines(consideration, [point("byd", "CONSIDERATION", 0), point("byd", "CONSIDERATION", 5)]), 3, "Female");
+    expect(rows).toEqual([
+      ["Month", "Brand", "Metric", "Value (%)", "Likely low (%)", "Likely high (%)", "People", "Reliability", "Months averaged", "Demographics"],
+      ["2025-12", "BYD", "Consideration", "45.7", "41.0", "50.2", 150, "Directional", 1, "Female"],
+      ["2026-05", "BYD", "Consideration", "45.7", "41.0", "50.2", 150, "Directional", 3, "Female"],
+    ]);
+    const funnelRows = trendCsvRows(bydFunnel, trendLines(bydFunnel, [point("byd", "USAGE", 4)]), 1, "All demographics");
+    expect(funnelRows[1].slice(0, 3)).toEqual(["2026-04", "BYD", "Usage"]);
   });
 });

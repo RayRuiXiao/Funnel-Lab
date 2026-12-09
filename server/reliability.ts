@@ -1,4 +1,4 @@
-// Reliability fixer: "how much can I trust this cut, and what would make it solid?"
+// Reliability fixer: "how much can I trust this cut, and what would make it reliable?"
 //
 // Tracksuit's indicator (RELIABLE / DIRECTIONAL / INSUFFICIENT) says THAT a cut
 // is weak. This module says WHY, in plain language, and tries the fixes for you:
@@ -16,7 +16,7 @@ import { getDb } from "./db.ts";
 import { describeFilters, describeWindow, metricPoint, sampleFor, toFilterStrings, windowEnding } from "./metrics.ts";
 
 export const STATUS: Record<Indicator, { label: string; tone: "green" | "amber" | "red"; meaning: string }> = {
-  RELIABLE: { label: "Solid", tone: "green", meaning: "Safe to report and act on." },
+  RELIABLE: { label: "Reliable", tone: "green", meaning: "Safe to report and act on." },
   DIRECTIONAL: { label: "Directional", tone: "amber", meaning: "Good for spotting a trend — don't make a big call on it alone." },
   INSUFFICIENT: { label: "Too thin to act on", tone: "red", meaning: "Too few people to read reliably." },
 };

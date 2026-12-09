@@ -11,9 +11,9 @@ const reliability = (filters: string[], extra: Record<string, string> = {}) =>
   get(`${LABS}/reliability?${new URLSearchParams({ filters: JSON.stringify(filters), ...extra })}`);
 
 describe("reliability report", () => {
-  it("calls the whole category Solid and suggests no fixes", async () => {
+  it("calls the whole category Reliable and suggests no fixes", async () => {
     const { body } = await reliability([]);
-    expect(body.status).toMatchObject({ indicator: "RELIABLE", label: "Solid", tone: "green" });
+    expect(body.status).toMatchObject({ indicator: "RELIABLE", label: "Reliable", tone: "green" });
     expect(body.fixes).toEqual([]);
   });
 

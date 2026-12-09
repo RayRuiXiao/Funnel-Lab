@@ -19,7 +19,9 @@ import { ApiError } from "./errors.ts";
 import { chat } from "./chat.ts";
 import { diagnose } from "./diagnose.ts";
 import { SEARCHES_PER_FIND, editSuggestion, findCampaigns, listSuggestions, removeSuggestion, reviewSuggestion } from "./campaigns.ts";
-import { takeBoost, takeCampaignEdit, takeMilestoneEdit, takeModelCall, takeWebSearch, visitor } from "./limits.ts";
+import { takeBoost, takeCampaignEdit, takeMilestoneEdit, takeModelCall, takeSummary, takeWebSearch, visitor } from "./limits.ts";
+import { modelConfigured } from "./llm.ts";
+import { summarize } from "./summary.ts";
 import { EVENT_KINDS, LABEL_MAX, addMilestone, deleteMilestone, editEvent, setHidden } from "./milestones.ts";
 import { createBoostLead, listBoostLeads, reliabilityReport } from "./reliability.ts";
 import {
@@ -241,6 +243,40 @@ app.get("/v2/labs/category-views/:id/diagnosis", async (c) => {
     { narrate: q.narrate === "true" && takeModelCall(visitor(c)).ok },
   );
   return c.json({ ...report, notice: SYNTHETIC_NOTICE });
+});
+
+// The Timeline's Summarize: the facts are computed here; a model (optional) only writes them up.
+const summaryBody = z
+  .object({
+    view: z.enum(["metric", "full_funnel"]),
+    metric: metricEnum.optional(),
+    brand_id: brandEnum.optional(),
+    brand_ids: z.array(brandEnum).min(1).max(BRANDS.length).default(BRANDS.map((b) => b.id) as BrandId[]),
+    start_period: z.string(),
+    end_period: z.string(),
+    smoothing: z.string().optional(),
+    filters: z.array(z.string()).max(40).default([]),
+  })
+  .refine((b) => b.view !== "metric" || b.metric, { message: "metric is required when view is metric", path: ["metric"] })
+  .refine((b) => b.view !== "full_funnel" || b.brand_id, { message: "brand_id is required when view is full_funnel", path: ["brand_id"] });
+app.post("/v2/labs/category-views/:id/summary", async (c) => {
+  requireView(c);
+  const body = validate(summaryBody, await c.req.json().catch(() => ({})));
+  const end = waveIndex(body.end_period, LATEST_WAVE, "end_period");
+  const start = waveIndex(body.start_period, 0, "start_period");
+  if (start >= end) throw new ApiError(422, "validation_failed", "start_period must be before end_period");
+  const allowed = takeSummary(visitor(c));
+  if (!allowed.ok) throw new ApiError(429, "rate_limited", allowed.reason);
+  // The write-up is a paid model call: without a model, or over the visitor's limit, the template is used.
+  const ready = modelConfigured();
+  const summary = await summarize(
+    {
+      view: body.view === "metric" ? { kind: "metric", metric: body.metric! } : { kind: "full_funnel", brand_id: body.brand_id! },
+      brand_ids: body.brand_ids, start, end, smoothing: parseSmoothing(body.smoothing), filters: parseFilters(body.filters),
+    },
+    { write: ready && takeModelCall(visitor(c)).ok, fallback: ready ? "limit" : "no_model" },
+  );
+  return c.json({ ...summary, notice: SYNTHETIC_NOTICE });
 });
 
 // Alternative data: how AI assistants describe each brand, by month (synthetic).

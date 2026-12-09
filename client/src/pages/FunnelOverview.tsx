@@ -5,8 +5,13 @@ import { ChevronRight, Info } from "lucide-react";
 import { useState } from "react";
 import { BRANDS, CATEGORY_QUESTION, CATEGORY_VIEW, METRICS, METRIC_ABOUT, METRIC_LABEL, WAVES, brandName, monthLabel, rangeLabel, type BrandId, type Metric } from "../../../lib/domain.ts";
 import { api, pct, type FunnelItem } from "../api.ts";
+import { FilterBar } from "../components/FilterBar.tsx";
+import { FilteredBy } from "../components/FilteredBy.tsx";
 import { IndicatorBadge } from "../components/IndicatorBadge.tsx";
 import { HoverCard, LikelyCard, RangeEnd, barPos, isWeak } from "../components/Likely.tsx";
+import { ReliabilityMeter } from "../components/ReliabilityMeter.tsx";
+import { ShareMenu } from "../components/ShareMenu.tsx";
+import { csvPct, fileName, shareQuery, shareUrl, type CsvRow } from "../share.ts";
 import { earlierRange, monthsText, rangeMonths, toFilterStrings, useView, whyAsk } from "../state.ts";
 import { askAi, useAsync } from "../useAsync.ts";
 
@@ -153,6 +158,23 @@ function Stage({ metric, rows, accountId, hidden, onToggle, months }: {
   );
 }
 
+const RELIABILITY_WORD = { RELIABLE: "Reliable", DIRECTIONAL: "Directional", INSUFFICIENT: "Too thin" } as const;
+
+/** Share › Download CSV: every brand and stage over the date range, with its change against the months just before. */
+export function overviewCsvRows(items: FunnelItem[], range: string, demographics: string): CsvRow[] {
+  const byBrand = (id: string) => BRANDS.findIndex((b) => b.id === id);
+  return [
+    ["Brand", "Stage", "Value (%)", "Likely low (%)", "Likely high (%)", "People", "Reliability", "Change vs the months before (points)", "Real change", "Date range", "Demographics"],
+    ...[...items]
+      .sort((a, b) => byBrand(a.brand_id) - byBrand(b.brand_id) || METRICS.indexOf(a.metric) - METRICS.indexOf(b.metric))
+      .map((i) => [
+        brandName(i.brand_id), METRIC_LABEL[i.metric], csvPct(i.value.percent), csvPct(i.precision.ci[0]), csvPct(i.precision.ci[1]),
+        i.sample.size, RELIABILITY_WORD[i.sample.indicator], i.change ? csvPct(i.change.diff) : "", i.change ? (i.change.is_significant ? "Yes" : "No") : "",
+        range, demographics,
+      ]),
+  ];
+}
+
 export function FunnelOverview() {
   const { state } = useView();
   const accountId = CATEGORY_VIEW.account_brand_id;
@@ -175,47 +197,64 @@ export function FunnelOverview() {
   const span = monthsText(months);
   const toggle = (id: string) => setHidden((h) => (h.includes(id) ? h.filter((x) => x !== id) : [...h, id]));
   const inCategory = CATEGORY_VIEW.adults * CATEGORY_VIEW.penetration;
+  const f = toFilterStrings(state.filters).map((s) => s.split(":")[1]);
+  const demographics = f.length ? f.join(", ") : "All demographics";
+  const period = rangeLabel(from, to);
 
   return (
-    <div className="grid gap-4 md:grid-cols-[1.6fr_1fr]">
-      <section className="rounded-3xl bg-lavender-100 p-6">
-        <h2 className="mb-5 text-lg">{brandName(accountId)}'s funnel</h2>
-        <div className="space-y-5">
-          {METRICS.map((m) => (
-            <Stage key={m} metric={m} rows={latest.filter((i) => i.metric === m)} accountId={accountId} hidden={hidden} onToggle={toggle} months={months} />
-          ))}
-        </div>
-        <p className="mt-5 text-[11px] text-ink-soft">
-          {before
-            ? `▲▼ compare with the ${span} before (${before}) and only appear when the change is statistically significant. Click a stage to compare brands, or "Why?" to ask what drove a change.`
-            : `No ▲▼ here: there's no earlier ${span} to compare with, as the survey starts in ${monthLabel(0)}. Click a stage to compare brands.`}
-        </p>
-      </section>
+    <div className="space-y-4">
+      {/* As in Tracksuit's Funnel overview: Share at the right of the filter row. */}
+      <FilterBar
+        showBrands={false}
+        right={
+          <ShareMenu
+            link={() => shareUrl("funnel/overview", shareQuery(state, "range", {}, { brands: false }))}
+            csv={() => overviewCsvRows(latest, period, demographics)}
+            name={fileName("funnel-lab", "funnel", WAVES[from].slice(0, 7), "to", WAVES[to].slice(0, 7))}
+          />
+        }
+      />
+      <div className="grid gap-4 md:grid-cols-[1.6fr_1fr]">
+        <section className="rounded-3xl bg-lavender-100 p-6">
+          <h2 className="text-lg">{brandName(accountId)}'s funnel</h2>
+          <FilteredBy className="mb-5 mt-1" parts={[period, demographics, CATEGORY_VIEW.category.name, CATEGORY_VIEW.geography.name]} reliability={<ReliabilityMeter />} />
+          <div className="space-y-5">
+            {METRICS.map((m) => (
+              <Stage key={m} metric={m} rows={latest.filter((i) => i.metric === m)} accountId={accountId} hidden={hidden} onToggle={toggle} months={months} />
+            ))}
+          </div>
+          <p className="mt-5 text-[11px] text-ink-soft">
+            {before
+              ? `▲▼ compare with the ${span} before (${before}) and only appear when the change is statistically significant. Click a stage to compare brands, or "Why?" to ask what drove a change.`
+              : `No ▲▼ here: there's no earlier ${span} to compare with, as the survey starts in ${monthLabel(0)}. Click a stage to compare brands.`}
+          </p>
+        </section>
 
-      <section className="flex flex-col rounded-3xl bg-mint-100 p-6 text-center">
-        <h2 className="text-lg">{CATEGORY_VIEW.category.name}</h2>
-        <p className="text-xs text-ink-soft">{CATEGORY_VIEW.geography.name}</p>
-        <hr className="my-4 border-[#bfe5c8]" />
-        <p className="flex items-center justify-center gap-1 text-sm">
-          Category penetration
-          <Info className="size-3.5 text-ink-soft" aria-label="The share of adults in the category" />
-        </p>
-        <div className="my-2 flex justify-center"><Ring value={CATEGORY_VIEW.penetration} /></div>
-        <p className="text-sm">{pct(CATEGORY_VIEW.penetration)} of adults we surveyed {CATEGORY_VIEW.in_category}.</p>
-        <p className="mt-2 text-sm text-ink-soft">
-          That's about {people(inCategory)} adults out of {people(CATEGORY_VIEW.adults)} in {CATEGORY_VIEW.geography.name} who are active in the category.
-        </p>
-        <hr className="my-4 border-[#bfe5c8]" />
-        <Disclosure label="How is this asked in the survey?">
-          <p className="mb-1.5 italic">“{CATEGORY_QUESTION.question}”</p>
-          <ul className="list-disc space-y-0.5 pl-4">
-            {CATEGORY_QUESTION.options.map((o) => <li key={o}>{o}</li>)}
-          </ul>
-        </Disclosure>
-        <a href="#/category/profile" className="mt-5 rounded-full bg-lavender-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-lavender-500">
-          Explore category profile
-        </a>
-      </section>
+        <section className="flex flex-col rounded-3xl bg-mint-100 p-6 text-center">
+          <h2 className="text-lg">{CATEGORY_VIEW.category.name}</h2>
+          <p className="text-xs text-ink-soft">{CATEGORY_VIEW.geography.name}</p>
+          <hr className="my-4 border-[#bfe5c8]" />
+          <p className="flex items-center justify-center gap-1 text-sm">
+            Category penetration
+            <Info className="size-3.5 text-ink-soft" aria-label="The share of adults in the category" />
+          </p>
+          <div className="my-2 flex justify-center"><Ring value={CATEGORY_VIEW.penetration} /></div>
+          <p className="text-sm">{pct(CATEGORY_VIEW.penetration)} of adults we surveyed {CATEGORY_VIEW.in_category}.</p>
+          <p className="mt-2 text-sm text-ink-soft">
+            That's about {people(inCategory)} adults out of {people(CATEGORY_VIEW.adults)} in {CATEGORY_VIEW.geography.name} who are active in the category.
+          </p>
+          <hr className="my-4 border-[#bfe5c8]" />
+          <Disclosure label="How is this asked in the survey?">
+            <p className="mb-1.5 italic">“{CATEGORY_QUESTION.question}”</p>
+            <ul className="list-disc space-y-0.5 pl-4">
+              {CATEGORY_QUESTION.options.map((o) => <li key={o}>{o}</li>)}
+            </ul>
+          </Disclosure>
+          <a href="#/category/profile" className="mt-5 rounded-full bg-lavender-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-lavender-500">
+            Explore category profile
+          </a>
+        </section>
+      </div>
     </div>
   );
 }
