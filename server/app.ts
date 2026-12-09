@@ -255,7 +255,8 @@ const summaryBody = z
     start_period: z.string(),
     end_period: z.string(),
     smoothing: z.string().optional(),
-    filters: z.array(z.string()).max(40).default([]),
+    // As the query endpoints take them: "Dimension:Value" strings or { name, value } objects.
+    filters: z.array(z.union([z.string(), z.object({ name: z.string(), value: z.string() })])).max(40).default([]),
   })
   .refine((b) => b.view !== "metric" || b.metric, { message: "metric is required when view is metric", path: ["metric"] })
   .refine((b) => b.view !== "full_funnel" || b.brand_id, { message: "brand_id is required when view is full_funnel", path: ["brand_id"] });
@@ -267,14 +268,16 @@ app.post("/v2/labs/category-views/:id/summary", async (c) => {
   if (start >= end) throw new ApiError(422, "validation_failed", "start_period must be before end_period");
   const allowed = takeSummary(visitor(c));
   if (!allowed.ok) throw new ApiError(429, "rate_limited", allowed.reason);
-  // The write-up is a paid model call: without a model, or over the visitor's limit, the template is used.
-  const ready = modelConfigured();
+  // The write-up is a paid model call, taken only when one is needed (summarize reuses a write-up for the
+  // same facts). Without a model, or over the visitor's limit, the template is used.
   const summary = await summarize(
     {
       view: body.view === "metric" ? { kind: "metric", metric: body.metric! } : { kind: "full_funnel", brand_id: body.brand_id! },
       brand_ids: body.brand_ids, start, end, smoothing: parseSmoothing(body.smoothing), filters: parseFilters(body.filters),
     },
-    { write: ready && takeModelCall(visitor(c)).ok, fallback: ready ? "limit" : "no_model" },
+    {
+      model: () => (!modelConfigured() ? { ok: false, fallback: "no_model" } : takeModelCall(visitor(c)).ok ? { ok: true } : { ok: false, fallback: "limit" }),
+    },
   );
   return c.json({ ...summary, notice: SYNTHETIC_NOTICE });
 });

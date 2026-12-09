@@ -1,6 +1,7 @@
 // The Timeline's Display menu: which of the chart's extras are drawn. Like Conversion's Display, the
-// choice is kept while you move around the app and goes back to Recommended (everything) on refresh;
-// a share link carries it (display=milestones,pills, or display=none).
+// choice is kept while you move around the app. The Timeline's address carries it too
+// (display=milestones,pills, or display=none), so a reload or a share link keeps it; a fresh visit to a
+// plain #/funnel/timeline starts at Recommended (everything).
 
 export const DISPLAY_OPTIONS = [
   { id: "milestones", label: "Milestones" },
@@ -25,7 +26,7 @@ export function parseDisplay(param: string | null): DisplayOption[] | null {
 
 export const isRecommended = (on: DisplayOption[]) => RECOMMENDED.every((id) => on.includes(id));
 
-// Kept while you move around the app; back to Recommended on refresh (as in Tracksuit).
+// Kept while you move around the app (a reload reads it from the address instead).
 let remembered: DisplayOption[] = RECOMMENDED;
 export const rememberedDisplay = () => remembered;
 export const rememberDisplay = (on: DisplayOption[]) => (remembered = ordered(on));

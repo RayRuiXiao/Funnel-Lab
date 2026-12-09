@@ -14,6 +14,7 @@ export const limits = () => ({
   modelPerDay: num(process.env.MODEL_CALLS_PER_DAY, 300),
   boostsPerVisitorPerHour: num(process.env.BOOSTS_PER_VISITOR_PER_HOUR, 10),
   webSearchesPerDay: num(process.env.WEB_SEARCHES_PER_DAY, 100),
+  summariesPerVisitorPerHour: num(process.env.SUMMARIES_PER_VISITOR_PER_HOUR, 120),
 });
 
 const hits = new Map<string, number[]>();
@@ -74,7 +75,8 @@ export function takeMilestoneEdit(who: string): Verdict {
  * used); this cap stops one visitor running summaries without end.
  */
 export function takeSummary(who: string): Verdict {
-  return take(`summary:${who}`, 120, HOUR) ? { ok: true } : { ok: false, reason: "You've run 120 summaries this hour. Try again later." };
+  const max = limits().summariesPerVisitorPerHour;
+  return take(`summary:${who}`, max, HOUR) ? { ok: true } : { ok: false, reason: `You've run ${max} summaries this hour. Try again later.` };
 }
 
 /** Tests only. */

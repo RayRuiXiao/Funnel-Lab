@@ -1,14 +1,17 @@
 // Timeline "Summarize": a few short paragraphs about the trend on screen, like Tracksuit's Summary panel.
 //
-// Same rule as the diagnosis: the numbers decide what's true, and a model only writes it up. This file
-// computes the facts from the same rolling averages the chart draws: each line's value in the chart's
-// first and last month, whether that change is real (a significant difference between windows that
-// don't overlap, as the chart's filled badges), the rank among the brands, the competitor average,
-// and for a Full funnel the step between stages where the brand keeps the fewest people. A model turns
-// those into "What we know". The template below is used instead when no model is set up, the visitor
-// is over their limit, or the model writes a number the facts don't hold.
+// Same rule as the diagnosis, held more strictly: the numbers decide what's true, and a model only
+// arranges the words. This file computes the facts from the same rolling averages the chart draws
+// (each line's value in the chart's first and last month, whether that change is real, the rank among
+// the brands, the competitor average, and for a Full funnel the step between stages where the brand
+// keeps the fewest people), then writes every factual phrase itself: "your consideration fell 9 points,
+// from 25% to 16%", "a real change", "you're 8th of all 11 brands". The template arranges those phrases.
+// A model may rearrange them and add connecting words, but it refers to each phrase by a placeholder
+// and can't type a number, a rank, a brand or "real" itself (see fillWriting), so it can't state a wrong
+// fact. The template is used when no model is set up, the visitor is over their limit, or the model's
+// text breaks those rules.
 
-import { ACCOUNT_BRAND, BRANDS, METRICS, METRIC_LABEL, brandName, monthYear, plainGroup, type BrandId, type Filters, type Indicator, type Metric } from "../lib/domain.ts";
+import { ACCOUNT_BRAND, BRANDS, INDICATOR_RANK, METRICS, METRIC_LABEL, brandName, monthYear, plainGroup, type BrandId, type Filters, type Indicator, type Metric } from "../lib/domain.ts";
 import { twoProportionTest } from "../lib/stats.ts";
 import { writeUp } from "./llm.ts";
 import { metricPoint, toFilterStrings, windowEnding, type Window } from "./metrics.ts";
@@ -16,7 +19,7 @@ import { metricPoint, toFilterStrings, windowEnding, type Window } from "./metri
 export type SummaryView = { kind: "metric"; metric: Metric } | { kind: "full_funnel"; brand_id: BrandId };
 export interface SummaryQuery {
   view: SummaryView;
-  /** The Brands filter: the lines on a metric's chart; for a Full funnel, the brands it's ranked among. */
+  /** The Brands filter: the lines on a metric's chart. A Full funnel is ranked among every brand. */
   brand_ids: BrandId[];
   /** The chart's first and last month (indexes into WAVES) and its rolling average, in months. */
   start: number;
@@ -25,8 +28,14 @@ export interface SummaryQuery {
   filters: Filters;
 }
 
-/** A line's value in the chart's first and last month, in whole percentages, and whether the move is real. */
+/**
+ * A line's value in the chart's first and last month (whole percentages) and its change: the exact
+ * difference, rounded, as the chart's badges and the diagnosis show it. `real` only when the change is
+ * significant between windows that don't share months, and neither month rests on too few people.
+ */
 export interface Move { from: number; to: number; change: number; real: boolean }
+/** A rank among the brands, shared when values (as shown, in whole percentages) tie. */
+export interface Rank { rank: number; tied: boolean }
 
 interface Common {
   your_brand: string;
@@ -37,14 +46,18 @@ interface Common {
   brands: { count: number; all: boolean };
   /** False when the first and last points share months of data: then no change can be tested. */
   changes_testable: boolean;
-  /** How many people the last month rests on, in words. */
+  /** How many people the weaker of the two months rests on, in words. "too few people": nothing is called real. */
   reliability: "reliable" | "early signal" | "too few people";
+  /** The month(s) resting on too few people (under 100). */
+  thin_months: string[];
+  /** Months with nobody surveyed in this group: then there's nothing to summarise. */
+  no_data: string[];
 }
 export interface MetricFacts extends Common {
   view: "metric";
   metric: string;
-  yours: Move & { rank_from: number; rank_to: number };
-  /** The mean of the competitors shown (two or more); `your_lead`: your last value minus it (negative: behind). */
+  yours: Move & { rank_from: Rank; rank_to: Rank };
+  /** The mean of the competitors shown (two or more); `your_lead`: your last value minus it, rounded (negative: behind). */
   competitor_average: { from: number; to: number; change: number; your_lead: number } | null;
   /** The brand on top in the last month, when it isn't yours. */
   leader: { brand: string; value: number } | null;
@@ -56,8 +69,8 @@ export interface FunnelFacts extends Common {
   brand: string;
   is_your_brand: boolean;
   /** What each stage is compared with: the competitor average (your funnel) or your brand (a competitor's). */
-  compared_with: string | null;
-  stages: (Move & { stage: string; rank: number; compared: number | null })[];
+  compared_with: string;
+  stages: (Move & Rank & { stage: string; compared: number; gap: number })[];
   /** Of the people at one stage, the share who reach the next: the step furthest from the comparison. */
   step: { kind: "weakest" | "strongest"; from_stage: string; to_stage: string; rate: number; compared_rate: number } | null;
 }
@@ -68,7 +81,7 @@ export interface Summary {
   paragraphs: string[];
   source: "llm" | "template";
   model?: string;
-  /** Why the template was used: no model set up, the visitor's model limit, or the model failed or strayed from the facts. */
+  /** Why the template was used: no model set up, the visitor's model limit, or the model failed or broke the rules. */
   fallback?: "no_model" | "limit" | "model_error";
   facts: SummaryFacts;
 }
@@ -77,6 +90,7 @@ const OURS = brandName(ACCOUNT_BRAND);
 const whole = (x: number) => Math.round(x * 100);
 const mean = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / Math.max(xs.length, 1);
 const INDICATOR_WORDS: Record<Indicator, Common["reliability"]> = { RELIABLE: "reliable", DIRECTIONAL: "early signal", INSUFFICIENT: "too few people" };
+const ALL = BRANDS.map((b) => b.id) as BrandId[];
 
 /** The facts behind the summary, from the same rolling averages the chart draws. */
 export function summaryFacts(q: SummaryQuery): SummaryFacts {
@@ -84,34 +98,43 @@ export function summaryFacts(q: SummaryQuery): SummaryFacts {
   const last = windowEnding(q.end, q.smoothing);
   const point = (brand: BrandId, metric: Metric, w: Window) => metricPoint(brand, metric, w, q.filters);
   const value = (brand: BrandId, metric: Metric, w: Window) => point(brand, metric, w).value.percent;
+  const focus = q.view.kind === "metric" ? ACCOUNT_BRAND : q.view.brand_id;
+  // Everyone surveyed answers for every brand, so one brand's sample is the group's.
+  const [sa, sb] = [point(focus, "PROMPTED_AWARENESS", first).sample, point(focus, "PROMPTED_AWARENESS", last).sample];
+  const weaker = INDICATOR_RANK[sa.indicator] < INDICATOR_RANK[sb.indicator] ? sa.indicator : sb.indicator;
+  const thin = weaker === "INSUFFICIENT";
   // Windows that share months share people, so a test between them would be invalid (as on the chart).
   const testable = q.end - q.start >= q.smoothing;
   const move = (brand: BrandId, metric: Metric): Move => {
     const a = point(brand, metric, first);
     const b = point(brand, metric, last);
     const t = twoProportionTest(a.value.percent, a.precision.n_eff, b.value.percent, b.precision.n_eff);
-    const from = whole(a.value.percent);
-    const to = whole(b.value.percent);
-    return { from, to, change: to - from, real: testable && t.significant && to !== from };
+    const change = Math.round((b.value.percent - a.value.percent) * 100);
+    return { from: whole(a.value.percent), to: whole(b.value.percent), change, real: testable && !thin && t.significant && change !== 0 };
   };
-  const rankAmong = (pool: BrandId[], brand: BrandId, metric: Metric, w: Window) =>
-    [...pool].sort((x, y) => value(y, metric, w) - value(x, metric, w)).indexOf(brand) + 1;
+  const rankAmong = (pool: BrandId[], brand: BrandId, metric: Metric, w: Window): Rank => {
+    const mine = whole(value(brand, metric, w));
+    const others = pool.filter((b) => b !== brand).map((b) => whole(value(b, metric, w)));
+    return { rank: 1 + others.filter((v) => v > mine).length, tied: others.includes(mine) };
+  };
   const filters = toFilterStrings(q.filters);
-  const focus = q.view.kind === "metric" ? ACCOUNT_BRAND : q.view.brand_id;
-  const pool = [...new Set<BrandId>([focus, ...(q.view.kind === "metric" ? [ACCOUNT_BRAND] : []), ...q.brand_ids])];
+  const pool = q.view.kind === "metric" ? [...new Set<BrandId>([ACCOUNT_BRAND, ...q.brand_ids])] : ALL;
   const common: Common = {
     your_brand: OURS,
     period: { from: monthYear(q.start), to: monthYear(q.end), rolling_average_months: q.smoothing },
     group: filters.length ? plainGroup(filters) : "all category buyers",
     brands: { count: pool.length, all: pool.length === BRANDS.length },
     changes_testable: testable,
-    reliability: INDICATOR_WORDS[point(focus, q.view.kind === "metric" ? q.view.metric : "PROMPTED_AWARENESS", last).sample.indicator],
+    reliability: INDICATOR_WORDS[weaker],
+    thin_months: [...new Set([sa.indicator === "INSUFFICIENT" ? monthYear(q.start) : null, sb.indicator === "INSUFFICIENT" ? monthYear(q.end) : null].filter((m): m is string => !!m))],
+    no_data: [...new Set([sa.size ? null : monthYear(q.start), sb.size ? null : monthYear(q.end)].filter((m): m is string => !!m))],
   };
 
   if (q.view.kind === "metric") {
     const metric = q.view.metric;
     const rivals = pool.filter((b) => b !== ACCOUNT_BRAND);
-    const avg = rivals.length >= 2 ? { from: whole(mean(rivals.map((r) => value(r, metric, first)))), to: whole(mean(rivals.map((r) => value(r, metric, last)))) } : null;
+    const avgOf = (w: Window) => mean(rivals.map((r) => value(r, metric, w)));
+    const avg = rivals.length >= 2 ? { from: avgOf(first), to: avgOf(last) } : null;
     const top = [...pool].sort((x, y) => value(y, metric, last) - value(x, metric, last))[0];
     const yours = move(ACCOUNT_BRAND, metric);
     return {
@@ -119,8 +142,11 @@ export function summaryFacts(q: SummaryQuery): SummaryFacts {
       view: "metric",
       metric: METRIC_LABEL[metric],
       yours: { ...yours, rank_from: rankAmong(pool, ACCOUNT_BRAND, metric, first), rank_to: rankAmong(pool, ACCOUNT_BRAND, metric, last) },
-      competitor_average: avg && { ...avg, change: avg.to - avg.from, your_lead: yours.to - avg.to },
-      leader: top !== ACCOUNT_BRAND ? { brand: brandName(top), value: whole(value(top, metric, last)) } : null,
+      competitor_average: avg && {
+        from: whole(avg.from), to: whole(avg.to), change: Math.round((avg.to - avg.from) * 100),
+        your_lead: Math.round((value(ACCOUNT_BRAND, metric, last) - avg.to) * 100),
+      },
+      leader: top !== ACCOUNT_BRAND && whole(value(top, metric, last)) > yours.to ? { brand: brandName(top), value: whole(value(top, metric, last)) } : null,
       competitor_moves: rivals
         .map((r) => ({ brand: brandName(r), ...move(r, metric) }))
         .filter((m) => m.real)
@@ -134,17 +160,17 @@ export function summaryFacts(q: SummaryQuery): SummaryFacts {
   const brand = q.view.brand_id;
   const mine = brand === ACCOUNT_BRAND;
   const others = mine ? pool.filter((b) => b !== brand) : [ACCOUNT_BRAND];
-  const compared = (metric: Metric) => (others.length ? mean(others.map((o) => value(o, metric, last))) : null);
-  const stages = METRICS.map((m) => {
-    const c = compared(m);
-    return { stage: METRIC_LABEL[m], ...move(brand, m), rank: rankAmong(pool, brand, m, last), compared: c === null ? null : whole(c) };
-  });
+  const compared = (metric: Metric) => mean(others.map((o) => value(o, metric, last)));
+  const stages = METRICS.map((m) => ({
+    stage: METRIC_LABEL[m], ...move(brand, m), ...rankAmong(pool, brand, m, last),
+    compared: whole(compared(m)), gap: Math.round((value(brand, m, last) - compared(m)) * 100),
+  }));
   // Each step's share (as the Conversion page works it out: for an average, the ratio of the averages).
   // Awareness to usage only: preference also counts people who don't own one, so it isn't a share of owners.
   const steps = METRICS.slice(0, 3).flatMap((m, i) => {
     const next = METRICS[i + 1];
     const [v0, v1, c0, c1] = [value(brand, m, last), value(brand, next, last), compared(m), compared(next)];
-    if (!v0 || !c0 || c1 === null) return [];
+    if (!v0 || !c0) return [];
     const rate = whole(v1 / v0);
     const compared_rate = whole(c1 / c0);
     return rate === compared_rate || rate > 100 || compared_rate > 100 ? [] : [{ from_stage: METRIC_LABEL[m], to_stage: METRIC_LABEL[next], rate, compared_rate, gap: rate - compared_rate }];
@@ -161,85 +187,97 @@ export function summaryFacts(q: SummaryQuery): SummaryFacts {
     view: "full_funnel",
     brand: brandName(brand),
     is_your_brand: mine,
-    compared_with: !others.length ? null : mine ? (others.length === 1 ? brandName(others[0]) : "the competitor average") : `your brand (${OURS})`,
+    compared_with: mine ? "the competitor average" : `your brand (${OURS})`,
     stages,
     step: pick ? { kind: pick.kind, from_stage: pick.from_stage, to_stage: pick.to_stage, rate: pick.rate, compared_rate: pick.compared_rate } : null,
   };
 }
 
-// ---------- the template ----------
+// ---------- the phrases ----------
 const b = (x: string | number) => `**${x}**`;
 const pc = (n: number) => b(`${n}%`);
 const pts = (n: number) => b(`${Math.abs(n)} point${Math.abs(n) === 1 ? "" : "s"}`);
 const lower = (s: string) => s.toLowerCase();
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
 export const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10] ?? "th"}`;
+const place = (r: Rank) => `${r.tied ? "joint " : ""}${b(ordinal(r.rank))}`;
 const rolling = (m: number) => (m === 3 ? "" : m === 1 ? " (single months)" : ` (${m}-month averages)`);
-const opening = (f: Common) => `From ${b(f.period.from)} to ${b(f.period.to)}${rolling(f.period.rolling_average_months)}, among ${f.group},`;
-const reliabilityNote = (f: Common) =>
-  f.reliability === "early signal" ? " This group is small, so treat it as an early signal."
-  : f.reliability === "too few people" ? " Too few people in this group were surveyed to tell, so take these numbers as a rough guide only."
-  : "";
-const UNTESTABLE = "The first and last points share months of data, so no change can be called real yet.";
+const outOf = (f: Common, shown: string) => (f.brands.all ? `of all ${f.brands.count} brands` : `of the ${f.brands.count} brands ${shown}`);
 
-/** "What we know" written from the facts alone (no model): plain language, whole numbers, only real changes called real. */
-export function templateSummary(f: SummaryFacts): string[] {
-  return f.view === "metric" ? metricTemplate(f) : funnelTemplate(f);
+/**
+ * Every factual phrase in a summary, written from the facts. The template arranges them; a model may
+ * only refer to them as {placeholders}. A phrase starts lower case; sentences are capitalised once filled.
+ */
+export function phrases(f: SummaryFacts): Record<string, string> {
+  const p: Record<string, string> = {
+    period: `from ${b(f.period.from)} to ${b(f.period.to)}${rolling(f.period.rolling_average_months)}`,
+    group: `among ${f.group}`,
+  };
+  if (f.no_data.length) {
+    p.no_data = `nobody in this group was surveyed in ${list(f.no_data)}, so there's nothing to summarise yet`;
+    return p;
+  }
+  if (f.reliability === "early signal") p.reliability = "this group is small, so treat it as an early signal";
+  // Too few people: when only the chart's first month is thin (near the survey's start a point averages
+  // fewer months), a shorter period helps; otherwise a wider group or a longer rolling average.
+  const startOnly = f.thin_months.length === 1 && f.thin_months[0] === f.period.from && f.period.from !== f.period.to;
+  const thin = {
+    when: `in ${list(f.thin_months.map(b))}`,
+    fix: startOnly
+      ? "to compare, show a shorter period that starts later, or widen the group: the reliability chip by the chart shows how"
+      : "to read this group, widen it or use a longer rolling average: the reliability chip by the chart shows how",
+  };
+  const untestable = "the first and last points share months of data, so no change can be called real yet";
+  return { ...p, ...(f.view === "metric" ? metricPhrases(f, thin, untestable) : funnelPhrases(f, thin, untestable)) };
 }
 
-function metricTemplate(f: MetricFacts): string[] {
+type Thin = { when: string; fix: string };
+
+function metricPhrases(f: MetricFacts, thin: Thin, untestable: string): Record<string, string> {
   const y = f.yours;
   const m = lower(f.metric);
-  const out: string[] = [];
-  const change = !f.changes_testable
-    ? `went from ${pc(y.from)} to ${pc(y.to)}. ${UNTESTABLE}`
-    : y.real
-      ? `${y.change > 0 ? "rose" : "fell"} ${pts(y.change)}, from ${pc(y.from)} to ${pc(y.to)}: a real change.`
-      : y.change === 0
-        ? `held at ${pc(y.to)}, within normal ups and downs.`
-        : `went from ${pc(y.from)} to ${pc(y.to)}, which is within normal ups and downs.`;
-  const of = f.brands.all ? `of all ${f.brands.count} brands` : `of the ${f.brands.count} brands shown`;
-  const rank = f.brands.count < 2 ? ""
-    : y.rank_from === y.rank_to ? ` You stayed ${b(ordinal(y.rank_to))} ${of}.`
-    : ` You ${y.rank_to < y.rank_from ? "moved up" : "slipped"} from ${b(ordinal(y.rank_from))} to ${b(ordinal(y.rank_to))} ${of}.`;
-  out.push(`${opening(f)} your ${m} ${change}${rank}${reliabilityNote(f)}`);
-
+  if (f.reliability === "too few people") {
+    return { yours_move: `too few people were surveyed ${thin.when} to tell how your ${m} moved`, suggestion: thin.fix };
+  }
+  const p: Record<string, string> = {
+    yours_move: y.real
+      ? `your ${m} ${y.change > 0 ? "rose" : "fell"} ${pts(y.change)}, from ${pc(y.from)} to ${pc(y.to)}`
+      : y.from === y.to ? `your ${m} held at ${pc(y.to)}` : `your ${m} went from ${pc(y.from)} to ${pc(y.to)}`,
+    yours_verdict: y.real ? "a real change" : f.changes_testable ? "within normal ups and downs" : untestable,
+  };
+  if (f.brands.count > 1) {
+    const of = outOf(f, "shown");
+    // A move in rank only alongside a real change; otherwise just where you are now.
+    p.yours_rank = y.real && y.rank_from.rank !== y.rank_to.rank
+      ? `you ${y.rank_to.rank < y.rank_from.rank ? "moved up" : "slipped"} from ${place(y.rank_from)} to ${place(y.rank_to)} ${of}`
+      : `you're ${place(y.rank_to)} ${of}`;
+  }
   const ca = f.competitor_average;
   if (ca) {
-    const gap = ca.your_lead;
-    const where = gap === 0 ? "level with it" : `${pts(gap)} ${gap > 0 ? "above" : "below"} it`;
-    const moved = ca.change === 0 ? `held at ${pc(ca.to)}` : `went from ${pc(ca.from)} to ${pc(ca.to)}`;
-    out.push(`The competitor average ${moved}, so you're ${where}.${f.leader ? ` ${b(f.leader.brand)} leads on ${pc(f.leader.value)}.` : ""}`);
-  } else if (f.leader) {
-    out.push(`${b(f.leader.brand)} leads on ${pc(f.leader.value)}.`);
+    p.average_move = ca.change === 0 ? `the competitor average held at ${pc(ca.to)}` : `the competitor average went from ${pc(ca.from)} to ${pc(ca.to)}`;
+    p.average_gap = ca.your_lead === 0 ? "you're level with it" : `you're ${pts(ca.your_lead)} ${ca.your_lead > 0 ? "above" : "below"} it`;
   }
-
+  if (f.leader) p.leader = `${b(f.leader.brand)} leads on ${pc(f.leader.value)}`;
   const moves = f.competitor_moves;
   if (f.changes_testable && f.brands.count > 1) {
-    out.push(
-      moves.length
-        ? `Among competitors, ${list(moves.map((c) => `${b(c.brand)} ${c.change > 0 ? "rose" : "fell"} ${pts(c.change)} (to ${pc(c.to)})`))}: ${moves.length === 1 ? "a real change" : "all real changes"}.`
-        : "No competitor's change is real: theirs are all within normal ups and downs.",
-    );
+    p.rivals = moves.length
+      ? `among competitors, ${list(moves.map((c) => `${b(c.brand)} ${c.change > 0 ? "rose" : "fell"} ${pts(c.change)} (to ${pc(c.to)})`))}: ${moves.length === 1 ? "a real change" : "all real changes"}`
+      : "no competitor's change is real: theirs are all within normal ups and downs";
   }
-
   if (!f.changes_testable) {
-    out.push("To test these changes, show a longer period or pick a shorter rolling average.");
+    p.suggestion = "to test these changes, show a longer period or pick a shorter rolling average";
   } else if (y.real) {
     const up = y.change > 0;
     const marketToo = ca && Math.sign(ca.change) === Math.sign(y.change) && Math.abs(ca.change) * 2 >= Math.abs(y.change);
-    out.push(
-      marketToo
-        ? up ? "Competitors rose too, so part of this may be the whole market growing, not just you." : "Competitors fell too, so part of this may be the whole market cooling, not just you."
-        : up ? `This suggests the gain is your own${ca ? ": the competitor average didn't rise as much" : ""}.`
-        : `This suggests something specific to you${ca ? ": the competitor average held up better" : ""}. Use Why? in the legend to look for the cause.`,
-    );
+    p.suggestion = marketToo
+      ? up ? "competitors rose too, so part of this may be the whole market growing, not just you" : "competitors fell too, so part of this may be the whole market cooling, not just you"
+      : up ? `this suggests the gain is your own${ca ? ": the competitor average didn't rise as much" : ""}`
+      : `this suggests something specific to you${ca ? ": the competitor average held up better" : ""}. Use Why? in the legend to look for the cause`;
   } else {
     const gainer = moves.find((c) => c.change > 0);
-    out.push(gainer ? `Your position is steady, but keep an eye on ${b(gainer.brand)}, which is gaining.` : "Your position is steady, and nothing here needs a reaction yet.");
+    p.suggestion = gainer ? `your position is steady, but keep an eye on ${b(gainer.brand)}, which is gaining` : "your position is steady, and nothing here needs a reaction yet";
   }
-  return out;
+  return p;
 }
 
 /** "of people who know you, **40%** would consider you": one step of the funnel, in words. */
@@ -253,105 +291,173 @@ function stepWords(fromStage: string, mine: boolean, brand: string, rate: number
   }
 }
 
-function funnelTemplate(f: FunnelFacts): string[] {
+function funnelPhrases(f: FunnelFacts, thin: Thin, untestable: string): Record<string, string> {
   const mine = f.is_your_brand;
-  const whose = mine ? "your" : `${f.brand}'s`;
-  const out: string[] = [];
-
+  const whose = mine ? "your" : `${b(f.brand)}'s`;
+  if (f.reliability === "too few people") {
+    return { funnel_changes: `too few people were surveyed ${thin.when} to tell how ${whose} funnel moved`, suggestion: thin.fix };
+  }
   const real = f.stages.filter((s) => s.real);
   const steady = f.stages.filter((s) => !s.real).map((s) => lower(s.stage));
-  const first = !f.changes_testable
-    ? `${whose} funnel runs from ${pc(f.stages[0].to)} awareness to ${pc(f.stages.at(-1)!.to)} preference. ${UNTESTABLE}`
-    : real.length
-      ? `${whose} ${list(real.map((s) => `${lower(s.stage)} ${s.change > 0 ? "rose" : "fell"} ${pts(s.change)} (to ${pc(s.to)})`))}: ${real.length === 1 ? "a real change" : "real changes"}.${steady.length ? ` ${cap(list(steady))} held steady.` : ""}`
-      : `every stage of ${whose} funnel held steady: no change is bigger than normal ups and downs.`;
-  out.push(`${opening(f)} ${first}${reliabilityNote(f)}`);
+  const p: Record<string, string> = {
+    funnel_changes: !f.changes_testable
+      ? `${whose} funnel runs from ${pc(f.stages[0].to)} awareness to ${pc(f.stages.at(-1)!.to)} preference, but ${untestable}`
+      : real.length
+        ? `${whose} ${list(real.map((s) => `${lower(s.stage)} ${s.change > 0 ? "rose" : "fell"} ${pts(s.change)} (to ${pc(s.to)})`))}: ${real.length === 1 ? "a real change" : "real changes"}`
+        : `every stage of ${whose} funnel held steady: no change is bigger than normal ups and downs`,
+  };
+  if (f.changes_testable && real.length && steady.length) p.funnel_steady = `${list(steady)} held steady`;
 
-  const cmp = f.stages.filter((s): s is typeof s & { compared: number } => s.compared !== null);
-  if (f.compared_with && cmp.length) {
-    const against = mine ? f.compared_with : "you";
-    const who = mine ? "you're" : `${f.brand} is`;
-    const gaps = cmp.map((s) => ({ s, gap: s.to - s.compared }));
-    const ahead = gaps.filter((g) => g.gap > 0);
-    const behind = gaps.filter((g) => g.gap < 0);
-    // Stages in funnel order, then the biggest gap with its numbers.
-    const most = (gs: typeof gaps) => {
-      const g = [...gs].sort((x, y) => Math.abs(y.gap) - Math.abs(x.gap))[0];
-      return `${lower(g.s.stage)} (${pc(g.s.to)} vs ${pc(g.s.compared)})`;
-    };
-    const side = (gs: typeof gaps, word: string) =>
-      gs.length === cmp.length ? `${word} at every stage, most of all on ${most(gs)}`
-      : gs.length === 1 ? `${word} on ${most(gs)}`
-      : `${word} on ${list(gs.map((g) => lower(g.s.stage)))}, most of all on ${most(gs)}`;
-    const parts = [ahead.length && side(ahead, "ahead"), behind.length && side(behind, "behind")].filter(Boolean);
-    out.push(parts.length ? `Against ${against}, ${who} ${parts.join(", but ")}.` : `${cap(who)} level with ${against} at every stage.`);
-  }
+  const against = mine ? f.compared_with : "you";
+  const who = mine ? "you're" : `${b(f.brand)} is`;
+  const ahead = f.stages.filter((s) => s.gap > 0);
+  const behind = f.stages.filter((s) => s.gap < 0);
+  // Stages in funnel order, then the biggest gap with its numbers.
+  const most = (ss: typeof ahead) => {
+    const s = [...ss].sort((x, y) => Math.abs(y.gap) - Math.abs(x.gap))[0];
+    return `${lower(s.stage)} (${pc(s.to)} vs ${pc(s.compared)})`;
+  };
+  const side = (ss: typeof ahead, word: string) =>
+    ss.length === f.stages.length ? `${word} at every stage, most of all on ${most(ss)}`
+    : ss.length === 1 ? `${word} on ${most(ss)}`
+    : `${word} on ${list(ss.map((s) => lower(s.stage)))}, most of all on ${most(ss)}`;
+  const parts = [ahead.length && side(ahead, "ahead"), behind.length && side(behind, "behind")].filter(Boolean);
+  p.funnel_versus = parts.length ? `against ${against}, ${who} ${parts.join(", but ")}` : `${who} level with ${against} at every stage`;
 
-  if (f.brands.count > 1) {
-    const ranked = [...f.stages].sort((x, y) => x.rank - y.rank);
-    const [best, worst] = [ranked[0], ranked.at(-1)!];
-    const of = f.brands.all ? `of all ${f.brands.count} brands` : `of the ${f.brands.count} brands selected`;
-    const who = mine ? "You rank" : `${f.brand} ranks`;
-    out.push(
-      best.rank === worst.rank
-        ? `${who} ${b(ordinal(best.rank))} at every stage ${of}.`
-        : `${who} ${b(ordinal(best.rank))} on ${lower(best.stage)} and ${b(ordinal(worst.rank))} on ${lower(worst.stage)} ${of}.`,
-    );
-  }
+  const ranked = [...f.stages].sort((x, y) => x.rank - y.rank);
+  const [best, worst] = [ranked[0], ranked.at(-1)!];
+  const ranks = mine ? "you rank" : `${b(f.brand)} ranks`;
+  const of = outOf(f, "selected");
+  p.funnel_rank = best.rank === worst.rank && best.tied === worst.tied
+    ? `${ranks} ${place(best)} at every stage ${of}`
+    : `${ranks} ${place(best)} on ${lower(best.stage)} and ${place(worst)} on ${lower(worst.stage)} ${of}`;
 
   const st = f.step;
   if (st) {
-    const words = stepWords(st.from_stage, mine, f.brand, st.rate);
+    const words = stepWords(st.from_stage, mine, b(f.brand), st.rate);
     const span = `from ${lower(st.from_stage)} to ${lower(st.to_stage)}`;
-    out.push(
-      mine
-        ? st.kind === "weakest"
-          ? `Your weakest step is ${span}: ${words}, against ${pc(st.compared_rate)} for ${f.compared_with}. That's the step to work on first.`
-          : `Your strongest step is ${span}: ${words}, against ${pc(st.compared_rate)} for ${f.compared_with}.`
-        : st.kind === "strongest"
-          ? `${f.brand}'s strongest step against you is ${span}: ${words}, against ${pc(st.compared_rate)} for you. That's where it's winning people.`
-          : `${f.brand}'s weakest step against you is ${span}: ${words}, against ${pc(st.compared_rate)} for you.`,
-    );
+    p.funnel_step = mine
+      ? st.kind === "weakest"
+        ? `your weakest step is ${span}: ${words}, against ${pc(st.compared_rate)} for ${f.compared_with}. That's the step to work on first`
+        : `your strongest step is ${span}: ${words}, against ${pc(st.compared_rate)} for ${f.compared_with}`
+      : st.kind === "strongest"
+        ? `${b(f.brand)}'s strongest step against you is ${span}: ${words}, against ${pc(st.compared_rate)} for you. That's where it's winning people`
+        : `${b(f.brand)}'s weakest step against you is ${span}: ${words}, against ${pc(st.compared_rate)} for you`;
   }
-  return out.map((p) => cap(p));
+  return p;
+}
+
+// ---------- the template ----------
+/** Capitalises the start of each sentence (after any bold marker). Only full stops end one here: "Why?" is a button name. */
+const capSentences = (text: string) => text.replace(/(^|\.\s+)(\*\*)?([a-z])/g, (_m, pre, bold, ch) => `${pre}${bold ?? ""}${ch.toUpperCase()}`);
+
+/**
+ * How the template arranges the phrases: paragraphs of sentences, each a list of placeholders joined
+ * as written. Sentences whose phrases are missing are left out.
+ */
+const LAYOUT: Record<SummaryFacts["view"], string[][]> = {
+  metric: [
+    ["{period}, {group}, {yours_move}: {yours_verdict}.", "{yours_rank}.", "{reliability}."],
+    ["{average_move}, so {average_gap}.", "{leader}."],
+    ["{rivals}."],
+    ["{suggestion}."],
+  ],
+  full_funnel: [
+    ["{period}, {group}, {funnel_changes}.", "{funnel_steady}.", "{reliability}."],
+    ["{funnel_versus}."],
+    ["{funnel_rank}."],
+    ["{funnel_step}.", "{suggestion}."],
+  ],
+};
+const THIN: string[][] = [["{period}, {group}, {yours_move}.", "{funnel_changes}."], ["{suggestion}."]];
+const NO_DATA: string[][] = [["{period}, {group}, {no_data}."]];
+
+const SLOT = /\{([a-z_]+)\}/g;
+function arrange(layout: string[][], p: Record<string, string>): string[] {
+  return layout
+    .map((sentences) => sentences.filter((s) => [...s.matchAll(SLOT)].every(([, id]) => id in p)).map((s) => s.replace(SLOT, (_m, id) => p[id])).join(" "))
+    .filter(Boolean)
+    .map(capSentences);
+}
+
+/** "What we know" written from the facts alone (no model): plain language, whole numbers, only real changes called real. */
+export function templateSummary(f: SummaryFacts): string[] {
+  const p = phrases(f);
+  return arrange(f.no_data.length ? NO_DATA : f.reliability === "too few people" ? THIN : LAYOUT[f.view], p);
 }
 
 // ---------- the model's write-up ----------
 const SUMMARIZER =
-  `You write the "What we know" summary beside a brand-tracking chart for ${OURS}'s marketing team: busy marketers, not statisticians. ` +
-  `"You", "your" and "we" always mean ${OURS}; name competitors plainly, in the third person. ` +
-  "Write 3 or 4 short paragraphs, under 130 words in all: the change over the period and whether it's real, the rank among the brands, " +
-  "the competitor average (for a full funnel: how each stage compares), and what it suggests. " +
-  "Use ONLY the facts JSON: never add causes, events, brands or numbers, and copy every number exactly as given (they're whole numbers). " +
-  'Call a change real only when its "real" field is true; otherwise say it\'s within normal ups and downs. If changes_testable is false, say no change can be called real yet. ' +
-  'If reliability is "early signal", say to treat it as an early signal; if "too few people", say too few people were surveyed to tell. ' +
-  'Never mention p-values, significance, samples, bases, ranges, confidence or codes like RELIABLE. Never say "conversion" or "reach". ' +
-  "Bold (**like this**) only the key numbers. No headings, bullets or other markdown; separate paragraphs with a blank line.";
+  `You arrange the "What we know" summary beside a brand-tracking chart for ${OURS}'s marketing team: busy marketers, not statisticians. ` +
+  "You get a list of PHRASES, each with an id and its text. The server writes every fact: you only choose which phrases to use, their order, " +
+  "and short connecting words between them. Refer to a phrase ONLY by its placeholder, exactly as given, e.g. {yours_move}; the server puts the text in. " +
+  "Rules: every sentence must contain at least one placeholder. Never type a number, a percentage, a rank, a month, a brand name or a placeholder that isn't listed. " +
+  'Never write "real", "significant", "rose", "fell" or any other word that states a fact or a direction yourself: the phrases already say it. ' +
+  "Use the phrases about the change and whether it's real first, and keep any phrase about the group being small. " +
+  "Write 3 or 4 short paragraphs separated by a blank line. Plain text: no markdown, bold, lists, headings or links.\n\n" +
+  "Example: {period}, {group}, {yours_move}: {yours_verdict}. Meanwhile {yours_rank}.";
+
+const NUMBER_WORDS = /\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|percent|percentage|half|double|twice|triple|dozen|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|last|top|bottom)\b/i;
+/** Words that state a fact, a direction, a judgement or advice: only the phrases may. */
+const FACT_WORDS =
+  /\b(real|really|genuine\w*|meaningful\w*|significan\w*|statistic\w*|confiden\w*|p-?values?|samples?|noise|ris(e|es|en|ing)|rose|f[ae]ll\w*|grew|grow\w*|drop\w*|declin\w*|increas\w*|decreas\w*|gain\w*|lost|los(s|es|ing)|climb\w*|slip\w*|slid\w*|surg\w*|soar\w*|plummet\w*|plung\w*|jump\w*|collaps\w*|crash\w*|tank\w*|boom\w*|sell\w*|buy\w*|invest\w*|crisis|disaster\w*|dramatic\w*|huge|massive|ahead|behind|leads?|leading|lag\w*|beat\w*|winning|wins?|rank\w*|steady|level|conversion|reach)\b/i;
+// Month names ("May" is left out: it's also an everyday word, and a year can't be typed anyway).
+const MONTHS = /\b(january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\b/i;
+/** Phrases a write-up must use when they exist: the change, whether it's real, and the small-group caveat. */
+const REQUIRED = ["yours_move", "yours_verdict", "funnel_changes", "reliability"];
+const BRAND_WORDS = new RegExp(`\\b(${BRANDS.map((x) => x.name.split(/[\s-]/)[0]).join("|")})\\b`, "i");
 
 /**
- * The model's text as paragraphs, or null when it strays: every number must be one the facts hold (so
- * nothing is invented or left unrounded), and no statistics jargon. Null sends the caller to the template.
+ * The model's text with every placeholder filled from the phrases, or null when it breaks a rule: an
+ * unknown placeholder, a sentence without one, a required phrase left out, or anything outside the
+ * placeholders that could state a fact (a digit, a number word, a month, a brand, a direction, "real")
+ * or markup. Null sends the caller to the template, so the summary can't say anything the facts don't.
  */
-export function checkWriting(text: string, facts: SummaryFacts): string[] | null {
-  const paragraphs = text
-    .split(/\n\s*\n/)
-    .map((p) => p.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").replace(/\s*\n\s*/g, " ").trim())
-    .filter(Boolean);
+export function fillWriting(text: string, p: Record<string, string>): string[] | null {
+  const bare = text.replace(SLOT, " ");
+  if (/[#*_`|<>%${}[\]]|https?:|www\./i.test(bare)) return null;
+  const paragraphs = text.split(/\n\s*\n/).map((x) => x.replace(/\s*\n\s*/g, " ").trim()).filter(Boolean);
   if (!paragraphs.length || paragraphs.length > 6) return null;
-  const allowed = new Set(JSON.stringify(facts).match(/\d+/g));
-  const used = text.match(/\d+(?:[.,]\d+)*/g) ?? [];
-  if (used.some((n) => !allowed.has(n))) return null;
-  if (/p-?values?|statistic|significan|confidence|sample size|\b(RELIABLE|DIRECTIONAL|INSUFFICIENT)\b/i.test(text)) return null;
-  return paragraphs;
+  for (const para of paragraphs) {
+    for (const sentence of para.split(/(?<=[.!?])\s+/)) {
+      const ids = [...sentence.matchAll(SLOT)].map(([, id]) => id);
+      if (!ids.length || ids.some((id) => !(id in p))) return null;
+    }
+  }
+  const used = new Set([...text.matchAll(SLOT)].map(([, id]) => id));
+  if (REQUIRED.some((id) => id in p && !used.has(id))) return null;
+  if (/\d/.test(bare) || NUMBER_WORDS.test(bare) || FACT_WORDS.test(bare) || MONTHS.test(bare) || BRAND_WORDS.test(bare)) return null;
+  return paragraphs.map((para) => capSentences(para.replace(SLOT, (_m, id) => p[id])));
 }
 
-/** The summary: written by a model when `write` (a model is set up and the visitor is under their limit), else the template. */
-export async function summarize(q: SummaryQuery, opts: { write: boolean; fallback?: Summary["fallback"] }): Promise<Summary> {
+// Identical facts give identical phrases, so a rerun reuses the write-up instead of another model call.
+const WRITTEN_MAX = 300;
+const written = new Map<string, { paragraphs: string[]; model: string }>();
+
+/**
+ * The summary. `model()` is asked only when a write-up is needed (none cached, and there's something to
+ * summarise): it takes one of the visitor's model calls, or says why not.
+ */
+export async function summarize(q: SummaryQuery, opts: { model: () => { ok: true } | { ok: false; fallback: "no_model" | "limit" } }): Promise<Summary> {
   const facts = summaryFacts(q);
-  const template = (fallback: Summary["fallback"]): Summary => ({ paragraphs: templateSummary(facts), source: "template", fallback, facts });
-  if (!opts.write) return template(opts.fallback ?? "no_model");
-  const out = await writeUp({ system: SUMMARIZER, user: `Facts JSON:\n${JSON.stringify(facts)}`, label: "summary" });
-  const paragraphs = out && checkWriting(out.text, facts);
-  if (out && !paragraphs) console.error(`[summary] ${out.model} wrote something the facts don't hold; using the template`);
-  return out && paragraphs ? { paragraphs, source: "llm", model: out.model, facts } : template("model_error");
+  const template = (fallback?: Summary["fallback"]): Summary => ({ paragraphs: templateSummary(facts), source: "template", ...(fallback ? { fallback } : {}), facts });
+  // Nothing to write up: no data, or too few people to say anything but that.
+  if (facts.no_data.length || facts.reliability === "too few people") return template();
+  const p = phrases(facts);
+  const key = JSON.stringify(p);
+  const hit = written.get(key);
+  if (hit) return { ...hit, source: "llm", facts };
+  const allowed = opts.model();
+  if (!allowed.ok) return template(allowed.fallback);
+  const list = Object.entries(p).map(([id, t]) => `{${id}}: ${t.replace(/\*\*/g, "")}`).join("\n");
+  const out = await writeUp({ system: SUMMARIZER, user: `PHRASES:\n${list}`, label: "summary" });
+  const paragraphs = out && fillWriting(out.text, p);
+  if (out && !paragraphs) console.error(`[summary] ${out.model}'s write-up broke the rules; using the template`);
+  if (!out || !paragraphs) return template("model_error");
+  if (written.size >= WRITTEN_MAX) written.delete(written.keys().next().value!);
+  written.set(key, { paragraphs, model: out.model });
+  return { paragraphs, source: "llm", model: out.model, facts };
 }
+
+/** Tests only. */
+export const clearWritten = () => written.clear();

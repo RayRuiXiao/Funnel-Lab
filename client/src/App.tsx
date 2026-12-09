@@ -9,8 +9,9 @@ import { FunnelOverview } from "./pages/FunnelOverview.tsx";
 import { Profile } from "./pages/Profile.tsx";
 import { Statements } from "./pages/Statements.tsx";
 import { Timeline } from "./pages/Timeline.tsx";
+import { SidePanelContext } from "./components/Summary.tsx";
 import { hashQuery, viewFromLink } from "./share.ts";
-import { OPEN_PARAM, ViewContext, initialState, periodKind, useHashParam, type ViewState } from "./state.ts";
+import { HashContext, OPEN_PARAM, ViewContext, initialState, periodKind, readNav, type ViewState } from "./state.ts";
 import { API_ERROR, API_OK, RETRY, useAsync } from "./useAsync.ts";
 
 // ownFilters: the page puts its own title above the filter row (Tracksuit's layout), so App doesn't render one.
@@ -24,17 +25,7 @@ const ROUTES: Route[] = [
   { path: "category/profile", section: "Category", tab: "Profile", render: () => <Profile />, ownFilters: true },
 ];
 
-function useHashRoute() {
-  // Strip "?metric=…" so links from Ask AI land on the right page.
-  const read = () => window.location.hash.replace(/^#\/?/, "").split("?")[0] || ROUTES[0].path;
-  const [path, setPath] = useState(read);
-  useEffect(() => {
-    const on = () => setPath(read());
-    window.addEventListener("hashchange", on);
-    return () => window.removeEventListener("hashchange", on);
-  }, []);
-  return ROUTES.find((r) => r.path === path) ?? ROUTES[0];
-}
+const routeFor = (path: string) => ROUTES.find((r) => r.path === path) ?? ROUTES[0];
 
 function useApiStatus() {
   const [error, setError] = useState<string | null>(null);
@@ -74,13 +65,15 @@ function useAskMode() {
 export function App() {
   const views = useAsync(() => api.categoryViews(), []);
   const view = views.data?.[0];
-  const route = useHashRoute();
   const apiError = useApiStatus();
   const [askMode, setAskMode] = useAskMode();
 
+  // The hash route, read once per hashchange (see HashNav): the page, its query and `open`.
+  const [nav, setNav] = useState(readNav);
+  const route = routeFor(nav.path);
   // A view link from Ask AI sets a new OPEN_PARAM on each click: keying the page on it remounts the
   // page, so it opens exactly as linked even when you're already on it with other things toggled.
-  const opened = useHashParam(OPEN_PARAM);
+  const opened = nav.query.get(OPEN_PARAM);
 
   // The page's kind of period: a date range on snapshot pages, a span and rolling average on the Timeline.
   const kind = periodKind(route.path);
@@ -90,19 +83,35 @@ export function App() {
     if (view && !state) setState(viewFromLink(hashQuery(), kind, initialState(view.id)) ?? initialState(view.id));
   }, [view, state, kind]);
   const set = useCallback((patch: Partial<ViewState>) => setState((s) => (s ? { ...s, ...patch } : s)), []);
-  // A share link pasted into this tab: the hash changes, so apply its view state too. Ask AI's links
-  // carry no period, so they're left to set the state themselves.
+  // The one hashchange listener: the new route, its query and a link's view state (period, filters,
+  // brands) land in a single update, so the page renders the new link with its view, never half of it.
+  // Links without a period (a plain page, Back to one) leave the view state alone.
   useEffect(() => {
     const onHash = () => {
-      const path = window.location.hash.replace(/^#\/?/, "").split("?")[0];
-      setState((s) => (s ? viewFromLink(hashQuery(), periodKind(path), s) ?? s : s));
+      const next = readNav();
+      setNav(next);
+      setState((s) => (s ? viewFromLink(next.query, periodKind(routeFor(next.path).path), s) ?? s : s));
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
   const ctx = useMemo(() => (state ? { state, set, kind } : null), [state, set, kind]);
 
-  const navbar = <Navbar view={view} routes={ROUTES} current={route} />;
+  // The navbar's height, for panels that fill the space under it (the Summary panel beside a docked chat).
+  // A callback ref: the navbar's element changes once the view loads (the layout around it does).
+  const [navEl, setNavEl] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!navEl) return;
+    const measure = () => document.documentElement.style.setProperty("--nav-h", `${navEl.offsetHeight}px`);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(navEl);
+    return () => ro.disconnect();
+  }, [navEl]);
+  // Where a page's side panel (Summary) goes: a column beside the dashboard, in the dashboard's column.
+  const [side, setSide] = useState<HTMLElement | null>(null);
+
+  const navbar = <div ref={setNavEl}><Navbar view={view} routes={ROUTES} current={route} /></div>;
   const dashboard = (
     <main className="mx-auto max-w-6xl space-y-4 px-4 py-5">
       {apiError && (
@@ -136,15 +145,27 @@ export function App() {
   // scrolls in its own column, and the sidebar fills the space under the navbar on the right.
   // One mounted component, so the conversation survives every switch.
   const docked = askMode === "docked";
+  // A side panel (Summary) sits in the dashboard's column: beside the dashboard when the column has room
+  // for both, over its right-hand side when it doesn't (a container query, see SummaryPanel). Either way
+  // it never covers the docked chat or the Ask AI launcher.
   return (
-    <ViewContext.Provider value={ctx}>
-      <div className={docked ? "flex h-dvh flex-col" : "min-h-screen"}>
-        {navbar}
-        <div className={docked ? "flex min-h-0 flex-1" : undefined}>
-          <div className={docked ? "min-w-0 flex-1 overflow-y-auto" : undefined}>{dashboard}</div>
-          <AskPanel mode={askMode} onMode={setAskMode} />
-        </div>
-      </div>
-    </ViewContext.Provider>
+    <HashContext.Provider value={nav}>
+      <ViewContext.Provider value={ctx}>
+        <SidePanelContext.Provider value={side}>
+          <div className={docked ? "flex h-dvh flex-col" : "min-h-screen"}>
+            {navbar}
+            <div className={docked ? "flex min-h-0 flex-1" : undefined}>
+              <div className={`@container/dash min-w-0 ${docked ? "flex-1 overflow-y-auto" : ""}`}>
+                <div className="relative flex">
+                  <div className="min-w-0 flex-1">{dashboard}</div>
+                  <div ref={setSide} className="contents" />
+                </div>
+              </div>
+              <AskPanel mode={askMode} onMode={setAskMode} />
+            </div>
+          </div>
+        </SidePanelContext.Provider>
+      </ViewContext.Provider>
+    </HashContext.Provider>
   );
 }

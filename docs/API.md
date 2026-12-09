@@ -224,7 +224,7 @@ When the headline isn't significant, `hypotheses` holds only "most likely noise"
 
 ### `POST /v2/labs/category-views/{id}/summary`
 
-The Timeline's Summarize: a few short paragraphs ("What we know") about the trend on screen. As with the diagnosis, the server works out the facts and a model only writes them up.
+The Timeline's Summarize: a few short paragraphs ("What we know") about the trend on screen. As with the diagnosis, the server works out the facts, and here it also writes every factual phrase: a model can only arrange them.
 
 ```bash
 curl -X POST "localhost:8787/v2/labs/category-views/cv_new_cars_nz/summary" \
@@ -237,21 +237,39 @@ curl -X POST "localhost:8787/v2/labs/category-views/cv_new_cars_nz/summary" \
 | `view` | yes | `metric` (one metric for the brands shown) or `full_funnel` (every stage for one brand). |
 | `metric` | with `view: "metric"` | A funnel metric. |
 | `brand_id` | with `view: "full_funnel"` | The brand whose funnel is shown. |
-| `brand_ids` | no | The Brands filter (default: every brand). Ranks are among these; your brand is always included. |
+| `brand_ids` | no | For `metric`, the Brands filter (default: every brand): ranks and the competitor average are among these, and your brand is always included. A `full_funnel` is always ranked among every brand, so this is ignored. |
 | `start_period`, `end_period` | yes | The chart's first and last month (`YYYY-MM-01`), first before last. |
 | `smoothing` | no | The rolling average behind each point (default `3mo`). |
-| `filters` | no | As everywhere else. |
+| `filters` | no | `"Dimension:Value"` strings or `{ "name", "value" }` objects, as the query endpoints take them. |
 
 The facts (returned as `facts`) come from the same rolling averages the chart draws:
 
-- Each line's value in the first and last month, as whole percentages, and whether the change is **real**: significant, between windows that don't share months (as the chart's filled badges). When the two windows overlap, `changes_testable` is `false` and nothing is called real.
-- **Metric:** your rank among the brands at the start and end, the competitor average (two or more competitors), the leader, and the competitors whose change is real.
+- **Values and changes:** each line's value in the first and last month, as whole percentages, and its change, which is the exact difference rounded (as the chart's badges show it).
+- **Real changes:** a change is **real** when it's significant between windows that don't share months (as the chart's filled badges). When the two windows overlap, `changes_testable` is `false` and nothing is called real.
+- **`reliability`:** `reliable`, `early signal` or `too few people`, from the weaker of the two months. `thin_months` names the months resting on under 100 people.
+  - With too few people, nothing is called real, and the summary says so without numbers or ranks.
+  - Near the survey's start, the first point averages fewer months. On a 12-month Timeline this is often the reason.
+- **`no_data`:** the months nobody in the group was surveyed. The summary then says there's nothing to summarise, rather than reading empty months as 0%.
+- **Metric:** your rank among the brands at the start and end, the competitor average (two or more competitors), the leader, and the competitors whose change is real. Ranks are shared on a tie ("joint 3rd"). A move in rank is only stated alongside a real change.
 - **Full funnel:** each stage's change and rank, compared with the competitor average (your funnel) or with your brand (a competitor's), and the step between stages furthest from that comparison.
-- `reliability`: `reliable`, `early signal` or `too few people`, from how many people the last month rests on.
 
-The response is `{ paragraphs, source, model?, fallback?, facts }`. `paragraphs` are short, with the key numbers in `**bold**`. `source` is `llm` when a model wrote them, under the same rules as Ask AI (whole numbers, no statistics terms, only real changes called real, "you" means the client brand). A model write-up whose numbers aren't all in `facts`, or that uses statistics terms, is thrown away. `source` is then `template`, with `fallback` saying why: `no_model` (no key set), `limit` (over `MODEL_CALLS_PER_VISITOR_PER_HOUR`, so no model call is made) or `model_error` (the call failed, or its write-up was thrown away).
+The response is `{ paragraphs, source, model?, fallback?, facts }`. `paragraphs` are short, with the key numbers in `**bold**`.
 
-Capped at 120 summaries per visitor per hour (`429 rate_limited`); only the model calls count towards the assistant limits.
+**How a model writes it.** The server writes every factual phrase itself: "your consideration fell 9 points, from 25% to 16%", "a real change", "you're 8th of all 11 brands".
+- A model gets the phrases by id and returns text with placeholders like `{yours_move}`; the server fills them in.
+- Its text is refused if a sentence has no placeholder, a placeholder is unknown, or the change, whether it's real, or the small-group note is left out.
+- It's also refused if anything outside the placeholders could state a fact: a digit, a number word, a month, a brand, a direction ("rose", "fell"), "real", statistics terms, markup or a link.
+
+So a write-up can't state a number, a rank or a real change the facts don't hold. A refused write-up falls back to the template.
+
+**`source`** is `llm` when a model arranged the phrases. Otherwise it's `template`, with `fallback` saying why:
+- `no_model`: no key set.
+- `limit`: over `MODEL_CALLS_PER_VISITOR_PER_HOUR`, so no model call is made.
+- `model_error`: the call failed, or its write-up was refused.
+
+No model is asked when there's no data or too few people, since there's nothing to arrange. Identical facts reuse the last write-up, so a rerun doesn't spend another model call.
+
+**Limits.** Capped at `SUMMARIES_PER_VISITOR_PER_HOUR` (default 120) per visitor (`429 rate_limited`). Only the model calls count towards the assistant limits.
 
 ### `GET /v2/labs/category-views/{id}/ai-perception`
 
@@ -391,6 +409,7 @@ Put these in `.env` (copy [`.env.example`](../.env.example)). It's gitignored, a
 | `MODEL_CALLS_PER_VISITOR_PER_HOUR` | `30` | Assistant answers and written summaries per visitor (by IP). Over it, chat returns `429`, and diagnosis and the Timeline summary use their templates. |
 | `MODEL_CALLS_PER_DAY` | `300` | The same, for the whole server. |
 | `BOOSTS_PER_VISITOR_PER_HOUR` | `10` | Boost requests per visitor. |
+| `SUMMARIES_PER_VISITOR_PER_HOUR` | `120` | Timeline summaries per visitor (their model calls also count as assistant answers). |
 | `WEB_SEARCHES_PER_DAY` | `100` | Web searches for the whole server per day (Ask AI only). |
 
 `GET /healthz` returns `{ "ok": true }` for a host's health check. Deployment steps are in [`DEPLOY.md`](DEPLOY.md).

@@ -76,7 +76,8 @@ export function FilterBar({ showPeriod = true, showBrands = true, showDemographi
           })}
         </Dropdown>
       )}
-      {right && <div className="ml-auto shrink-0">{right}</div>}
+      {/* Actions (Summarize, Display, Share) on the right; on a phone they wrap rather than run off the page. */}
+      {right && <div className="ml-auto min-w-0 max-w-full">{right}</div>}
     </div>
   );
 }

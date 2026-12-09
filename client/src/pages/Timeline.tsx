@@ -24,10 +24,10 @@ import { Dropdown, MenuCheck, MenuDivider, MenuItem, MenuLabel, MenuRadio, PillM
 import { RollingAverageDropdown, rollingLabel } from "../components/PeriodMenus.tsx";
 import { ReliabilityMeter } from "../components/ReliabilityMeter.tsx";
 import { ShareMenu } from "../components/ShareMenu.tsx";
-import { SummarizeButton, SummaryPanel, useSummary } from "../components/Summary.tsx";
+import { SummarizeButton, SummaryPanel, summaryKey, useSummary } from "../components/Summary.tsx";
 import { twoProportionTest } from "../../../lib/stats.ts";
 import { fileName, shareQuery, shareUrl } from "../share.ts";
-import { OPEN_PARAM, monthsBehind, toFilterStrings, trendWaves, useHashQuery, useView, whyAsk } from "../state.ts";
+import { OPEN_PARAM, monthsBehind, toFilterStrings, trendWaves, useHashNav, useView, whyAsk } from "../state.ts";
 import { askAi, useAsync } from "../useAsync.ts";
 import { DISPLAY_OPTIONS, RECOMMENDED, encodeDisplay, isRecommended, parseDisplay, rememberDisplay, rememberedDisplay, type DisplayOption } from "./timelineDisplay.ts";
 import {
@@ -403,13 +403,13 @@ export function Timeline() {
   // Links (Ask AI's "Open …" buttons): ?metric=CONSIDERATION&brand=byd opens that metric for all brands
   // with BYD highlighted; ?show=full-funnel&brand=byd opens BYD's full funnel. A share link adds the
   // exact highlighted lines (lines=…) and Display options (display=…); App reads its period and filters.
-  // The whole query is read as one value and parsed once, so a new link is never mixed with the old one's
-  // params (a Full funnel brand turning into a highlight on a metric, say).
-  const q = useHashQuery();
-  const linked = useMemo(
-    () => ({ ...parseTrendLink({ show: q.get("show"), metric: q.get("metric"), brand: q.get("brand"), lines: q.get("lines") }), display: parseDisplay(q.get("display")) }),
-    [q],
-  );
+  // The whole query is read as one value (App reads it once per hashchange, with the link's period and
+  // filters) and parsed once, so a new link is never mixed with the old one's params.
+  const nav = useHashNav();
+  const linked = useMemo(() => {
+    const q = nav.query;
+    return { ...parseTrendLink({ show: q.get("show"), metric: q.get("metric"), brand: q.get("brand"), lines: q.get("lines") }), display: parseDisplay(q.get("display")) };
+  }, [nav]);
   const [link] = useState(linked);
   const [show, setShow] = useState<ShowValue>(link.show ?? "PROMPTED_AWARENESS");
   const [funnelBrand, setFunnelBrand] = useState<BrandId>(link.show === FULL_FUNNEL && link.brand ? link.brand : ACCOUNT_BRAND);
@@ -421,8 +421,11 @@ export function Timeline() {
   // Display: what the chart draws besides its lines. Kept while moving around the app, like Conversion's.
   const [display, setDisplayState] = useState<DisplayOption[]>(() => link.display ?? rememberedDisplay());
   const setDisplay = (on: DisplayOption[]) => setDisplayState(rememberDisplay(on));
-  // A new link without a remount (same `open`, or pasted into this tab).
-  useEffect(() => {
+  // A new link without a remount (same `open`, pasted into this tab, Back): applied in the same render
+  // that brings it, so nothing (the address, Summarize) ever sees the new link with the old view.
+  const [appliedNav, setAppliedNav] = useState(nav);
+  if (appliedNav !== nav) {
+    setAppliedNav(nav);
     const l = linked;
     if (l.show) setShow(l.show);
     if (l.show === FULL_FUNNEL) {
@@ -431,7 +434,7 @@ export function Timeline() {
     } else if (l.lines) setPicked(l.lines);
     else if (l.brand) setPicked((p) => (p.includes(l.brand!) ? p : [...p, l.brand!]));
     if (l.display) setDisplayState(rememberDisplay(l.display));
-  }, [linked]);
+  }
   const displayed = (o: DisplayOption) => display.includes(o);
   // What the controls ask for now.
   const view: TrendView = show === FULL_FUNNEL ? { kind: "funnel", brand: funnelBrand } : { kind: "metric", metric: show };
@@ -535,36 +538,45 @@ export function Timeline() {
 
   // Summarize: the trend the controls ask for (what it shows, the span, rolling average, filters and
   // brands). Highlights and Display don't change it; anything else makes a summary out of date.
+  // A Full funnel shows one brand, ranked among every brand (the hidden Brands filter plays no part).
   const [askFrom, askTo] = [requested.waves[0], requested.waves.at(-1)!];
   const summaryRequest: SummaryRequest = {
     view: funnel ? "full_funnel" : "metric", ...(funnel ? { brand_id: funnelBrand } : { metric: view.metric }),
-    brand_ids: state.brands, start_period: WAVES[askFrom], end_period: WAVES[askTo], smoothing: `${requested.rolling}mo`, filters: requested.filters,
+    brand_ids: funnel ? BRANDS.map((b) => b.id) : state.brands,
+    start_period: WAVES[askFrom], end_period: WAVES[askTo], smoothing: `${requested.rolling}mo`, filters: requested.filters,
   };
   const summaryAbout = [
     funnel ? `Full funnel for ${brandName(funnelBrand)}` : METRIC_LABEL[view.metric], rangeLabel(askFrom, askTo), rollingLabel(requested.rolling), groupOf(requested.filters),
-    ...(funnel ? [] : [`${state.brands.length} brands`]),
+    funnel ? `ranked among all ${BRANDS.length} brands` : `${state.brands.length} brands`,
   ];
   const summary = useSummary(state.viewId);
   const [summaryOpen, setSummaryOpen] = useState(false);
-  const summaryKey = JSON.stringify(summaryRequest);
-  const summaryStale = !!summary.current && summary.current.key !== summaryKey;
+  const summaryStale = !!summary.current && summary.current.key !== summaryKey(summaryRequest);
   const summarize = () => {
     setSummaryOpen(true);
     if (!summary.current || summaryStale || summary.current.status === "error") void summary.run(summaryRequest, summaryAbout);
   };
+  // One month on the chart: no change to summarise.
+  const cantSummarize = askFrom === askTo ? "Pick a longer rolling period to summarise a change" : undefined;
 
   // Share: a link to the view the controls ask for, and the data and picture of the chart drawn.
   const svgRef = useRef<SVGSVGElement>(null);
   const linkQuery = shareQuery(state, "trend", { ...trendLinkParams(view, funnel ? stages : picked), display: encodeDisplay(display) }).toString();
   const shareLink = () => shareUrl("funnel/timeline", new URLSearchParams(linkQuery));
-  // The address keeps up with the view (it's the share link), so a reload reopens what's on screen. It's
-  // replaced, not pushed: no hashchange, so nothing re-reads it, and Back isn't filled with every click.
-  // Ask AI's `open` stays, so a later link still remounts the page.
+  // The address keeps up with the view (it's the share link), so a reload reopens what's on screen,
+  // including after clicking the Timeline tab. It's replaced, not pushed: no hashchange, so nothing
+  // re-reads it, and Back isn't filled with every click. Ask AI's `open` stays, so a later link still
+  // remounts the page. Never while a navigation this page hasn't read is under way: Ask AI sets the
+  // address before the browser says so, and writing then would turn that link back into this view.
+  const written = useRef<string | null>(null);
   useEffect(() => {
-    const opened = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get(OPEN_PARAM);
+    const now = window.location.hash;
+    if (now !== nav.hash && now !== written.current) return;
+    const opened = nav.query.get(OPEN_PARAM);
     const hash = `#/funnel/timeline?${linkQuery}${opened ? `&${OPEN_PARAM}=${encodeURIComponent(opened)}` : ""}`;
-    if (window.location.hash !== hash) window.history.replaceState(window.history.state, "", hash);
-  }, [linkQuery]);
+    if (now !== hash) window.history.replaceState(window.history.state, "", hash);
+    written.current = hash;
+  }, [linkQuery, nav]);
   const shareImage = () => {
     const svg = svgRef.current;
     if (!svg) return Promise.reject(new Error("no chart"));
@@ -602,7 +614,7 @@ export function Timeline() {
         right={
           // As in Tracksuit: Summarize and Display are light pills, Share the filled one.
           <div className="flex flex-wrap items-center justify-end gap-2">
-            <SummarizeButton onClick={summarize} />
+            <SummarizeButton onClick={summarize} disabled={cantSummarize} />
             <DisplayMenu value={display} onChange={setDisplay} />
             <ShareMenu
               link={shareLink}

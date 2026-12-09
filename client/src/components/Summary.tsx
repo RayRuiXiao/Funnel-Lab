@@ -1,9 +1,14 @@
 // Summarize, as in Tracksuit's Timeline: a pill that opens a Summary panel on the right with a short,
-// plain-language "What we know" about the trend on screen. The server works out the facts and a model
-// (or, without one, a template) writes them up (server/summary.ts). Change the filters afterwards and
-// the panel says the summary is out of date, with a button to rerun it.
+// plain-language "What we know" about the trend on screen. The server works out the facts and writes
+// every factual phrase; a model (optional) only arranges them (server/summary.ts). Change the view
+// afterwards and the panel says the summary is out of date, with a button to rerun it.
+// The panel takes a column beside the dashboard, as Tracksuit's does, so the chart, its legend and the
+// actions above it stay in view; where the dashboard has no room to spare, it sits over the dashboard's
+// right-hand side instead. Either way the Ask AI launcher and a docked chat stay usable.
 import { Check, Copy, Lightbulb, Loader2, RotateCw, Sparkles, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { BRANDS } from "../../../lib/domain.ts";
 import { ApiRequestError, labs, type SummaryReply, type SummaryRequest } from "../api.ts";
 import { copyText } from "../chartImage.ts";
 import { inline } from "./Markdown.tsx";
@@ -11,17 +16,29 @@ import { pillClass } from "./Menu.tsx";
 
 export const SUMMARIZE_TIP = "Run an AI summary of your trends, and rerun it for any filter.";
 
-export function SummarizeButton({ onClick }: { onClick: () => void }) {
+/** `disabled`: the reason there's nothing to summarise (shown as its tooltip). */
+export function SummarizeButton({ onClick, disabled }: { onClick: () => void; disabled?: string }) {
   return (
-    <button type="button" onClick={onClick} title={SUMMARIZE_TIP} className={pillClass("light")}>
+    <button type="button" onClick={onClick} disabled={!!disabled} title={disabled ?? SUMMARIZE_TIP} className={`${pillClass("light")} disabled:cursor-not-allowed disabled:opacity-50`}>
       <Sparkles className="size-4" aria-hidden />
       Summarize
     </button>
   );
 }
 
+/** Where App puts a page's side panel (see App). */
+export const SidePanelContext = createContext<HTMLElement | null>(null);
+
 /** A summary run for one request, with the words that describe what it covered. */
 export interface SummaryRun { key: string; about: string[]; status: "loading" | "done" | "error"; reply?: SummaryReply; error?: string }
+
+/** A request as a key: brands and filters as sets, so toggling one off and on again changes nothing. */
+export const summaryKey = (req: SummaryRequest) =>
+  JSON.stringify({
+    ...req,
+    brand_ids: BRANDS.map((b) => b.id).filter((id) => req.brand_ids.includes(id)),
+    filters: [...req.filters].sort(),
+  });
 
 /**
  * Runs and keeps the latest summary. `run` asks for the trend on screen; a reply that arrives after a
@@ -30,7 +47,7 @@ export interface SummaryRun { key: string; about: string[]; status: "loading" | 
 export function useSummary(viewId: string) {
   const [current, setCurrent] = useState<SummaryRun | null>(null);
   const run = useCallback(async (req: SummaryRequest, about: string[]) => {
-    const key = JSON.stringify(req);
+    const key = summaryKey(req);
     setCurrent({ key, about, status: "loading" });
     try {
       const reply = await labs.summary(viewId, req);
@@ -49,11 +66,37 @@ export const summaryText = (about: string[], paragraphs: string[]) =>
 
 const FALLBACK_NOTE: Record<NonNullable<SummaryReply["fallback"]>, string> = {
   no_model: "Written from the numbers alone: no AI model is set up here.",
-  limit: "Written from the numbers alone: you've reached this hour's AI limit.",
+  limit: "Written from the numbers alone: the AI limit has been reached for now.",
   model_error: "Written from the numbers alone: the AI model didn't answer this time.",
 };
 
-/** The right-hand panel. `stale`: the filters have changed since this summary was run. */
+/**
+ * The panel's frame. In App's side slot: a column beside the dashboard when the dashboard's column has
+ * room for both (a container query on it), else over the dashboard's right-hand side; its content stays
+ * in view as the page scrolls. Rendered on its own (tests): a drawer on the right.
+ */
+function Frame({ children }: { children: ReactNode }) {
+  const slot = useContext(SidePanelContext);
+  if (!slot) {
+    return (
+      <aside aria-label="Summary" className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-lavender-100 bg-cream shadow-[-12px_0_32px_rgba(59,47,92,0.12)] sm:w-[380px]">
+        {children}
+      </aside>
+    );
+  }
+  return createPortal(
+    <aside
+      aria-label="Summary"
+      className="absolute inset-y-0 right-0 z-20 w-full max-w-[380px] border-l border-lavender-100 bg-cream shadow-[-12px_0_32px_rgba(59,47,92,0.12)] @3xl/dash:static @3xl/dash:w-80 @3xl/dash:shrink-0 @3xl/dash:shadow-none @7xl/dash:w-[380px]"
+    >
+      {/* At most the window's height under the navbar, so its end (Copy text) is in view without scrolling the page. */}
+      <div className="sticky top-0 flex max-h-[calc(100dvh-var(--nav-h,0px))] flex-col">{children}</div>
+    </aside>,
+    slot,
+  );
+}
+
+/** The right-hand panel. `stale`: the view has changed since this summary was run. */
 export function SummaryPanel({ run, stale, onRerun, onClose }: { run: SummaryRun; stale: boolean; onRerun: () => void; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -71,10 +114,7 @@ export function SummaryPanel({ run, stale, onRerun, onClose }: { run: SummaryRun
   const loading = run.status === "loading";
 
   return (
-    <aside
-      aria-label="Summary"
-      className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-lavender-100 bg-cream shadow-[-12px_0_32px_rgba(59,47,92,0.12)] sm:w-[380px]"
-    >
+    <Frame>
       <header className="flex items-center gap-2 px-5 pb-1 pt-5">
         <Sparkles className="size-5" aria-hidden />
         <h2 className="flex-1 font-semibold">Summary</h2>
@@ -82,7 +122,8 @@ export function SummaryPanel({ run, stale, onRerun, onClose }: { run: SummaryRun
           <X className="size-4" aria-hidden />
         </button>
       </header>
-      <div className="flex-1 overflow-y-auto px-5 pb-24">
+      {/* Room at the bottom, so the last lines scroll clear of the Ask AI launcher. */}
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-24">
         <p className="mt-2 text-sm italic leading-snug text-ink-soft">
           {reply?.source === "template" ? "This summary" : "This AI summary"} has been created based on the filters you have selected
         </p>
@@ -90,7 +131,7 @@ export function SummaryPanel({ run, stale, onRerun, onClose }: { run: SummaryRun
 
         {stale && !loading && (
           <div role="status" className="mt-3 flex items-center gap-3 rounded-xl bg-amber-50 px-3 py-2.5 text-xs text-amber-900 ring-1 ring-amber-200">
-            <span className="flex-1">Out of date: the filters have changed since this summary.</span>
+            <span className="flex-1">Out of date: the view has changed since this summary.</span>
             <button type="button" onClick={onRerun} className={pillClass("light", true)}>
               <RotateCw className="size-3.5" aria-hidden />
               Rerun
@@ -138,6 +179,6 @@ export function SummaryPanel({ run, stale, onRerun, onClose }: { run: SummaryRun
           </button>
         </div>
       </div>
-    </aside>
+    </Frame>
   );
 }

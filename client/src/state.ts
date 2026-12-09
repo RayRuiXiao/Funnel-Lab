@@ -220,30 +220,39 @@ export const fromFilterStrings = (fs: string[]): ViewState["filters"] => {
   return out;
 };
 
-/** A query parameter on the hash route (e.g. #/funnel/timeline?metric=CONSIDERATION), kept current. */
 /** Hash param a view link sets to a new value on each click, so the page opens fresh (see App). */
 export const OPEN_PARAM = "open";
 
-export function useHashParam(name: string): string | null {
-  return useHashQuery().get(name);
-}
-
 /**
- * The hash route's whole query (#/page?metric=CONSIDERATION&brand=byd), as one value. A page that reads
- * several params parses this once, so it never sees a mix of the old link's params and the new one's.
- * Each hashchange gives a new object, even for a query seen before: the Timeline rewrites its address as
- * the view changes (without a hashchange), so pasting the first link again must still count.
+ * Where the app is: the hash route's page, its query (#/funnel/timeline?metric=CONSIDERATION&brand=byd)
+ * and the raw hash as it was read. App reads it once per hashchange, in the same update as the route,
+ * `open` and a link's view state (HashContext), so a page never renders a new link with an old view, or
+ * the reverse. Each hashchange gives a new object, even for a hash seen before: the Timeline rewrites its
+ * address as the view changes (without a hashchange), so following the first link again must still count.
  */
-export function useHashQuery(): URLSearchParams {
-  const read = () => new URLSearchParams(window.location.hash.split("?")[1] ?? "");
-  const [value, setValue] = useState(read);
+export interface HashNav { path: string; query: URLSearchParams; hash: string }
+export function readNav(): HashNav {
+  const hash = window.location.hash;
+  const [path, query] = hash.replace(/^#\/?/, "").split("?");
+  return { path: path ?? "", query: new URLSearchParams(query ?? ""), hash };
+}
+export const HashContext = createContext<HashNav | null>(null);
+
+/** The current hash route (App's, or one kept here for a page rendered on its own, as in tests). */
+export function useHashNav(): HashNav {
+  const app = useContext(HashContext);
+  const [own, setOwn] = useState(readNav);
   useEffect(() => {
-    const on = () => setValue(read());
+    if (app) return;
+    const on = () => setOwn(readNav());
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
-  }, []);
-  return value;
+  }, [app]);
+  return app ?? own;
 }
+export const useHashQuery = (): URLSearchParams => useHashNav().query;
+/** A query parameter on the hash route (e.g. #/funnel/timeline?metric=CONSIDERATION), kept current. */
+export const useHashParam = (name: string): string | null => useHashQuery().get(name);
 
 const NUMBER = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 const monthName = (i: number) => monthYear(i).slice(0, -5);
