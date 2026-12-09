@@ -139,6 +139,8 @@ export interface CampaignSuggestion {
   status: "pending" | "kept" | "dismissed"; found_at: string; event_id: number | null;
 }
 export interface CampaignSearch { found: CampaignSuggestion[]; dropped: Record<string, number>; query: string }
+/** A correction to what's written about a campaign; only what's sent changes. */
+export interface CampaignEdit { label?: string; detail?: string | null; sources?: string[] }
 const postJson = async <T>(path: string, body: object = {}) =>
   readJson<T>(await fetch(`${API_BASE}/v2${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
 
@@ -160,6 +162,11 @@ export const labs = {
     readJson<MarketEvent>(await fetch(`${API_BASE}/v2/labs/category-views/${id}/events/${eventId}`, {
       method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ hidden }),
     })),
+  /** Correct any event's name, details or links (a kept web campaign's find changes too). */
+  editEvent: async (id: string, eventId: number, edit: CampaignEdit) =>
+    readJson<MarketEvent>(await fetch(`${API_BASE}/v2/labs/category-views/${id}/events/${eventId}`, {
+      method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(edit),
+    })),
   addMilestone: (id: string, body: NewMilestone) => postJson<MarketEvent>(`/labs/category-views/${id}/events`, body),
   deleteMilestone: async (id: string, eventId: number) =>
     readJson<MarketEvent>(await fetch(`${API_BASE}/v2/labs/category-views/${id}/events/${eventId}`, { method: "DELETE" })),
@@ -169,6 +176,11 @@ export const labs = {
   /** Remove a find for good (and its timeline event, if kept), so a later search can find it again. */
   removeCampaign: async (id: string, suggestionId: number) =>
     readJson<CampaignSuggestion>(await fetch(`${API_BASE}/v2/labs/category-views/${id}/campaign-suggestions/${suggestionId}`, { method: "DELETE" })),
+  /** Correct a find's name, details or links (a kept one's timeline event changes too). */
+  editCampaign: async (id: string, suggestionId: number, edit: CampaignEdit) =>
+    readJson<CampaignSuggestion>(await fetch(`${API_BASE}/v2/labs/category-views/${id}/campaign-suggestions/${suggestionId}`, {
+      method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(edit),
+    })),
   /** Web-search one brand's campaigns; `keywords` and a `from`/`to` month window (YYYY-MM) are optional. */
   findCampaigns: (id: string, body: { brand_id: string; keywords?: string; from?: string; to?: string }) =>
     postJson<CampaignSearch>(`/labs/category-views/${id}/campaign-suggestions/search`, body),

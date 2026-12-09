@@ -198,6 +198,39 @@ describe("campaign finder", () => {
     expect((await req(`/campaign-suggestions/${pending.id}/keep`, { method: "POST" })).body.status).toBe("kept");
   });
 
+  it("corrects a find's name, details and links, and a kept one's timeline event with it", async () => {
+    const find = (await req("/campaign-suggestions")).body.items.find((s: any) => s.brand_id === BRAND && s.label === "Porsche test drive to win a Taycan");
+    expect(find.status).toBe("kept");
+    const edit = (body: object) => req(`/campaign-suggestions/${find.id}`, { method: "PATCH", body });
+    for (const bad of [{}, { label: " " }, { label: "x".repeat(121) }, { detail: "x".repeat(501) }, { sources: [] }, { sources: ["javascript:alert(1)"] }]) {
+      expect((await edit(bad)).status, JSON.stringify(bad)).toBe(422);
+    }
+    const IG = "https://www.instagram.com/p/DYlSXnWlFvm/";
+    const r = await edit({ label: "Test drive a Porsche, win a Taycan", detail: "  Book a test drive in December to enter.  ", sources: [IG, OFFICIAL, IG.slice(0, -1)] });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ label: "Test drive a Porsche, win a Taycan", detail: "Book a test drive in December to enter.", url: IG, sources: [IG, OFFICIAL], status: "kept" });
+    expect(r.body).not.toHaveProperty("found_label");
+    expect((await req("/events")).body.items).toContainEqual(expect.objectContaining({
+      id: find.event_id, label: "Test drive a Porsche, win a Taycan", detail: "Book a test drive in December to enter.", url: IG, sources: [IG, OFFICIAL],
+    }));
+    expect((await edit({ detail: null })).body).toMatchObject({ detail: null, label: "Test drive a Porsche, win a Taycan", sources: [IG, OFFICIAL] }); // only what's sent changes
+    expect((await req("/campaign-suggestions/999999", { method: "PATCH", body: { label: "x" } })).status).toBe(404);
+
+    // Corrected from its timeline event, the find follows; a kept campaign keeps at least one link.
+    const viaEvent = await req(`/events/${find.event_id}`, { method: "PATCH", body: { label: "Porsche Taycan test-drive prize draw" } });
+    expect(viaEvent.body).toMatchObject({ source: "web", label: "Porsche Taycan test-drive prize draw", sources: [IG, OFFICIAL] });
+    expect((await req("/campaign-suggestions")).body.items.find((s: any) => s.id === find.id)).toMatchObject({ label: "Porsche Taycan test-drive prize draw", sources: [IG, OFFICIAL] });
+    expect((await req(`/events/${find.event_id}`, { method: "PATCH", body: { sources: [] } })).status).toBe(422);
+    expect((await req(`/events/${find.event_id}`, { method: "PATCH", body: { hidden: true, label: "x" } })).status).toBe(409); // a web campaign comes off with DELETE
+    expect((await req("/events")).body.items.find((e: any) => e.id === find.event_id).label).toBe("Porsche Taycan test-drive prize draw"); // refused: nothing changed
+
+    // A later search still knows it by the name it was found under: it comes back as edited, not as a second copy.
+    const taycan = { ...base, kind: "promotion", label: "Porsche test drive to win a Taycan", dates: "1–31 Dec 2025", sources: [OFFICIAL] };
+    fake(reply([taycan], [OFFICIAL]), reply([], []), reply([{ index: 0, verified: true, sources: [OFFICIAL] }], [OFFICIAL]));
+    const again = await req("/campaign-suggestions/search", { method: "POST", body: { brand_id: BRAND, keywords: "win a Taycan", from: "2025-12", to: "2025-12" } });
+    expect(again.body.found).toEqual([expect.objectContaining({ id: find.id, label: "Porsche Taycan test-drive prize draw", status: "kept" })]);
+  });
+
   it("needs a key and room for both searches in today's cap", async () => {
     expect((await req("/campaign-suggestions/search", { method: "POST", body: { brand_id: "nope" } })).status).toBe(422);
     process.env.WEB_SEARCHES_PER_DAY = "2";

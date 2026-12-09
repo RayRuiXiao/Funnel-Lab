@@ -1,8 +1,7 @@
-// Campaigns on the Timeline, shown like Tracksuit's milestones: a dashed line through the chart
-// with a marker on top. "Find campaigns" opens a dropdown that web-searches one brand (optionally by
-// keywords and months); finds appear there and as dashed markers, and only join the timeline when
-// someone clicks Keep (in the dropdown or on the marker's card). Milestones added by
-// hand (AddMilestone.tsx) are solid, and their card has Delete.
+// Campaigns on the Timeline, shown like Tracksuit's milestones: a line through the chart with a
+// marker on top. "Find campaigns" opens a dropdown that web-searches one brand (optionally by keywords
+// and months); a find joins the timeline only when someone clicks Add there. Every marker's card has
+// Remove, and Find campaigns › All campaigns adds it back.
 import { ExternalLink, Globe, Loader2, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { BRANDS, isOfficialSource, waveLabel, type BrandId } from "../../../lib/domain.ts";
@@ -127,7 +126,9 @@ export function MarkCard({ viewId, active, onClose, onReviewed }: { viewId: stri
               >
                 Remove
               </button>
-              <span className="ml-auto text-[11px] text-ink-soft">{{ web: "Kept from the web", manual: "Added by your team", logged: "Market calendar" }[m.status]}</span>
+              {(m.status === "web" || m.status === "manual") && (
+                <span className="ml-auto text-[11px] text-ink-soft">{m.status === "web" ? "Web find" : "By your team"}</span>
+              )}
             </div>
           )}
         </>

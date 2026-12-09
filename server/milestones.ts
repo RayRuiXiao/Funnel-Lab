@@ -1,9 +1,11 @@
 // Milestones added by hand on the Timeline, as in Tracksuit: "Add milestones for yourself,
 // competitors or the category." They're stored as events with source 'manual', so the Timeline,
-// diagnosis and Ask AI use them like any other event, and cite them first. Only manual ones can be deleted.
+// diagnosis and Ask AI use them like any other event, and cite them first. Only manual ones can be deleted;
+// any event's name, details and links can be corrected (editEvent).
 
 import { BRANDS, WAVES, type BrandId } from "../lib/domain.ts";
 import { eventsChanged } from "./cache.ts";
+import { pageKey } from "./campaigns.ts";
 import { getDb } from "./db.ts";
 import { ApiError } from "./errors.ts";
 import { eventById } from "./metrics.ts";
@@ -62,6 +64,31 @@ export function setHidden(id: number, hidden: boolean) {
   if (!e) throw new ApiError(404, "event_not_found", `No event with id ${id}.`);
   if (e.source === "web") throw new ApiError(409, "web_event", "A campaign kept from the web comes off the timeline with DELETE; it goes back to the finds.");
   getDb().prepare("UPDATE events SET hidden = ? WHERE id = ?").run(hidden ? 1 : 0, id);
+  eventsChanged();
+  return eventById(id)!;
+}
+
+export interface EventEdit { label?: string; detail?: string | null; sources?: string[] }
+
+/**
+ * Corrects any event's name, details or links (the first link becomes `url`): one on the market
+ * calendar, a milestone added by hand, or a campaign kept from the web, whose find changes with it
+ * (and, like a find, keeps at least one link).
+ */
+export function editEvent(id: number, edit: EventEdit) {
+  const e = eventById(id);
+  if (!e) throw new ApiError(404, "event_not_found", `No event with id ${id}.`);
+  const keys = new Set<string>();
+  const sources = edit.sources?.filter((u) => { const k = pageKey(u); return k && !keys.has(k) && keys.add(k); }) ?? e.sources;
+  if (e.source === "web" && !sources.length) throw new ApiError(422, "validation_failed", "sources: keep at least one link");
+  const label = edit.label ?? e.label;
+  const detail = edit.detail === undefined ? e.detail : edit.detail || null;
+  const json = sources.length ? JSON.stringify(sources) : null;
+  const db = getDb();
+  db.prepare("UPDATE events SET label = ?, detail = ?, sources = ?, url = ? WHERE id = ?").run(label, detail, json, sources[0] ?? null, id);
+  if (e.source === "web") {
+    db.prepare("UPDATE campaign_suggestions SET label = ?, detail = ?, sources = ?, url = ? WHERE event_id = ?").run(label, detail, json, sources[0], id);
+  }
   eventsChanged();
   return eventById(id)!;
 }

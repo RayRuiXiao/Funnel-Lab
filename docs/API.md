@@ -242,7 +242,9 @@ Deletes a milestone added by hand for good, and returns it. A campaign kept from
 
 ### `PATCH /v2/labs/category-views/{id}/events/{eventId}`
 
-Body `{ "hidden": true }` takes a market calendar event or a milestone added by hand off the timeline; `{ "hidden": false }` puts it back. Either way it stays listed with `include_hidden=true`. Returns the event. A kept web campaign comes off with `DELETE` instead: `409 web_event`. Adding, hiding and deleting share the 60-per-hour cap.
+Body `{ "hidden": true }` takes a market calendar event or a milestone added by hand off the timeline; `{ "hidden": false }` puts it back. Either way it stays listed with `include_hidden=true`. A kept web campaign comes off with `DELETE` instead: `409 web_event`.
+
+The same call corrects any event, from any source: `label` (1–120 characters), `detail` (up to 500, or `null` to clear it) and `sources` (up to 8 web links, the first becoming `url`; repeats of a page are dropped). Only the fields sent change, and `hidden` can go with them. A kept web campaign's suggestion changes with it, and keeps at least one link. Send at least one field. Returns the event. Adding, hiding, editing and deleting share the 60-per-hour cap.
 
 Adding and deleting together are capped at 60 per visitor per hour (`429 rate_limited`).
 
@@ -284,6 +286,10 @@ Paginated suggestions. `status=pending|kept|dismissed` filters them.
 ### `POST /v2/labs/category-views/{id}/campaign-suggestions/{sid}/keep` · `…/dismiss`
 
 Keep copies the suggestion into events (`source: "web"`, with its retailer, detail, dates and links), so it shows on the Timeline and in "why" answers. Keep takes an optional body `{ "links": ["https://www.instagram.com/p/…"] }`: up to 3 web links a person adds, for pages web search can't reach (such as the brand's Instagram post). They're added after the found sources, without repeats. Dismiss hides it (and, since the record stays, stops the same find coming back). Each suggestion can be reviewed once (`409 already_reviewed` after that). Capped at 60 reviews per visitor per hour. Nothing found on the web reaches the timeline without this step, and the dashboard shows unkept finds only in Find campaigns, never on the chart.
+
+### `PATCH /v2/labs/category-views/{id}/campaign-suggestions/{sid}`
+
+Corrects what the search wrote, kept or not: `label` (1–120 characters), `detail` (up to 500, or `null`) and `sources` (1–8 web links, the first becoming `url`; repeats of a page are dropped). Only the fields sent change. If it's kept, its timeline event changes too. A later search still recognises it by the name it was found under, so it comes back as edited rather than as a second copy. Returns the suggestion. Shares the 60-per-hour cap with keep and dismiss. An unknown id is `404 suggestion_not_found`.
 
 ### `DELETE /v2/labs/category-views/{id}/campaign-suggestions/{sid}`
 

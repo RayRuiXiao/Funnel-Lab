@@ -49,15 +49,15 @@ export interface Suggestion {
   found_at: string;
   event_id: number | null;
 }
-type Row = Omit<Suggestion, "brand_name" | "period" | "sources"> & { wave: number; sources: string | null };
+type Row = Omit<Suggestion, "brand_name" | "period" | "sources"> & { wave: number; sources: string | null; found_label: string | null };
 
 const brandName = (id: string) => BRANDS.find((b) => b.id === id)?.name ?? id;
-const toSuggestion = ({ wave, sources, ...r }: Row): Suggestion => ({
+const toSuggestion = ({ wave, sources, found_label: _found, ...r }: Row): Suggestion => ({
   ...r, sources: sources ? (JSON.parse(sources) as string[]) : [r.url], brand_name: brandName(r.brand_id), period: WAVES[wave],
 });
 
 /** host (without www) + path (without trailing slash): two links to the same page compare equal. */
-function pageKey(url: string): string | null {
+export function pageKey(url: string): string | null {
   try {
     const u = new URL(url);
     if (u.protocol !== "https:" && u.protocol !== "http:") return null;
@@ -233,9 +233,12 @@ export async function findCampaigns(brandId: BrandId, opts: FindOptions = {}): P
   const cited = new Map<string, string>(); // pageKey → url, for every page either search returned
   for (const u of [...finds.flatMap((f) => f.cited), ...verify.cited]) { const k = pageKey(u); if (k && !cited.has(k)) cited.set(k, u); }
   const db = getDb();
-  const existing = db.prepare("SELECT * FROM campaign_suggestions WHERE brand_id = ? AND wave = ? AND lower(label) = lower(?) AND status != 'dismissed'");
+  // A find someone has since edited is still known by the label it was found under.
+  const existing = db.prepare(
+    "SELECT * FROM campaign_suggestions WHERE brand_id = ? AND wave = ? AND (lower(label) = lower(?) OR lower(found_label) = lower(?)) AND status != 'dismissed'",
+  );
   const insert = db.prepare(
-    "INSERT INTO campaign_suggestions (found_at, wave, brand_id, kind, label, retailer, url, sources, detail, dates) VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING *",
+    "INSERT INTO campaign_suggestions (found_at, wave, brand_id, kind, label, retailer, url, sources, detail, dates, found_label) VALUES (?,?,?,?,?,?,?,?,?,?,?) RETURNING *",
   );
   const found: Suggestion[] = [];
   const rejected: { label: string; reason: keyof SearchResult["dropped"] }[] = [];
@@ -262,9 +265,9 @@ export async function findCampaigns(brandId: BrandId, opts: FindOptions = {}): P
     const wave = WAVES.findIndex((w) => w.startsWith(c.month));
     if (wave < 0 || c.month < from || c.month > to) return drop(c.label, "outside_survey"); // or outside the chosen time frame
     // Found before: show it again as it stands (kept or not), rather than hiding it as a duplicate.
-    const known = existing.get(brandId, wave, c.label) as unknown as Row | undefined;
+    const known = existing.get(brandId, wave, c.label, c.label) as unknown as Row | undefined;
     if (known) { if (!found.some((f) => f.id === known.id)) found.push(toSuggestion(known)); return; }
-    const row = insert.get(now, wave, brandId, c.kind, c.label, c.retailer, sources[0], JSON.stringify(sources), c.detail, v.dates ?? c.dates);
+    const row = insert.get(now, wave, brandId, c.kind, c.label, c.retailer, sources[0], JSON.stringify(sources), c.detail, v.dates ?? c.dates, c.label);
     found.push(toSuggestion(row as unknown as Row));
   });
   log({ brand: brandId, keywords, from, to, candidates: candidates.length, verdicts: verdicts.size, found: found.map((f) => f.label), rejected });
@@ -316,4 +319,30 @@ export function reviewSuggestion(id: number, action: "keep" | "dismiss", links: 
   db.prepare("UPDATE campaign_suggestions SET status = 'kept', event_id = ?, sources = ? WHERE id = ?").run(ev.id, JSON.stringify(sources), id);
   eventsChanged();
   return toSuggestion({ ...row, status: "kept", event_id: ev.id, sources: JSON.stringify(sources) });
+}
+
+export interface FindEdit { label?: string; detail?: string | null; sources?: string[] }
+
+/**
+ * Corrects what the search wrote: the name, the details or the links (the first link becomes `url`).
+ * A kept find's timeline event changes with it.
+ */
+export function editSuggestion(id: number, edit: FindEdit): Suggestion {
+  const db = getDb();
+  const row = db.prepare("SELECT * FROM campaign_suggestions WHERE id = ?").get(id) as unknown as Row | undefined;
+  if (!row) throw new ApiError(404, "suggestion_not_found", `No campaign suggestion with id ${id}.`);
+  const keys = new Set<string>();
+  const sources = edit.sources?.filter((u) => { const k = pageKey(u); return k && !keys.has(k) && keys.add(k); });
+  const next = {
+    label: edit.label ?? row.label,
+    detail: edit.detail === undefined ? row.detail : edit.detail || null,
+    sources: sources ? JSON.stringify(sources) : row.sources,
+    url: sources ? sources[0] : row.url,
+  };
+  db.prepare("UPDATE campaign_suggestions SET label = ?, detail = ?, sources = ?, url = ? WHERE id = ?").run(next.label, next.detail, next.sources, next.url, id);
+  if (row.event_id) {
+    db.prepare("UPDATE events SET label = ?, detail = ?, sources = ?, url = ? WHERE id = ? AND source = 'web'").run(next.label, next.detail, next.sources, next.url, row.event_id);
+    eventsChanged();
+  }
+  return toSuggestion({ ...row, ...next });
 }
